@@ -1,0 +1,360 @@
+// SPDX-FileCopyrightText: Tick-Tock contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The search overlay's model (artbook rules 2.44 to 2.49, plates pp. 58 to
+// 62): grouping by source, an open window above its app, the best match,
+// answers, a context pie's target, and the field's keys. The KRunner orders
+// used here are the ones measured with tests/probe (docs/status.md).
+
+#include "homemenu.h"
+#include "search.h"
+
+#include <QTest>
+
+using namespace ticktock::homesearch;
+
+namespace
+{
+Result krunner(const std::string &runner, const std::string &category, const std::string &text, double catRel, double rel, int row)
+{
+    Result r;
+    r.source = sourceOfRunner(runner, category);
+    r.category = category;
+    r.text = text;
+    r.categoryRelevance = catRel;
+    r.relevance = rel;
+    r.sourceRow = row;
+    return r;
+}
+
+Result window(const std::string &title, const std::string &app, double catRel, int row)
+{
+    Result r = krunner("windows", "Windows", title, catRel, 0.7, row);
+    r.appId = app;
+    return r;
+}
+
+Result app(const std::string &name, const std::string &id, double catRel, int row)
+{
+    Result r = krunner("krunner_services", "Applications", name, catRel, 100, row);
+    r.appId = id;
+    return r;
+}
+
+std::vector<std::string> order(const Arrangement &a)
+{
+    std::vector<std::string> out;
+    for (const Group &g : a.groups) {
+        for (const Result &r : g.results) {
+            out.push_back(r.text);
+        }
+    }
+    return out;
+}
+
+std::vector<Source> groups(const Arrangement &a)
+{
+    std::vector<Source> out;
+    for (const Group &g : a.groups) {
+        out.push_back(g.source);
+    }
+    return out;
+}
+
+HomeEnvironment env()
+{
+    HomeEnvironment e;
+    e.apps = {{"org.kde.konsole", "Konsole", "utilities-terminal", "Terminal", {"System"}}};
+    e.favorites = {"org.kde.konsole"};
+    e.settingsModules = {"kcm_kscreen"};
+    return e;
+}
+} // namespace
+
+class SearchTest : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    void runnerSources()
+    {
+        QCOMPARE(sourceOfRunner("windows", "Windows"), Source::Windows);
+        QCOMPARE(sourceOfRunner("krunner_services", "Applications"), Source::Apps);
+        QCOMPARE(sourceOfRunner("krunner_services", "System Settings"), Source::Settings);
+        QCOMPARE(sourceOfRunner("krunner_systemsettings", "System Settings"), Source::Settings);
+        QCOMPARE(sourceOfRunner("baloosearch", "Documents"), Source::Files);
+        QCOMPARE(sourceOfRunner("calculator", "Calculator"), Source::Answers);
+        QCOMPARE(sourceOfRunner("krunner_webshortcuts", "Web"), Source::Web);
+        QCOMPARE(sourceOfRunner("org.example.thirdparty", "Notes"), Source::Other);
+        QCOMPARE(appIdFromMatchData("applications:org.ticktock.Tidewatch.desktop"), std::string("org.ticktock.Tidewatch"));
+        QCOMPARE(appIdFromMatchData("5"), std::string());
+        QCOMPARE(windowIdFromMatchId("windows_0_{e9c19482-b5eb-48c4-ad4d-47855d719d92}"), std::string("{e9c19482-b5eb-48c4-ad4d-47855d719d92}"));
+        QCOMPARE(windowIdFromMatchId("krunner_keys"), std::string());
+    }
+
+    // "tide": KRunner already puts the window first (its title matches).
+    void windowFirstWhenKRunnerSaysSo()
+    {
+        const Arrangement a = arrange({window("Tide tables", "org.ticktock.Tidewatch", 100, 0), app("Tidewatch", "org.ticktock.Tidewatch", 50, 1),
+                                       app("Qt V4L2 video capture utility", "qvidcap", 50, 2)});
+        QVERIFY(a.hasBest());
+        QCOMPARE(a.best()->text, std::string("Tide tables"));
+        QCOMPARE(groups(a), (std::vector<Source>{Source::Windows, Source::Apps}));
+    }
+
+    // "tidewatch": KRunner ranks the app above its own open window; the
+    // overlay puts the window first, so Enter switches to it (rule 2.45).
+    void openWindowAboveItsApp()
+    {
+        const Arrangement a = arrange({app("Tidewatch", "org.ticktock.Tidewatch", 100, 0), window("Tide tables", "org.ticktock.Tidewatch", 30, 1)});
+        QCOMPARE(a.best()->text, std::string("Tide tables"));
+        QCOMPARE(a.best()->sourceRow, 1);
+        QCOMPARE(order(a), (std::vector<std::string>{"Tide tables", "Tidewatch"}));
+
+        // A window of another app does not jump.
+        const Arrangement b = arrange({app("Tidewatch", "org.ticktock.Tidewatch", 100, 0), window("Tide notes", "org.kde.kate", 30, 1)});
+        QCOMPARE(b.best()->text, std::string("Tidewatch"));
+        QCOMPARE(groups(b), (std::vector<Source>{Source::Apps, Source::Windows}));
+    }
+
+    // Plate p. 59: open windows, files, settings and the web, each its own
+    // group; the web last; the best match's group on top.
+    void groupedBySourceWebLast()
+    {
+        const Arrangement a = arrange({krunner("krunner_webshortcuts", "Web", "Search the web for tide tables", 100, 1, 0),
+                                       krunner("krunner_systemsettings", "System Settings", "Date & Time", 30, 0.5, 1),
+                                       krunner("baloosearch", "Documents", "tide-tables.pdf", 50, 0.9, 2),
+                                       window("Tide tables — Browser", "firefox", 100, 3), krunner("org.example.notes", "Notes", "Tides", 20, 0.4, 4)});
+        // KRunner's first row is the web, but the web stays last; the best
+        // match is the next row, and the rest keep rule 2.45's order.
+        QCOMPARE(groups(a), (std::vector<Source>{Source::Settings, Source::Windows, Source::Files, Source::Other, Source::Web}));
+        QCOMPARE(a.best()->text, std::string("Date & Time"));
+        QCOMPARE(arrange({krunner("krunner_webshortcuts", "Web", "Search the web", 100, 1, 0)}).best()->source, Source::Web);
+        const Arrangement b = arrange({window("Tide tables — Browser", "firefox", 100, 0), krunner("baloosearch", "Documents", "tide-tables.pdf", 50, 0.9, 1),
+                                       krunner("krunner_webshortcuts", "Web", "Search the web", 30, 1, 2),
+                                       krunner("krunner_systemsettings", "System Settings", "Date & Time", 30, 0.5, 3)});
+        QCOMPARE(groups(b), (std::vector<Source>{Source::Windows, Source::Files, Source::Settings, Source::Web}));
+        QCOMPARE(b.best()->text, std::string("Tide tables — Browser"));
+        QCOMPARE(b.size(), 4u);
+    }
+
+    // Plate p. 60: a sum answers as the best match (rule 2.47).
+    void answersAreTheBestMatch()
+    {
+        const Arrangement a = arrange({app("Calculator", "org.kde.kcalc", 100, 0), krunner("calculator", "Calculator", "5", 70, 0.7, 1)});
+        QCOMPARE(a.best()->text, std::string("5"));
+        QCOMPARE(a.best()->source, Source::Answers);
+    }
+
+    // Plate p. 58: typing T finds the home pie's own Table slice, with its
+    // quick-select; the home pie's apps are left to KRunner.
+    void shellSlicesAreFound()
+    {
+        const auto menu = homeMenu(env());
+        const std::vector<Result> t = searchMenu(menu, "t", Source::Shell, {actions::LaunchApp});
+        QVERIFY(!t.empty());
+        QCOMPARE(t.front().text, std::string("Table"));
+        QCOMPARE(t.front().shortcut, std::string("Meta+T"));
+        QCOMPARE(t.front().actionType, std::string(actions::ShowTable));
+        QCOMPARE(t.front().path, std::vector<std::string>{"table"});
+        for (const Result &r : t) {
+            QVERIFY(r.actionType != actions::LaunchApp);
+        }
+
+        const std::vector<Result> lock = searchMenu(menu, "LO", Source::Shell);
+        QCOMPARE(lock.size(), 2u); // Lock, Log out
+        QCOMPARE(lock.front().text, std::string("Lock"));
+        QCOMPARE(lock.front().subtext, std::string("Power actions"));
+        QCOMPARE(lock.front().path, (std::vector<std::string>{"power", "lock"}));
+
+        QVERIFY(searchMenu(menu, "music", Source::Shell).empty()); // dimmed
+        QCOMPARE(searchMenu(menu, "display", Source::Shell).size(), 1u);
+        QVERIFY(searchMenu(menu, "", Source::Shell).empty());
+
+        // KRunner's results first, the shell's slices after (plate p. 58:
+        // Terminal is the best match, Table is found too).
+        std::vector<Result> ranked = {app("Konsole", "org.kde.konsole", 100, 0)};
+        for (const Result &r : t) {
+            ranked.push_back(r);
+        }
+        const Arrangement a = arrange(ranked);
+        QCOMPARE(a.best()->text, std::string("Konsole"));
+        QCOMPARE(groups(a), (std::vector<Source>{Source::Apps, Source::Shell}));
+    }
+
+    // Plate p. 61: typed into a context pie, its target's own actions come
+    // first, then the rest.
+    void targetFirst()
+    {
+        ticktock::pieengine::Menu file;
+        file.root.id = "file";
+        file.root.label = "tide-tables.pdf";
+        auto add = [](ticktock::pieengine::MenuItem &parent, std::string id, std::string label) -> ticktock::pieengine::MenuItem & {
+            ticktock::pieengine::MenuItem item;
+            item.id = std::move(id);
+            item.label = std::move(label);
+            item.action.type = "file." + item.id;
+            parent.items.push_back(item);
+            return parent.items.back();
+        };
+        add(file.root, "open", "Open");
+        add(file.root, "share", "Share");
+        ticktock::pieengine::MenuItem &more = add(file.root, "more", "More");
+        more.action = {};
+        add(more, "shred", "Shred securely");
+        const std::vector<Result> sh = searchMenu(file, "sh", Source::Target);
+        QCOMPARE(sh.size(), 2u); // Share, and Shred inside a submenu
+        std::vector<Result> ranked = {app("Shotwell", "org.gnome.Shotwell", 100, 0)};
+        ranked.insert(ranked.end(), sh.begin(), sh.end());
+        const Arrangement a = arrange(ranked);
+        QCOMPARE(a.best()->text, std::string("Share"));
+        QCOMPARE(groups(a), (std::vector<Source>{Source::Target, Source::Apps}));
+    }
+
+    void disabledIsNeverBest()
+    {
+        Result off = app("Gone", "org.gone", 100, 0);
+        off.enabled = false;
+        const Arrangement a = arrange({off, app("Here", "org.here", 50, 1)});
+        QCOMPARE(a.best()->text, std::string("Here"));
+        QVERIFY(!arrange({off}).hasBest());
+        QVERIFY(!arrange({}).hasBest());
+    }
+
+    // ---- the field and its keys ----
+
+    void typingAndBackToThePie()
+    {
+        SearchSession s;
+        QVERIFY(!s.active());
+        s.start("t");
+        QVERIFY(s.active());
+        QCOMPARE(s.query(), std::string("t"));
+        QCOMPARE(s.key({Key::Text, "e"}).kind, Outcome::QueryChanged);
+        QCOMPARE(s.query(), std::string("te"));
+        QCOMPARE(s.key({Key::Backspace, {}}).kind, Outcome::QueryChanged);
+        QCOMPARE(s.key({Key::Backspace, {}}).kind, Outcome::QueryChanged);
+        QCOMPARE(s.query(), std::string());
+        QVERIFY(s.active()); // the empty field stays
+        // Backspace on an empty field brings back the pie (rule 2.49).
+        QCOMPARE(s.key({Key::Backspace, {}}).kind, Outcome::RestorePie);
+        QVERIFY(!s.active());
+
+        s.start("x");
+        QCOMPARE(s.key({Key::Escape, {}}).kind, Outcome::RestorePie);
+        QVERIFY(!s.active());
+        QCOMPARE(s.key({Key::Text, "y"}).kind, Outcome::None);
+
+        s.start("\xc3\xa9"); // é, two bytes
+        s.key({Key::Text, "a"});
+        s.key({Key::Backspace, {}});
+        s.key({Key::Backspace, {}});
+        QCOMPARE(s.query(), std::string());
+    }
+
+    void chipGoesBeforeThePieComesBack()
+    {
+        SearchSession s;
+        s.start("s", "tide-tables.pdf");
+        QVERIFY(s.hasChip());
+        s.key({Key::Text, "h"});
+        s.key({Key::Backspace, {}});
+        s.key({Key::Backspace, {}});
+        QVERIFY(s.hasChip());
+        // Backspace past the first letter removes the chip (rule 2.48)...
+        QCOMPARE(s.key({Key::Backspace, {}}).kind, Outcome::QueryChanged);
+        QVERIFY(!s.hasChip());
+        QVERIFY(s.active());
+        // ...and on the empty field brings back the pie.
+        QCOMPARE(s.key({Key::Backspace, {}}).kind, Outcome::RestorePie);
+    }
+
+    void enterRunsTheBestMatch()
+    {
+        SearchSession s;
+        s.start("t");
+        QCOMPARE(s.key({Key::Enter, {}}).kind, Outcome::None); // nothing yet
+        s.setArrangement(arrange({app("Tidewatch", "org.ticktock.Tidewatch", 100, 0), window("Tide tables", "org.ticktock.Tidewatch", 30, 1)}));
+        const Outcome o = s.key({Key::Enter, {}});
+        QCOMPARE(o.kind, Outcome::Run);
+        QCOMPARE(o.result->text, std::string("Tide tables"));
+        QCOMPARE(o.action, -1);
+
+        s.start("2");
+        s.setArrangement(arrange({krunner("calculator", "Calculator", "5", 70, 0.7, 0)}));
+        const Outcome c = s.key({Key::Enter, {}});
+        QCOMPARE(c.kind, Outcome::CopyAnswer); // rule 2.47
+        QCOMPARE(c.result->text, std::string("5"));
+    }
+
+    void upDownTabRightLeft()
+    {
+        Result withActions = app("Konsole", "org.kde.konsole", 100, 0);
+        withActions.actions = {"New Window", "New Tab"};
+        const Arrangement a = arrange({withActions, app("Kate", "org.kde.kate", 100, 1),
+                                       krunner("krunner_systemsettings", "System Settings", "Keyboard", 30, 0.5, 2),
+                                       krunner("krunner_systemsettings", "System Settings", "Key Bindings", 30, 0.4, 3)});
+        SearchSession s;
+        s.start("k");
+        s.setArrangement(a);
+        QCOMPARE(s.selected()->text, std::string("Konsole"));
+        QCOMPARE(s.key({Key::Up, {}}).kind, Outcome::None);
+        QCOMPARE(s.key({Key::Down, {}}).kind, Outcome::Moved);
+        QCOMPARE(s.selected()->text, std::string("Kate"));
+        s.key({Key::Down, {}}); // into the next group
+        QCOMPARE(s.selected()->text, std::string("Keyboard"));
+        s.key({Key::Down, {}});
+        QCOMPARE(s.key({Key::Down, {}}).kind, Outcome::None); // last row
+        s.key({Key::Up, {}});
+        s.key({Key::Up, {}});
+        QCOMPARE(s.selected()->text, std::string("Kate"));
+
+        // Tab jumps to the next group, wrapping round.
+        s.key({Key::Tab, {}});
+        QCOMPARE(s.selected()->text, std::string("Keyboard"));
+        s.key({Key::Tab, {}});
+        QCOMPARE(s.selected()->text, std::string("Konsole"));
+        s.key({Key::BackTab, {}});
+        QCOMPARE(s.selected()->text, std::string("Keyboard"));
+        s.key({Key::Tab, {}});
+
+        // New results for the same query keep the moved selection.
+        s.key({Key::Down, {}});
+        QCOMPARE(s.selected()->text, std::string("Kate"));
+        s.setArrangement(a);
+        QCOMPARE(s.selected()->text, std::string("Kate"));
+        s.key({Key::Up, {}});
+
+        // Right shows the actions, Right again steps, Left back, Left hides.
+        QCOMPARE(s.key({Key::Right, {}}).kind, Outcome::Moved);
+        QVERIFY(s.actionsShown());
+        QCOMPARE(s.actionIndex(), 0);
+        s.key({Key::Right, {}});
+        QCOMPARE(s.actionIndex(), 1);
+        QCOMPARE(s.key({Key::Right, {}}).kind, Outcome::None);
+        const Outcome run = s.key({Key::Enter, {}});
+        QCOMPARE(run.kind, Outcome::Run);
+        QCOMPARE(run.action, 1);
+        s.key({Key::Left, {}});
+        QCOMPARE(s.actionIndex(), 0);
+        s.key({Key::Left, {}});
+        QVERIFY(!s.actionsShown());
+        QCOMPARE(s.key({Key::Left, {}}).kind, Outcome::None);
+        s.key({Key::Down, {}}); // Kate has no actions
+        QCOMPARE(s.key({Key::Right, {}}).kind, Outcome::None);
+
+        // Typing goes back to the best match.
+        s.key({Key::Text, "o"});
+        s.setArrangement(a);
+        QCOMPARE(s.selected()->text, std::string("Konsole"));
+
+        // A click runs the row.
+        const Outcome click = s.activate(1, 1);
+        QCOMPARE(click.kind, Outcome::Run);
+        QCOMPARE(click.result->text, std::string("Key Bindings"));
+        QCOMPARE(s.activate(5, 0).kind, Outcome::None);
+    }
+};
+
+QTEST_GUILESS_MAIN(SearchTest)
+#include "search_test.moc"

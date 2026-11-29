@@ -1,0 +1,359 @@
+// SPDX-FileCopyrightText: Tick-Tock contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The home pie in the menu model (artbook rule 1.5): its eight slices, the
+// Power actions and Favorites rings, dimmed placeholders, and every home slice
+// that exists chosen the way each release 1 input row chooses (README, "Done
+// when"): a stroke or clicks with the mouse and touchpad (node chains), the
+// arrow keys and Enter on the keyboard (child rings), and the quick-selects.
+
+#include "homemenu.h"
+
+#include <menuformat.h>
+#include <statemachine.h>
+
+#include <QTest>
+
+using namespace ticktock::homesearch;
+using namespace ticktock::pieengine;
+
+namespace
+{
+const Rect screen{0, 0, 1920, 1080};
+
+HomeEnvironment sampleEnvironment()
+{
+    HomeEnvironment env;
+    env.apps = {
+        {"org.kde.konsole", "Konsole", "utilities-terminal", "Terminal", {"System", "TerminalEmulator"}},
+        {"org.kde.dolphin", "Dolphin", "system-file-manager", "File Manager", {"System", "FileManager"}},
+        {"firefox", "Firefox", "firefox", "Web Browser", {"Network", "WebBrowser"}},
+        {"org.kde.kate", "Kate", "kate", "Text Editor", {"Utility", "TextEditor"}},
+        {"libreoffice-writer", "Writer", "libreoffice-writer", "Word Processor", {"Office", "WordProcessor"}},
+        {"org.kde.elisa", "Elisa", "elisa", "Music Player", {"AudioVideo", "Audio"}},
+        {"org.kde.kpat", "KPatience", "kpat", "Card Games", {"Game", "CardGame"}},
+    };
+    env.favorites = {"firefox", "org.kde.konsole", "firefox", "org.gone.App", "org.kde.kate"};
+    env.fileManager = "org.kde.dolphin";
+    env.power.hibernate = false;
+    env.settingsModules = {"kcm_networkmanagement", "kcm_kscreen", "kcm_pulseaudio", "kcm_lookandfeel", "kcm_mouse"}; // no Bluetooth
+    return env;
+}
+
+const MenuItem *child(const MenuItem &item, const std::string &id)
+{
+    for (const MenuItem &c : item.items) {
+        if (c.id == id) {
+            return &c;
+        }
+    }
+    return nullptr;
+}
+
+std::vector<std::string> ids(const MenuItem &item)
+{
+    std::vector<std::string> out;
+    for (const MenuItem &c : item.items) {
+        out.push_back(c.id);
+    }
+    return out;
+}
+
+struct Recorder {
+    std::vector<std::string> path;
+    std::string action;
+    int activations = 0;
+    Callbacks callbacks()
+    {
+        Callbacks cb;
+        cb.activated = [this](const std::vector<std::string> &p, const MenuItem &item) {
+            path = p;
+            action = item.action.type;
+            ++activations;
+        };
+        return cb;
+    }
+};
+
+// Every leaf of the menu, as indices from the top level down.
+void leaves(const MenuItem &item, std::vector<std::size_t> &prefix, std::vector<std::vector<std::size_t>> &enabled, std::vector<std::vector<std::size_t>> &dimmed)
+{
+    for (std::size_t i = 0; i < item.items.size(); ++i) {
+        prefix.push_back(i);
+        const MenuItem &c = item.items[i];
+        if (!c.enabled) {
+            dimmed.push_back(prefix);
+        } else if (c.isSubmenu()) {
+            leaves(c, prefix, enabled, dimmed);
+        } else {
+            enabled.push_back(prefix);
+        }
+        prefix.pop_back();
+    }
+}
+
+std::vector<std::string> idPath(const Menu &menu, const std::vector<std::size_t> &path)
+{
+    std::vector<std::string> out;
+    const MenuItem *item = &menu.root;
+    for (std::size_t i : path) {
+        item = &item->items[i];
+        out.push_back(item->id);
+    }
+    return out;
+}
+
+// Mouse or touchpad: press at the hub, one stroke through each level, release
+// (node chain; rule 1.9).
+void stroke(PieStateMachine &pie, const std::vector<std::size_t> &path)
+{
+    Point p = pie.levels().back().geometry.center;
+    pie.pointerPressed(p);
+    for (std::size_t leg = 0; leg < path.size(); ++leg) {
+        const PieGeometry &g = pie.levels().back().geometry;
+        if (g.form == PieForm::List) {
+            break; // a list (more than eight items) is clicked, not stroked
+        }
+        const double angle = g.slices[path[leg]].center;
+        // Well past the commit distance, so that a leg pointing back at the
+        // previous pie runs on past its 16 px parent node, as a flick does.
+        const double reach = g.radius + pie.metrics().commitDistance * pie.zoom() + 80;
+        const Point start = g.center;
+        for (int i = 1; i <= 20; ++i) {
+            p = pointAt(start, angle, reach * i / 20.0);
+            pie.pointerMoved(p);
+            if (leg + 1 < path.size() && pie.levels().size() > leg + 1) {
+                break;
+            }
+        }
+    }
+    pie.pointerReleased(p);
+}
+
+// Mouse or touchpad after Meta: a click toward each slice in turn, far past
+// the drawn pie (rule 1.12); a submenu opens at the click.
+void clicks(PieStateMachine &pie, const std::vector<std::size_t> &path)
+{
+    for (std::size_t i : path) {
+        const PieGeometry &g = pie.levels().back().geometry;
+        if (g.form == PieForm::List) {
+            // A list's rows (the engine's stand-in for the reel): the keys here.
+            for (int n = 0; n < 64 && pie.aimed() != i; ++n) {
+                pie.step(1);
+            }
+            pie.select();
+            continue;
+        }
+        // Past the drawn pie, but not on the previous pie's parent node
+        // (a click there goes back a level).
+        const Point p = pointAt(g.center, g.slices[i].center, g.radius * (1.6 + 0.3 * double(pie.levels().size())));
+        pie.pointerMoved(p);
+        pie.pointerPressed(p);
+        pie.pointerReleased(p);
+    }
+}
+
+// Keyboard: arrow keys step to each slice (dimmed ones are skipped), Enter
+// selects (child rings; rule 2.35).
+void keys(PieStateMachine &pie, const std::vector<std::size_t> &path)
+{
+    for (std::size_t i : path) {
+        for (int n = 0; n < 16 && pie.aimed() != i; ++n) {
+            pie.step(1);
+        }
+        QVERIFY(pie.aimed() == i);
+        pie.select();
+    }
+}
+} // namespace
+
+class HomeMenuTest : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    void eightSlicesClockwiseFromTheTop()
+    {
+        const Menu menu = homeMenu(sampleEnvironment());
+        QVERIFY(validate(menu).empty());
+        QCOMPARE(menu.root.items.size(), 8u);
+        const std::vector<std::string> expected = {"apps", "windows", "context", "table", "power", "settings", "music", "favorites"};
+        QCOMPARE(ids(menu.root), expected);
+        const std::vector<std::string> labels = {"Apps", "Windows", "Context", "Table", "Power actions", "Settings", "Music", "Favorites"};
+        for (std::size_t i = 0; i < 8; ++i) {
+            QCOMPARE(menu.root.items[i].label, labels[i]);
+            QCOMPARE(std::string(HomeSliceIds[i]), expected[i]);
+        }
+        // Context at 3 o'clock, Power actions at 6 o'clock (rule 1.5).
+        PieStateMachine pie;
+        pie.summon(menu, {960, 540}, screen, Mode::NodeChain, true);
+        QCOMPARE(pie.levels()[0].geometry.slices[2].center, 90.0);
+        QCOMPARE(pie.levels()[0].geometry.slices[4].center, 180.0);
+    }
+
+    void roundTripsThroughTheFormat()
+    {
+        const Menu menu = homeMenu(sampleEnvironment());
+        const MenuReadResult r = readMenu(writeMenu(menu));
+        QVERIFY(r.errors.empty());
+        QVERIFY(r.menu.has_value());
+        QVERIFY(*r.menu == menu);
+    }
+
+    void missingComponentsStayDimmedInPlace()
+    {
+        const Menu menu = homeMenu(sampleEnvironment());
+        for (const char *id : {"windows", "context", "music"}) {
+            const MenuItem *item = child(menu.root, id);
+            QVERIFY(item);
+            QVERIFY(!item->enabled);
+            QVERIFY2(!item->description.empty(), id);
+        }
+        QVERIFY(child(menu.root, "table")->enabled);
+        QCOMPARE(child(menu.root, "table")->shortcut, std::string("Meta+T")); // plate p. 58
+        QCOMPARE(child(menu.root, "table")->action.type, std::string(actions::ShowTable));
+        const MenuItem *settings = child(menu.root, "settings");
+        QVERIFY(!child(*settings, "shell")->enabled);
+        QVERIFY(!child(*settings, "bluetooth")->enabled); // module not installed
+        QVERIFY(child(*settings, "network")->enabled);
+        QCOMPARE(child(*settings, "network")->action.args.at("module"), std::string("kcm_networkmanagement"));
+        QCOMPARE(child(*settings, "all")->action.args.at("module"), std::string());
+        QVERIFY(!child(*child(menu.root, "apps"), "recent")->enabled);
+    }
+
+    void powerActionsRing()
+    {
+        HomeEnvironment env = sampleEnvironment();
+        const Menu first = homeMenu(env);
+        const MenuItem *power = child(first.root, "power");
+        const std::vector<std::string> expected = {"lock", "logout", "sleep", "hibernate", "restart", "shutdown"};
+        QCOMPARE(ids(*power), expected);
+        QVERIFY(!child(*power, "hibernate")->enabled);
+        QCOMPARE(child(*power, "lock")->action.type, std::string(actions::Lock));
+        QCOMPARE(child(*power, "shutdown")->action.type, std::string(actions::Shutdown));
+
+        env.power.hibernate = true;
+        env.power.shutdown = false;
+        const Menu menu = homeMenu(env);
+        power = child(menu.root, "power");
+        QCOMPARE(ids(*power), expected); // slots never move
+        QVERIFY(child(*power, "hibernate")->enabled);
+        QVERIFY(!child(*power, "shutdown")->enabled);
+    }
+
+    void favoritesRing()
+    {
+        HomeEnvironment env = sampleEnvironment();
+        const Menu first = homeMenu(env);
+        const MenuItem *fav = child(first.root, "favorites");
+        const std::vector<std::string> expected = {"app:firefox", "app:org.kde.konsole", "app:org.gone.App", "app:org.kde.kate"};
+        QCOMPARE(ids(*fav), expected); // pinned order, duplicates once
+        QVERIFY(!child(*fav, "app:org.gone.App")->enabled); // gone, but keeps its place
+        QCOMPARE(child(*fav, "app:firefox")->action.args.at("app"), std::string("firefox"));
+        QCOMPARE(child(*fav, "app:firefox")->label, std::string("Firefox"));
+
+        env.favorites.clear();
+        const Menu empty = homeMenu(env);
+        QVERIFY(!child(empty.root, "favorites")->enabled);
+        QVERIFY(child(empty.root, "favorites")->items.empty());
+    }
+
+    void appsRing()
+    {
+        HomeEnvironment env = sampleEnvironment();
+        const Menu first = homeMenu(env);
+        const MenuItem *apps = child(first.root, "apps");
+        const std::vector<std::string> expected = {"recent", "all", "files", "internet", "office", "media", "games", "tools"};
+        QCOMPARE(ids(*apps), expected);
+        QCOMPARE(child(*apps, "files")->action.args.at("app"), std::string("org.kde.dolphin"));
+        QCOMPARE(child(*apps, "all")->items.size(), env.apps.size());
+        QCOMPARE(child(*apps, "all")->items.front().label, std::string("Dolphin")); // A to Z
+        QCOMPARE(ids(*child(*apps, "internet")), std::vector<std::string>{"app:firefox"});
+        QCOMPARE(ids(*child(*apps, "office")), std::vector<std::string>{"app:libreoffice-writer"});
+        QCOMPARE(ids(*child(*apps, "media")), std::vector<std::string>{"app:org.kde.elisa"});
+        QCOMPARE(ids(*child(*apps, "games")), std::vector<std::string>{"app:org.kde.kpat"});
+        QCOMPARE(ids(*child(*apps, "tools")), (std::vector<std::string>{"app:org.kde.dolphin", "app:org.kde.kate", "app:org.kde.konsole"}));
+
+        env.apps.erase(env.apps.begin() + 6); // no games
+        env.fileManager.clear();
+        const Menu menu = homeMenu(env);
+        apps = child(menu.root, "apps");
+        QCOMPARE(ids(*apps), expected);
+        QVERIFY(!child(*apps, "games")->enabled);
+        QVERIFY(!child(*apps, "games")->isSubmenu());
+        QVERIFY(!child(*apps, "files")->enabled);
+        QVERIFY(validate(menu).empty());
+    }
+
+    // Every home slice that exists, from each release 1 row: the same item
+    // whichever way it is chosen; dimmed slices never run.
+    void everySliceFromEveryRow_data()
+    {
+        QTest::addColumn<QString>("row");
+        for (const char *row : {"mouse stroke", "touchpad stroke", "mouse clicks after Meta", "keyboard"}) {
+            QTest::newRow(row) << QString::fromLatin1(row);
+        }
+    }
+
+    void everySliceFromEveryRow()
+    {
+        QFETCH(QString, row);
+        const Menu menu = homeMenu(sampleEnvironment());
+        std::vector<std::size_t> prefix;
+        std::vector<std::vector<std::size_t>> enabled, dimmedPaths;
+        leaves(menu.root, prefix, enabled, dimmedPaths);
+        QVERIFY(enabled.size() > 20);
+        QVERIFY(dimmedPaths.size() >= 6);
+
+        int checked = 0;
+        for (const auto &path : enabled) {
+            // Lists (All apps has fewer than nine here, so it is a ring) are
+            // the engine's placeholder for the reel; the keys reach them all.
+            Recorder rec;
+            PieStateMachine pie({}, rec.callbacks());
+            const bool keyboard = row == QLatin1String("keyboard");
+            pie.summon(menu, {960, 540}, screen, keyboard ? Mode::ChildRing : Mode::NodeChain, true);
+            if (row.endsWith(QLatin1String("stroke"))) {
+                stroke(pie, path);
+            } else if (row.startsWith(QLatin1String("mouse clicks"))) {
+                clicks(pie, path);
+            } else {
+                keys(pie, path);
+            }
+            const std::vector<std::string> expected = idPath(menu, path);
+            QVERIFY2(rec.activations == 1, qPrintable(QString::fromStdString(expected.back())));
+            QCOMPARE(rec.path, expected);
+            ++checked;
+        }
+        QCOMPARE(checked, int(enabled.size()));
+
+        for (const auto &path : dimmedPaths) {
+            Recorder rec;
+            PieStateMachine pie({}, rec.callbacks());
+            pie.summon(menu, {960, 540}, screen, Mode::NodeChain, true);
+            stroke(pie, path);
+            QCOMPARE(rec.activations, 0);
+        }
+    }
+
+    // Ctrl, Alt and Meta quick-selects (rule 2.35): Meta+T chooses Table;
+    // Meta+P opens Power actions; a dimmed slice's combination does nothing.
+    void quickSelects()
+    {
+        const Menu menu = homeMenu(sampleEnvironment());
+        Recorder rec;
+        PieStateMachine pie({}, rec.callbacks());
+        pie.summon(menu, {960, 540}, screen, Mode::ChildRing, true);
+        QVERIFY(!pie.quickSelect("Meta+W")); // Windows is dimmed
+        QVERIFY(pie.isOpen());
+        QVERIFY(pie.quickSelect("Meta+P"));
+        QCOMPARE(pie.levels().size(), 2u);
+        pie.back();
+        QVERIFY(pie.quickSelect("Meta+T"));
+        QCOMPARE(rec.path, std::vector<std::string>{"table"});
+        QVERIFY(!pie.isOpen());
+    }
+};
+
+QTEST_GUILESS_MAIN(HomeMenuTest)
+#include "homemenu_test.moc"

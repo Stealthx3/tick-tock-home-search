@@ -38,13 +38,50 @@ ecm_setup_version(PROJECT
     COMPATIBILITY SameMinorVersion
 )
 
-# Core layer: C++ standard library only, no Qt GUI and no Plasma.
+# The pie engine's core: the home pie is a menu in its menu model. In the
+# tick-tock-shell integration build its target already exists; otherwise an
+# installed package, or the engine fetched at the commit below.
+find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Core)
+if(NOT TARGET TickTock::PieEngineCore)
+    find_package(TickTockPieEngine 0.1 QUIET)
+endif()
+if(NOT TARGET TickTock::PieEngineCore)
+    include(FetchContent)
+    # The engine's M1 merge commit, as tick-tock-shell pins it. Point
+    # FETCHCONTENT_SOURCE_DIR_TICKTOCKPIEENGINE at a checkout to use that.
+    FetchContent_Declare(TickTockPieEngine
+        GIT_REPOSITORY https://github.com/Stealthx3/tick-tock-pie-engine.git
+        GIT_TAG d4cc2a0b43399b372792ac007a30a6765e0ef770)
+    set(_ticktock_testing ${BUILD_TESTING})
+    set(BUILD_TESTING OFF) # the engine's own tests are its project's
+    FetchContent_MakeAvailable(TickTockPieEngine)
+    set(BUILD_TESTING ${_ticktock_testing})
+    message(STATUS "tick-tock-home-search: tick-tock-pie-engine fetched (${ticktockpieengine_SOURCE_DIR})")
+endif()
+
+# Core layer: the C++ standard library and the engine's core (which uses Qt
+# Core inside its format reader); no Qt GUI and no Plasma.
 add_subdirectory(src/core)
 
-# Renderer layer: a QML module on Qt 6 (KDE Frameworks join as they are needed).
+# Renderer layer: a QML module on Qt Quick and KRunner (a KDE Framework; it
+# pulls no Plasma package, docs/status.md).
 if(TICKTOCK_BUILD_RENDERER)
-    find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Core Qml Quick)
+    find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Core Gui Qml Quick)
+    find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS Runner)
     add_subdirectory(src/renderer)
+endif()
+
+# Host layer: the home app (tick-tock-home) that Meta opens, on layer-shell-qt,
+# Plasma's session management, KService and KIO. Off in the Plasma-free build.
+if(TICKTOCK_BUILD_HOST AND TICKTOCK_BUILD_RENDERER)
+    find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS DBus Widgets)
+    find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS Config Service KIO)
+    find_package(LayerShellQt REQUIRED)
+    find_package(LibKWorkspace REQUIRED)
+    add_subdirectory(src/host)
+    set(TICKTOCK_HOME_HAS_HOST ON)
+else()
+    set(TICKTOCK_HOME_HAS_HOST OFF)
 endif()
 
 if(BUILD_TESTING)

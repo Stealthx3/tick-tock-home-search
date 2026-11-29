@@ -1,0 +1,283 @@
+// SPDX-FileCopyrightText: Tick-Tock contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "homemenu.h"
+
+#include <algorithm>
+#include <cctype>
+#include <map>
+
+using ticktock::pieengine::Action;
+using ticktock::pieengine::Menu;
+using ticktock::pieengine::MenuItem;
+
+namespace ticktock::homesearch
+{
+
+namespace
+{
+
+MenuItem leaf(std::string id, std::string label, std::string icon, std::string type, std::map<std::string, std::string> args = {})
+{
+    MenuItem item;
+    item.id = std::move(id);
+    item.label = std::move(label);
+    item.icon = std::move(icon);
+    item.action = Action{std::move(type), std::move(args)};
+    return item;
+}
+
+// A slot whose component or data is missing: it keeps its place, dimmed, and
+// its description says why (rules 2.28 and 2.30).
+MenuItem dimmed(std::string id, std::string label, std::string icon, std::string why)
+{
+    MenuItem item;
+    item.id = std::move(id);
+    item.label = std::move(label);
+    item.icon = std::move(icon);
+    item.description = std::move(why);
+    item.enabled = false;
+    return item;
+}
+
+MenuItem appItem(const App &app)
+{
+    MenuItem item = leaf("app:" + app.id, app.name.empty() ? app.id : app.name, app.icon, actions::LaunchApp, {{"app", app.id}});
+    item.description = app.genericName;
+    return item;
+}
+
+// A submenu of apps; without apps it is a dimmed leaf in its slot.
+MenuItem appsSubmenu(std::string id, std::string label, std::string icon, const std::vector<const App *> &apps, std::string emptyWhy)
+{
+    if (apps.empty()) {
+        return dimmed(std::move(id), std::move(label), std::move(icon), std::move(emptyWhy));
+    }
+    MenuItem item;
+    item.id = std::move(id);
+    item.label = std::move(label);
+    item.icon = std::move(icon);
+    std::set<std::string> seen;
+    for (const App *app : apps) {
+        if (seen.insert(app->id).second) {
+            item.items.push_back(appItem(*app));
+        }
+    }
+    return item;
+}
+
+bool byName(const App *a, const App *b)
+{
+    auto lower = [](std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+            return char(std::tolower(c));
+        });
+        return s;
+    };
+    return lower(a->name) < lower(b->name);
+}
+
+MenuItem appsSlice(const HomeEnvironment &env)
+{
+    MenuItem apps;
+    apps.id = "apps";
+    apps.label = "Apps";
+    apps.icon = "applications-all"; // PLACEHOLDER icon names until tick-tock-themes' default icon set (artbook pp. 15 and 16)
+    apps.shortcut = "Meta+A"; // GUESS: Meta for shell slices (matrix open point); only Meta+T for Table is drawn (plate p. 58)
+
+    std::vector<const App *> all;
+    for (const App &a : env.apps) {
+        all.push_back(&a);
+    }
+    std::sort(all.begin(), all.end(), byName);
+
+    std::map<AppGroup, std::vector<const App *>> groups;
+    for (const App *a : all) {
+        groups[appGroupOf(*a)].push_back(a);
+    }
+
+    // Recent, All apps, Files, Internet, Office, Media, Games, Tools (decision
+    // log, "Home pie: Neighbors order"; handheld plate p. 154).
+    apps.items.push_back(dimmed("recent", "Recent", "document-open-recent", "PLACEHOLDER: recently used apps come with the activity history (open point)"));
+    // More than eight apps: an A to Z reel (rule 2.21); until tick-tock-controls
+    // has the reel, the engine shows the level as a plain list.
+    apps.items.push_back(appsSubmenu("all", "All apps", "view-list-icons", all, "No apps are installed"));
+    if (!env.fileManager.empty()) {
+        // Files lives in Apps (rule 1.5); interpretation: it opens the default file manager.
+        MenuItem files = leaf("files", "Files", "system-file-manager", actions::LaunchApp, {{"app", env.fileManager}});
+        apps.items.push_back(std::move(files));
+    } else {
+        apps.items.push_back(dimmed("files", "Files", "system-file-manager", "No file manager is installed"));
+    }
+    apps.items.push_back(appsSubmenu("internet", "Internet", "applications-internet", groups[AppGroup::Internet], "No Internet apps are installed"));
+    apps.items.push_back(appsSubmenu("office", "Office", "applications-office", groups[AppGroup::Office], "No office apps are installed"));
+    apps.items.push_back(appsSubmenu("media", "Media", "applications-multimedia", groups[AppGroup::Media], "No media apps are installed"));
+    apps.items.push_back(appsSubmenu("games", "Games", "applications-games", groups[AppGroup::Games], "No games are installed"));
+    apps.items.push_back(appsSubmenu("tools", "Tools", "applications-utilities", groups[AppGroup::Tools], "No tools are installed"));
+    return apps;
+}
+
+MenuItem powerSlice(const PowerCapabilities &can)
+{
+    MenuItem power;
+    power.id = "power";
+    power.label = "Power actions";
+    power.icon = "system-shutdown";
+    power.shortcut = "Meta+P"; // GUESS (see Apps)
+    // Lock, log out, sleep, restart and shut down (rule 1.5), with Hibernate
+    // after Sleep as the default icon set draws it (artbook p. 16; the case
+    // study's "the sleep modes"). Order clockwise from the top: the icon set's
+    // order (interpretation; no plate draws the ring).
+    struct Entry {
+        const char *id, *label, *icon, *type;
+        bool allowed;
+    };
+    const Entry entries[] = {
+        {"lock", "Lock", "system-lock-screen", actions::Lock, can.lock},
+        {"logout", "Log out", "system-log-out", actions::Logout, can.logout},
+        {"sleep", "Sleep", "system-suspend", actions::Sleep, can.sleep},
+        {"hibernate", "Hibernate", "system-suspend-hibernate", actions::Hibernate, can.hibernate},
+        {"restart", "Restart", "system-reboot", actions::Restart, can.restart},
+        {"shutdown", "Shut down", "system-shutdown", actions::Shutdown, can.shutdown},
+    };
+    for (const Entry &e : entries) {
+        if (e.allowed) {
+            power.items.push_back(leaf(e.id, e.label, e.icon, e.type));
+        } else {
+            power.items.push_back(dimmed(e.id, e.label, e.icon, "Not available on this system"));
+        }
+    }
+    return power;
+}
+
+MenuItem settingsSlice(const HomeEnvironment &env)
+{
+    MenuItem settings;
+    settings.id = "settings";
+    settings.label = "Settings";
+    settings.icon = "preferences-system";
+    settings.shortcut = "Meta+S"; // GUESS (see Apps)
+    // Network, Bluetooth, Display, Sound, Appearance, Input, Shell and All
+    // settings (decision log, "Home pie: Neighbors order").
+    // PLACEHOLDER: each opens its System Settings page. Whether some become
+    // controls inside the pie (the controls thread) is open.
+    struct Entry {
+        const char *id, *label, *icon, *module;
+    };
+    const Entry entries[] = {
+        {"network", "Network", "preferences-system-network", "kcm_networkmanagement"},
+        {"bluetooth", "Bluetooth", "preferences-system-bluetooth", "kcm_bluetooth"},
+        {"display", "Display", "preferences-desktop-display", "kcm_kscreen"},
+        {"sound", "Sound", "preferences-desktop-sound", "kcm_pulseaudio"},
+        {"appearance", "Appearance", "preferences-desktop-theme-global", "kcm_lookandfeel"},
+        {"input", "Input", "preferences-desktop-peripherals", "kcm_mouse"}, // GUESS: which page "Input" opens
+    };
+    for (const Entry &e : entries) {
+        if (env.systemSettings && env.settingsModules.count(e.module)) {
+            settings.items.push_back(leaf(e.id, e.label, e.icon, actions::OpenSettings, {{"module", e.module}}));
+        } else {
+            settings.items.push_back(dimmed(e.id, e.label, e.icon, "This settings page is not installed"));
+        }
+    }
+    settings.items.push_back(dimmed("shell", "Shell", "preferences-desktop", "PLACEHOLDER: Tick-Tock's own settings come with tick-tock-themes"));
+    if (env.systemSettings) {
+        settings.items.push_back(leaf("all", "All settings", "preferences-system", actions::OpenSettings, {{"module", ""}}));
+    } else {
+        settings.items.push_back(dimmed("all", "All settings", "preferences-system", "System Settings is not installed"));
+    }
+    return settings;
+}
+
+MenuItem favoritesSlice(const HomeEnvironment &env)
+{
+    std::map<std::string, const App *> byId;
+    for (const App &a : env.apps) {
+        byId.emplace(a.id, &a);
+    }
+    MenuItem favorites;
+    favorites.id = "favorites";
+    favorites.label = "Favorites";
+    favorites.icon = "favorite";
+    favorites.shortcut = "Meta+F"; // GUESS (see Apps)
+    std::set<std::string> seen;
+    for (const std::string &id : env.favorites) {
+        if (id.empty() || !seen.insert(id).second) {
+            continue;
+        }
+        if (auto it = byId.find(id); it != byId.end()) {
+            favorites.items.push_back(appItem(*it->second));
+        } else {
+            // A pinned app that is gone keeps its place, dimmed (rule 2.31).
+            favorites.items.push_back(dimmed("app:" + id, id, "", "Not installed"));
+        }
+    }
+    if (favorites.items.empty()) {
+        favorites.enabled = false;
+        favorites.description = "No favorites yet";
+    }
+    return favorites;
+}
+
+} // namespace
+
+AppGroup appGroupOf(const App &app)
+{
+    // GUESS: how freedesktop.org main categories fall into the Apps ring's
+    // groups; no design document maps them. The first matching category wins.
+    for (const std::string &c : app.categories) {
+        if (c == "Network") {
+            return AppGroup::Internet;
+        }
+        if (c == "Office") {
+            return AppGroup::Office;
+        }
+        if (c == "AudioVideo" || c == "Audio" || c == "Video" || c == "Graphics") {
+            return AppGroup::Media;
+        }
+        if (c == "Game") {
+            return AppGroup::Games;
+        }
+    }
+    return AppGroup::Tools; // Utility, System, Development, Settings, Education, Science, none
+}
+
+Menu homeMenu(const HomeEnvironment &env)
+{
+    Menu menu;
+    menu.root.id = "home";
+    menu.root.label = "Home";
+
+    MenuItem &root = menu.root;
+    root.items.push_back(appsSlice(env));
+
+    // Windows opens the window overview (rule 5.15), which tick-tock-windows builds.
+    MenuItem windows = dimmed("windows", "Windows", "window", "PLACEHOLDER: opens the window overview, which comes with tick-tock-windows");
+    windows.shortcut = "Meta+W"; // GUESS (see Apps)
+    root.items.push_back(std::move(windows));
+
+    // Context swaps the home pie for the context pie of what is under the
+    // pointer (rule 1.5), which tick-tock-context-pies builds.
+    MenuItem context = dimmed("context", "Context", "view-more-symbolic", "PLACEHOLDER: the context pie comes with tick-tock-context-pies");
+    context.shortcut = "Meta+C"; // GUESS (see Apps)
+    root.items.push_back(std::move(context));
+
+    // Table returns to the Table (rule 1.5). Until tick-tock-table exists, the
+    // Table is Plasma's desktop: the host shows it (interpretation).
+    MenuItem table = leaf("table", "Table", "user-desktop", actions::ShowTable);
+    table.shortcut = "Meta+T"; // artbook plate p. 58: the Table slice's quick-select is Meta+T
+    root.items.push_back(std::move(table));
+
+    root.items.push_back(powerSlice(env.power));
+    root.items.push_back(settingsSlice(env));
+
+    // Music stays in its slot, dimmed, until the music pie arrives after
+    // release 1 (case study p. 37; plan section 5.3).
+    MenuItem music = dimmed("music", "Music", "audio-x-generic", "The music pie comes after release 1");
+    music.shortcut = "Meta+M"; // GUESS (see Apps)
+    root.items.push_back(std::move(music));
+
+    root.items.push_back(favoritesSlice(env));
+    return menu;
+}
+
+} // namespace ticktock::homesearch
