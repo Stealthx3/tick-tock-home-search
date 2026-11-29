@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Authors": [ { "Name": "Tick-Tock contributors" } ],
+        "Description": "Meta opens the Tick-Tock home pie at the pointer",
+        "EnabledByDefault": false,
+        "Id": "tick-tock-home",
+        "License": "GPL-2.0-or-later",
+        "Name": "Tick-Tock home",
+        "Version": "0.1"
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}

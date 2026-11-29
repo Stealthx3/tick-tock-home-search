@@ -1,0 +1,419 @@
+// SPDX-FileCopyrightText: Tick-Tock contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// tick-tock-home: the home pie and its search overlay (milestone M3; plan
+// section 5.3). Meta opens the home pie at the pointer (artbook rule 1.2),
+// taking over from tick-tock-input's first-test window list.
+//
+// Meta and the pointer position come as in the first test: a KWin script
+// (kwinscript/, JavaScript, no compiled plugin) registers Meta as a global
+// shortcut, reads workspace.cursorPos and calls SummonAt(x, y) over D-Bus.
+//
+// The host finds what the home pie shows (installed apps through KService,
+// favorites, which power actions the session allows) and runs what is chosen:
+// apps through KIO, the power actions through Plasma's session management,
+// the Table through KWin. Everything the pie and the overlay decide is in the
+// core and the renderer.
+//
+// This is a host for the home pie on its own. Where the final pie host lives
+// (one process for every pie, or one per component) is open
+// (tick-tock-pie-engine, open point 10).
+
+#include <homemenu.h>
+#include <menuformat.h>
+
+#include <KApplicationTrader>
+#include <KConfigGroup>
+#include <KIO/ApplicationLauncherJob>
+#include <KIO/CommandLauncherJob>
+#include <KPluginMetaData>
+#include <KService>
+#include <KSharedConfig>
+#include <LayerShellQt/Window>
+#include <sessionmanagement.h>
+
+#include <QDBusConnection>
+#include <QDBusError>
+#include <QDBusMessage>
+#include <QDBusReply>
+#include <QDBusVariant>
+#include <QElapsedTimer>
+#include <QApplication>
+#include <QQmlApplicationEngine>
+#include <QQuickWindow>
+#include <QScreen>
+
+using namespace Qt::StringLiterals;
+using namespace ticktock::homesearch;
+
+namespace
+{
+// PLACEHOLDER: the favorites a new person starts with, until tick-tock-themes
+// edits Favorites (case study p. 38) and the settings storage is chosen (plan
+// section 10). Only the installed ones are used.
+const QStringList defaultFavorites = {u"org.kde.dolphin"_s, u"org.kde.konsole"_s, u"firefox"_s, u"org.kde.kate"_s, u"systemsettings"_s};
+
+QString appIdOf(const KService::Ptr &service)
+{
+    QString id = service->storageId();
+    if (id.endsWith(".desktop"_L1)) {
+        id.chop(8);
+    }
+    return id;
+}
+
+bool kcmInstalled(const QString &id)
+{
+    for (const auto *ns : {"plasma/kcms/systemsettings", "plasma/kcms/systemsettings_qwidgets"}) {
+        if (KPluginMetaData::findPluginById(QString::fromLatin1(ns), id).isValid()) {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
+/// What KWin knows about a window, for the overlay (an open window ranks
+/// above its app: docs/status.md, "Check first").
+class WindowInfo : public QObject
+{
+    Q_OBJECT
+public:
+    using QObject::QObject;
+
+    Q_INVOKABLE QString desktopFileForWindow(const QString &windowId) const
+    {
+        QDBusMessage call = QDBusMessage::createMethodCall(u"org.kde.KWin"_s, u"/KWin"_s, u"org.kde.KWin"_s, u"getWindowInfo"_s);
+        call << windowId;
+        const QDBusReply<QVariantMap> reply = QDBusConnection::sessionBus().call(call, QDBus::Block, 500);
+        return reply.isValid() ? reply.value().value(u"desktopFile"_s).toString() : QString();
+    }
+};
+
+class HomeHost : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.ticktock.Home")
+    Q_PROPERTY(QString LastSummon READ lastSummon)
+    Q_PROPERTY(QString LastAction READ lastAction)
+    Q_PROPERTY(bool IsOpen READ isOpen)
+    Q_PROPERTY(bool SearchActive READ searchActive)
+    Q_PROPERTY(QString Query READ query)
+    Q_PROPERTY(QString BestMatch READ bestMatch)
+    Q_PROPERTY(QString Results READ results)
+    Q_PROPERTY(QString AimedLabel READ aimedLabel)
+    Q_PROPERTY(int Depth READ depth)
+
+public:
+    HomeHost(QQuickWindow *window, QObject *root)
+        : m_window(window)
+        , m_root(root)
+        , m_controller(root->property("controller").value<QObject *>())
+        , m_input(root->property("input").value<QObject *>())
+        , m_search(root->property("search").value<QObject *>())
+        , m_dryRun(qEnvironmentVariableIntValue("TICKTOCK_HOME_DRY_RUN") == 1)
+    {
+        m_search->setProperty("windowInfo", QVariant::fromValue<QObject *>(&m_windowInfo));
+        connect(m_input, SIGNAL(summonRequested(QString, qreal, qreal, bool, int)), this, SLOT(onSummonRequested(QString, qreal, qreal, bool, int)));
+        connect(m_controller, SIGNAL(activated(QStringList, QString, QVariantMap)), this, SLOT(run(QStringList, QString, QVariantMap)));
+        connect(m_controller, SIGNAL(closed(CloseReason)), this, SLOT(onClosed()));
+        connect(m_search, SIGNAL(sliceRequested(QStringList, QString, QVariantMap)), this, SLOT(run(QStringList, QString, QVariantMap)));
+        connect(m_search, SIGNAL(ran(QString, QString)), this, SLOT(onSearchRan(QString, QString)));
+        connect(m_search, SIGNAL(answerCopied(QString)), this, SLOT(onAnswerCopied(QString)));
+    }
+
+    QString lastSummon() const
+    {
+        return m_lastSummon;
+    }
+    QString lastAction() const
+    {
+        return m_lastAction;
+    }
+    bool isOpen() const
+    {
+        return m_controller->property("open").toBool();
+    }
+    bool searchActive() const
+    {
+        return m_search->property("active").toBool();
+    }
+    QString query() const
+    {
+        return m_search->property("query").toString();
+    }
+    QString bestMatch() const
+    {
+        return m_search->property("bestText").toString();
+    }
+    QString results() const
+    {
+        QString out;
+        QMetaObject::invokeMethod(m_search, "describe", Q_RETURN_ARG(QString, out));
+        return out;
+    }
+    QString aimedLabel() const
+    {
+        return m_controller->property("aimedIndex").toInt() >= 0 ? m_controller->property("hubLabel").toString() : QString();
+    }
+    int depth() const
+    {
+        return int(m_controller->property("levels").toList().size());
+    }
+
+public Q_SLOTS:
+    /// Meta, from the KWin script, with the pointer position KWin had when
+    /// Meta was pressed (global compositor coordinates).
+    void SummonAt(int x, int y)
+    {
+        if (isOpen()) {
+            QMetaObject::invokeMethod(m_controller, "dismiss");
+        }
+        m_clock.start();
+        m_window->show();
+        m_window->requestActivate();
+        const QRect screen = m_window->screen() ? m_window->screen()->geometry() : QRect();
+        const qreal lx = x - screen.x();
+        const qreal ly = y - screen.y();
+        m_lastSummon = u"%1,%2"_s.arg(qRound(lx)).arg(qRound(ly));
+        // Through the input layer, so the keyboard row's Meta binding decides
+        // the pie mode (tick-tock-input, docs/matrix-data.md).
+        QMetaObject::invokeMethod(m_input, "modifierTapped", Q_ARG(QString, u"Meta"_s), Q_ARG(qreal, lx), Q_ARG(qreal, ly));
+    }
+
+    /// Test hook: the direction of the slice named `label` in the newest
+    /// level, in degrees clockwise from 12 o'clock, or -1.
+    double SliceDirection(const QString &label)
+    {
+        const QVariantList levels = m_controller->property("levels").toList();
+        if (levels.isEmpty()) {
+            return -1;
+        }
+        for (const QVariant &v : levels.last().toMap().value(u"slices"_s).toList()) {
+            const QVariantMap slice = v.toMap();
+            if (slice.value(u"label"_s).toString() == label) {
+                return slice.value(u"center"_s).toDouble();
+            }
+        }
+        return -1;
+    }
+
+    /// Test hook: the slice labels of the newest level, in order, one per line,
+    /// with "(dimmed)" after a dimmed one.
+    QString SliceLabels()
+    {
+        QStringList out;
+        const QVariantList levels = m_controller->property("levels").toList();
+        if (!levels.isEmpty()) {
+            for (const QVariant &v : levels.last().toMap().value(u"slices"_s).toList()) {
+                const QVariantMap slice = v.toMap();
+                out << slice.value(u"label"_s).toString() + (slice.value(u"enabled"_s).toBool() ? QString() : u" (dimmed)"_s);
+            }
+        }
+        return out.join(u'\n');
+    }
+
+    /// Test hook: the home menu document as it would be summoned now.
+    QString HomeMenu()
+    {
+        return QString::fromStdString(ticktock::pieengine::writeMenu(homeMenu(environment())));
+    }
+
+private Q_SLOTS:
+    void onSummonRequested(const QString &kind, qreal x, qreal y, bool held, int mode)
+    {
+        if (kind != "home"_L1) {
+            return; // context pies come with tick-tock-context-pies
+        }
+        const QString json = QString::fromStdString(ticktock::pieengine::writeMenu(homeMenu(environment()), false));
+        QVariant ok;
+        QMetaObject::invokeMethod(m_root, "summonHome", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, json), Q_ARG(QVariant, x), Q_ARG(QVariant, y),
+                                  Q_ARG(QVariant, mode), Q_ARG(QVariant, held));
+        if (!ok.toBool()) {
+            qWarning("tick-tock-home: the home menu was refused: %s", qPrintable(m_controller->property("lastError").toString()));
+            m_window->hide();
+            return;
+        }
+        qInfo("tick-tock-home: home pie at %d,%d, %lld ms after Meta", qRound(x), qRound(y), m_clock.isValid() ? m_clock.elapsed() : -1);
+    }
+
+    void run(const QStringList &path, const QString &type, const QVariantMap &args)
+    {
+        m_lastAction = type;
+        for (auto it = args.begin(); it != args.end(); ++it) {
+            m_lastAction += u' ' + it.key() + u'=' + it.value().toString();
+        }
+        qInfo("tick-tock-home: %s (%s)", qPrintable(m_lastAction), qPrintable(path.join(u'/')));
+
+        if (type == QLatin1String(actions::LaunchApp)) {
+            const KService::Ptr service = KService::serviceByStorageId(args.value(u"app"_s).toString());
+            if (!service) {
+                qWarning("tick-tock-home: no app %s", qPrintable(args.value(u"app"_s).toString()));
+                return;
+            }
+            auto *job = new KIO::ApplicationLauncherJob(service);
+            job->start();
+        } else if (type == QLatin1String(actions::OpenSettings)) {
+            const QString module = args.value(u"module"_s).toString();
+            auto *job = new KIO::CommandLauncherJob(u"systemsettings"_s, module.isEmpty() ? QStringList() : QStringList{module});
+            job->setDesktopName(u"systemsettings"_s);
+            job->start();
+        } else if (type == QLatin1String(actions::ShowTable)) {
+            // Interpretation: until tick-tock-table exists, the Table is
+            // Plasma's desktop, and KWin shows it.
+            QDBusMessage call = QDBusMessage::createMethodCall(u"org.kde.KWin"_s, u"/KWin"_s, u"org.kde.KWin"_s, u"showDesktop"_s);
+            call << true;
+            QDBusConnection::sessionBus().asyncCall(call);
+        } else if (type.startsWith("power."_L1)) {
+            if (m_dryRun) {
+                qInfo("tick-tock-home: TICKTOCK_HOME_DRY_RUN: %s not run", qPrintable(type));
+                return;
+            }
+            if (type == QLatin1String(actions::Lock)) {
+                m_session.lock();
+            } else if (type == QLatin1String(actions::Logout)) {
+                m_session.requestLogout(); // asks first when the person's settings say so
+            } else if (type == QLatin1String(actions::Sleep)) {
+                m_session.suspend();
+            } else if (type == QLatin1String(actions::Hibernate)) {
+                m_session.hibernate();
+            } else if (type == QLatin1String(actions::Restart)) {
+                m_session.requestReboot();
+            } else if (type == QLatin1String(actions::Shutdown)) {
+                m_session.requestShutdown();
+            }
+        } else {
+            qWarning("tick-tock-home: unknown action %s", qPrintable(type));
+        }
+    }
+
+    void onSearchRan(const QString &group, const QString &text)
+    {
+        m_lastAction = u"search "_s + group + u": "_s + text;
+        qInfo("tick-tock-home: %s", qPrintable(m_lastAction));
+    }
+
+    void onAnswerCopied(const QString &text)
+    {
+        m_lastAction = u"search copied: "_s + text;
+        qInfo("tick-tock-home: %s", qPrintable(m_lastAction));
+    }
+
+    void onClosed()
+    {
+        m_window->hide();
+    }
+
+private:
+    HomeEnvironment environment()
+    {
+        HomeEnvironment env;
+        const KService::List apps = KApplicationTrader::query([](const KService::Ptr &s) {
+            return !s->noDisplay();
+        });
+        QSet<QString> installed;
+        for (const KService::Ptr &s : apps) {
+            App app;
+            app.id = appIdOf(s).toStdString();
+            app.name = s->name().toStdString();
+            app.icon = s->icon().toStdString();
+            app.genericName = s->genericName().toStdString();
+            for (const QString &c : s->categories()) {
+                app.categories.push_back(c.toStdString());
+            }
+            installed.insert(appIdOf(s));
+            env.apps.push_back(std::move(app));
+        }
+
+        const KConfigGroup favorites = KSharedConfig::openConfig(u"tick-tock-homerc"_s)->group(u"Favorites"_s);
+        if (favorites.hasKey("Apps")) {
+            for (const QString &id : favorites.readEntry("Apps", QStringList())) {
+                env.favorites.push_back(id.toStdString());
+            }
+        } else {
+            for (const QString &id : defaultFavorites) {
+                if (installed.contains(id)) {
+                    env.favorites.push_back(id.toStdString());
+                }
+            }
+        }
+
+        if (const KService::Ptr fm = KApplicationTrader::preferredService(u"inode/directory"_s)) {
+            env.fileManager = appIdOf(fm).toStdString();
+        }
+
+        env.power.lock = m_session.canLock();
+        env.power.logout = m_session.canLogout();
+        env.power.sleep = m_session.canSuspend();
+        env.power.hibernate = m_session.canHibernate();
+        env.power.restart = m_session.canReboot();
+        env.power.shutdown = m_session.canShutdown();
+        if (m_dryRun) {
+            // Tests without logind or a screen locker still see every slot
+            // they can try; nothing runs (see run()).
+            env.power = PowerCapabilities{};
+        }
+
+        env.systemSettings = bool(KService::serviceByStorageId(u"systemsettings"_s));
+        for (const char *kcm : {"kcm_networkmanagement", "kcm_bluetooth", "kcm_kscreen", "kcm_pulseaudio", "kcm_lookandfeel", "kcm_mouse"}) {
+            if (kcmInstalled(QString::fromLatin1(kcm))) {
+                env.settingsModules.insert(kcm);
+            }
+        }
+        return env;
+    }
+
+    QQuickWindow *m_window;
+    QObject *m_root;
+    QObject *m_controller;
+    QObject *m_input;
+    QObject *m_search;
+    const bool m_dryRun;
+    WindowInfo m_windowInfo;
+    SessionManagement m_session;
+    QElapsedTimer m_clock;
+    QString m_lastSummon;
+    QString m_lastAction;
+};
+
+int main(int argc, char **argv)
+{
+    // QApplication, not QGuiApplication: what KRunner runs goes through KIO,
+    // whose dialogs (choosing an app for a web search, errors) are widgets.
+    QApplication app(argc, argv);
+    app.setApplicationName(u"tick-tock-home"_s);
+    app.setDesktopFileName(u"org.ticktock.Home"_s);
+    app.setQuitOnLastWindowClosed(false);
+    // A service that lives on with its window hidden: KIO's launch jobs hold
+    // an event loop locker, and releasing it would otherwise quit the app.
+    app.setQuitLockEnabled(false);
+
+    QQmlApplicationEngine engine;
+    engine.load(QUrl(u"qrc:/qt/qml/org/ticktock/homeapp/Home.qml"_s));
+    if (engine.rootObjects().isEmpty()) {
+        qCritical("tick-tock-home: could not load the pie window (are org.ticktock.pieengine, org.ticktock.input and org.ticktock.homesearch installed?)");
+        return 1;
+    }
+    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+
+    // A full-screen overlay that takes all input while the pie is open (rule 1.11).
+    auto *layer = LayerShellQt::Window::get(window);
+    layer->setLayer(LayerShellQt::Window::LayerOverlay);
+    layer->setAnchors(LayerShellQt::Window::Anchors(LayerShellQt::Window::AnchorTop | LayerShellQt::Window::AnchorBottom | LayerShellQt::Window::AnchorLeft
+                                                    | LayerShellQt::Window::AnchorRight));
+    layer->setExclusiveZone(-1);
+    layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityExclusive);
+    layer->setScope(u"tick-tock-home"_s);
+
+    HomeHost host(window, window);
+    auto bus = QDBusConnection::sessionBus();
+    if (!bus.registerObject(u"/Home"_s, &host, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties)
+        || !bus.registerService(u"org.ticktock.Home"_s)) {
+        qCritical("tick-tock-home: cannot register on the session bus: %s", qPrintable(bus.lastError().message()));
+        return 1;
+    }
+    qInfo("tick-tock-home: ready; Meta calls org.ticktock.Home /Home SummonAt");
+    return app.exec();
+}
+
+#include "main.moc"

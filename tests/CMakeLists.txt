@@ -6,3 +6,71 @@ add_executable(homesearch_core_version_test core_version_test.cpp)
 target_link_libraries(homesearch_core_version_test PRIVATE TickTock::HomeSearchCore)
 target_compile_definitions(homesearch_core_version_test PRIVATE EXPECTED_VERSION="${PROJECT_VERSION}")
 add_test(NAME tick-tock-home-search.core.version COMMAND homesearch_core_version_test)
+
+find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Test)
+include(ECMAddTests)
+
+# The core: the home pie from every input row, and the search overlay's model.
+foreach(_test homemenu search)
+    ecm_add_test(${_test}_test.cpp
+        TEST_NAME tick-tock-home-search.core.${_test}
+        LINK_LIBRARIES TickTock::HomeSearchCore TickTock::PieEngineCore Qt6::Test)
+endforeach()
+
+# The renderer: the search controller on KRunner, offscreen.
+if(TICKTOCK_BUILD_RENDERER)
+    find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Quick)
+    ecm_add_test(renderer_test.cpp
+        TEST_NAME tick-tock-home-search.renderer.overlay
+        LINK_LIBRARIES Qt6::Quick Qt6::Test TickTock::HomeSearchCore)
+    target_compile_definitions(tick-tock-home-search.renderer.overlay PRIVATE QML_IMPORT_DIR="${CMAKE_BINARY_DIR}/bin")
+    set_tests_properties(tick-tock-home-search.renderer.overlay PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    add_dependencies(tick-tock-home-search.renderer.overlay TickTockHomeSearchQml)
+
+    # The check-first probe (tests/probe): what KRunner's own model returns.
+    add_executable(ticktock-krunner-probe probe/krunner-probe.cpp)
+    target_link_libraries(ticktock-krunner-probe PRIVATE Qt6::Gui KF6::Runner)
+endif()
+
+# Milestone M3's exit check, end to end (tests/e2e/test-home-search.sh). Needs
+# the host layer, KWin, and the engine's and the input layer's QML modules in
+# the same build (the tick-tock-shell integration build) or at the folders
+# below, with the input layer's matrix.
+set(TICKTOCK_PIEENGINE_QML_DIR "" CACHE PATH "Folder holding the org.ticktock.pieengine QML module, for the end-to-end test")
+set(TICKTOCK_INPUT_QML_DIR "" CACHE PATH "Folder holding the org.ticktock.input QML module, for the end-to-end test")
+set(TICKTOCK_INPUT_MATRIX "" CACHE FILEPATH "tick-tock-input's data/desktop-release1.json, for the end-to-end test")
+if(NOT TICKTOCK_INPUT_MATRIX AND ticktockinput_SOURCE_DIR)
+    set(TICKTOCK_INPUT_MATRIX "${ticktockinput_SOURCE_DIR}/data/desktop-release1.json")
+endif()
+find_program(KWIN_WAYLAND_EXECUTABLE kwin_wayland)
+if(TICKTOCK_HOME_HAS_HOST AND KWIN_WAYLAND_EXECUTABLE AND TICKTOCK_INPUT_MATRIX
+   AND (TARGET TickTockPieEngineQml OR TICKTOCK_PIEENGINE_QML_DIR) AND (TARGET TickTockInputQml OR TICKTOCK_INPUT_QML_DIR))
+    enable_language(C)
+    find_package(PlasmaWaylandProtocols REQUIRED)
+    find_package(Wayland REQUIRED COMPONENTS Client)
+    find_package(WaylandScanner REQUIRED)
+
+    set(_fake_sources e2e/fakeinput.c)
+    ecm_add_wayland_client_protocol(_fake_sources
+        PROTOCOL ${PLASMA_WAYLAND_PROTOCOLS_DIR}/fake-input.xml
+        BASENAME fake-input)
+    add_executable(ticktock-home-fake-input ${_fake_sources})
+    set_target_properties(ticktock-home-fake-input PROPERTIES AUTOMOC OFF LINKER_LANGUAGE C)
+    target_link_libraries(ticktock-home-fake-input PRIVATE Wayland::Client m)
+
+    add_executable(ticktock-home-test-window e2e/testwindow.cpp)
+    target_link_libraries(ticktock-home-test-window PRIVATE Qt6::Gui)
+
+    set(_qml_path "${CMAKE_BINARY_DIR}/bin")
+    foreach(_dir IN ITEMS ${TICKTOCK_PIEENGINE_QML_DIR} ${TICKTOCK_INPUT_QML_DIR})
+        set(_qml_path "${_qml_path}:${_dir}")
+    endforeach()
+    add_test(NAME tick-tock-home-search.e2e.home-search
+        COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/e2e/test-home-search.sh"
+            $<TARGET_FILE:tick-tock-home> "${_qml_path}" "${TICKTOCK_INPUT_MATRIX}"
+            $<TARGET_FILE:ticktock-home-fake-input> $<TARGET_FILE:ticktock-home-test-window>
+            "${PROJECT_SOURCE_DIR}/src/host/homeapp/kwinscript" $<TARGET_FILE:ticktock-krunner-probe>)
+    set_tests_properties(tick-tock-home-search.e2e.home-search PROPERTIES LABELS e2e TIMEOUT 300)
+else()
+    message(STATUS "tick-tock-home-search: the end-to-end test needs the host layer, kwin_wayland, the org.ticktock.pieengine and org.ticktock.input QML modules and the input matrix; skipped")
+endif()
