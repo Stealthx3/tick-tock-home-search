@@ -123,6 +123,14 @@ Window {
         controller: search
         hubX: win.hub ? win.hub.x : width / 2
         hubY: win.hub ? win.hub.y : height / 2
-        onQuickSelect: (combination) => pie.quickSelect(combination)
+        // A quick-select still selects the pie's slices (rule 2.44). A leaf
+        // runs and the pie closes; a submenu opens, so the pie comes back
+        // with it.
+        onQuickSelect: (combination) => {
+            if (pie.quickSelect(combination) && pie.open) {
+                search.reset()
+                area.forceActiveFocus()
+            }
+        }
     }
 }

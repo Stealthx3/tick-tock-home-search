@@ -16,7 +16,8 @@
 #
 # Usage: test-home-search.sh <tick-tock-home> <qml import path> <matrix>
 #          <fake input> <test window> <kwin script folder> <krunner probe>
-# TICKTOCK_TEST_KEEP=<dir> keeps the logs there.
+# TICKTOCK_TEST_KEEP=<dir> keeps the logs there; TICKTOCK_WAYLAND_DEBUG=1 logs
+# the app's Wayland traffic; TICKTOCK_GDB=1 runs the app under gdb.
 set -u
 # One UTF-8 locale for KService's cache (its file name carries the locale)
 # and every program in the session.
@@ -37,6 +38,14 @@ cp -r "$KWINSCRIPT" "$home/data/kwin/scripts/tick-tock-home"
 cat >"$home/config/kwinrc" <<CONF
 [Plugins]
 tick-tock-homeEnabled=true
+CONF
+# KWin 6.8's own "Edit Tiles" is Meta+T, the Table slice's quick-select
+# (plate p. 58); KWin takes it first whenever its tiles editor is loaded. Free
+# it here, so the test checks the pie's quick-select (docs/status.md, Open
+# points).
+cat >"$home/config/kglobalshortcutsrc" <<CONF
+[kwin]
+Edit Tiles=none,Meta+T,Toggle Tiles Editor
 CONF
 cat >"$home/config/tick-tock-homerc" <<CONF
 [Favorites]
@@ -186,6 +195,15 @@ meta_at 500 400
 echo "g_action=$(prop LastAction)" >>"$r"
 echo "g_open=$(prop IsOpen)" >>"$r"
 
+# 7b. A quick-select typed into the overlay still selects the pie's slice: Meta+P
+# opens Power actions, and the pie comes back with it.
+meta_at 500 400
+"$TT_FAKE" type x sleep 500
+echo "g2_search=$(prop SearchActive)" >>"$r"
+"$TT_FAKE" keydown 125 sleep 100 key 25 sleep 100 keyup 125 sleep 800
+echo "g2_after=$(prop SearchActive),$(prop IsOpen),$(prop Depth)" >>"$r"
+"$TT_FAKE" key 1 sleep 300 key 1 sleep 500
+
 # 8. Touchpad (KWin's fake pointer reaches Qt as a touchpad): one stroke,
 # pressed at the hub, through Favorites and up to its first app, released.
 meta_at 500 400
@@ -242,6 +260,8 @@ check 'f_depth=.* 2$' "Enter did not open the Power actions ring"
 check 'f_ring_aim=Lock$' "Right did not aim Lock"
 check 'f_action=power.lock$' "Enter did not choose Lock"
 check 'g_action=home.table$' "Meta+T did not quick-select Table"
+check 'g2_search=.*true' "typing x did not open the overlay"
+check 'g2_after=.*false,.*true,.* 2$' "Meta+P in the overlay did not bring back the pie with Power actions open"
 check 'h_action=app.launch app=org.ticktock.Harbormaster$' "the stroke through Favorites did not launch its first app"
 check 'h_started=2$' "Harbormaster did not start from Favorites"
 if [ "$ok" = 1 ]; then

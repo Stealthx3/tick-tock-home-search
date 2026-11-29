@@ -22,7 +22,7 @@ Branch `m3-home-search`. **Exit check, my share of M3** — *typing in the home 
 4. Arrow keys aim; typing opens the field; Backspace on the first letter keeps the empty field; Backspace on the empty field and Esc bring back the pie with the same aim (rule 2.49); Esc in the pie closes it.
 5. Mouse: a loose flick toward Table, far past the drawn pie, and a click choose Table.
 6. Keyboard: Right steps to Power actions (skipping the dimmed slices), Enter opens its ring, Right aims Lock, Enter chooses it (power actions run dry in the test).
-7. Quick-select: Meta+T chooses Table at once (plate p. 58).
+7. Quick-select: Meta+T chooses Table at once (plate p. 58), with KWin's own Meta+T freed (Open points, 2). Typed into the overlay, Meta+P still selects the pie's slice: the pie comes back with Power actions open (rule 2.44).
 8. Touchpad (KWin's fake pointer reaches Qt as a touchpad): one stroke through Favorites to its first app launches it.
 
 What this project adds:
@@ -34,7 +34,7 @@ What this project adds:
 
 Found on the way, outside this project:
 
-- **tick-tock-input: a still pointer took the keyboard's aim** (pull request [Stealthx3/tick-tock-input#4](https://github.com/Stealthx3/tick-tock-input/pull/4)). Qt Quick re-sends hover events at an unmoved pointer whenever the scene changes; the input layer took each for motion, switched to a node chain and aimed the hub, so after every arrow key the aim was lost while the pointer rested on the pie (always, after Meta). `Home.qml` carries a marked WORKAROUND until the pull request merges and the pin moves; with the fix, the e2e test passes without it.
+- **tick-tock-input: a still pointer took the keyboard's aim** (fixed in [Stealthx3/tick-tock-input#4](https://github.com/Stealthx3/tick-tock-input/pull/4), merged as `31323e2`). Qt Quick re-sends hover events at an unmoved pointer whenever the scene changes; the input layer took each for motion, switched to a node chain and aimed the hub, so after every arrow key the aim was lost while the pointer rested on the pie (always, after Meta). `Home.qml` carries a marked WORKAROUND until tick-tock-shell's input pin includes the fix; with the fix, the e2e test passes without it.
 - **KWin 6.8.3 crashes in a headless session** (`EffectsHandler::startupAdded`, from `XdgActivationV1Integration::requestToken`) when a window of an app with startup notification asks for an activation token. The test apps' desktop files set `StartupNotify=false`. To report upstream (KDE bug tracker) after a check against KWin master.
 - **KWin 6.6.7 takes the keyboard from an exclusive layer-shell surface when the activity manager starts** (a new current activity activates a window). In the nested test the first search started `kactivitymanagerd`; the test now starts it first, as a login session does. To check in a real 6.6 session, then report upstream if it also happens on an activity switch.
 - In a fresh session KService lists apps only through the XDG menu, so the test sets `XDG_MENU_PREFIX=plasma-` as startplasma does. KIO's launch jobs hold an event loop locker that quit the host when released with its window hidden; the host turns the quit lock off. KIO's dialogs (a web search with no browser) need a `QApplication`; the host uses one.
@@ -49,7 +49,7 @@ Found on the way, outside this project:
 
 ## Next
 
-- Review and merge this branch; tick-tock-shell moves the pin. Merge tick-tock-input#4, then drop the WORKAROUND in `Home.qml`.
+- tick-tock-shell moves the pins (this project, and tick-tock-input to include #4); then drop the WORKAROUND in `Home.qml`.
 - With context pies: send a context pie's target into the overlay (`SearchController.start(text, targetLabel, targetMenu)`), "Open with" from KService, KRunner limited to apps and settings while the chip is there; the Context slice swapping in the context pie.
 - With the window overview (tick-tock-windows): the Windows slice. With the controls (tick-tock-controls): the A to Z reel for All apps and long Apps groups. With themes: the look, and editing Favorites.
 
@@ -58,7 +58,7 @@ Found on the way, outside this project:
 Design questions the documents do not answer; each has a marked placeholder in code (`PLACEHOLDER`, `GUESS` or "interpretation").
 
 1. **Who owns Meta in a full Tick-Tock session.** Proposal for tick-tock-shell: the Tick-Tock shell package carries no launcher widget, so plasmashell registers no Meta; the `tick-tock-home` KWin script owns it, and the first test's script is not installed in the session. To check in a real login session. Whether Alt+Space keeps opening plain KRunner, and tap versus hold versus double-tap on Meta, stay open (case study p. 38); nothing here registers Alt+Space.
-2. **Quick-selects of the home slices**: only Meta+T for Table is drawn (plate p. 58). Meta+A, W, C, P, S, M and F are guesses (matrix open point: "Meta for shell slices"); the ring items have none. In a real session KWin's and Plasma's own Meta shortcuts (Meta+W for Overview, Meta+L, Meta+P, ...) reach KWin first, so those combinations need settling with the matrix (plan section 9: shortcuts against KWin's).
+2. **Quick-selects of the home slices**: only Meta+T for Table is drawn (plate p. 58). Meta+A, W, C, P, S, M and F are guesses (matrix open point: "Meta for shell slices"); the ring items have none. In a real session KWin's and Plasma's own Meta shortcuts (Meta+W for Overview, Meta+L, Meta+P, ...) reach KWin first, so those combinations need settling with the matrix (plan section 9: shortcuts against KWin's). **Meta+T itself, the one the artbook draws, is KWin 6.8's default "Edit Tiles"** (Toggle Tiles Editor): KWin takes it whenever its tiles editor is loaded, and the pie never sees it. The end-to-end test frees it in the nested session's `kglobalshortcutsrc`; the Tick-Tock session will need to do the same, or the matrix will need another combination.
 3. **Power actions ring**: six slots, with Hibernate after Sleep as the default icon set draws it (rule 1.5 lists five; the case study says "the sleep modes"); order is the icon set's (no plate draws the ring). Log out, Restart and Shut down ask first when the person's Plasma settings say so; Lock, Sleep and Hibernate run at once.
 4. **Settings ring**: each slice opens its System Settings page until the controls thread decides which become controls inside the pie; which page "Input" opens (the mouse page) is a guess; Shell is dimmed until tick-tock-themes has Tick-Tock's settings.
 5. **Apps ring**: how freedesktop.org categories fall into Internet, Office, Media, Games and Tools is a guess; Recent is dimmed until the activity history is read (plasma-activities-stats, host code); All apps and groups of more than eight show as the engine's list until the reel; Files opens the default file manager (interpretation).
@@ -73,8 +73,8 @@ Inherited from M0: placeholder names chosen by the integration session (CMake pa
 
 ## Interface needs
 
-- **tick-tock-input** ([#4](https://github.com/Stealthx3/tick-tock-input/pull/4)): drop pointer reports that are not motion. Also, for every pie (rule 2.44: typing in *any* pie opens the search): the home host catches typed letters with `Keys.onPressed` on `PieInputArea` before the input layer sees them; context pies will need the same, so a typed-text signal from `PieInputArea` would serve both (not urgent).
+- **tick-tock-input**: dropping pointer reports that are not motion is merged ([#4](https://github.com/Stealthx3/tick-tock-input/pull/4)). Also, for every pie (rule 2.44: typing in *any* pie opens the search): the home host catches typed letters with `Keys.onPressed` on `PieInputArea` before the input layer sees them; context pies will need the same, so a typed-text signal from `PieInputArea` would serve both (not urgent).
 - **tick-tock-shell, development images and CI (`ci/install-deps.sh`)**: Arch plasma-free profile: `krunner` (it pulls no Plasma package); Ubuntu: `libkf6runner-dev libkf6service-dev libkf6kio-dev`. Until then the lab runs those containers as root and installs them first (CLAUDE.md).
-- **tick-tock-shell, the session**: start `tick-tock-home` and enable the `tick-tock-home` KWin script (not the first test's); it registers `org.ticktock.Home`. Then move this project's pin.
+- **tick-tock-shell, the session**: start `tick-tock-home` and enable the `tick-tock-home` KWin script (not the first test's); it registers `org.ticktock.Home`. Free KWin's Meta+T ("Edit Tiles") until the matrix settles the combinations (Open points, 2). Then move this project's pin.
 - **tick-tock-context-pies**: to send a target, call `SearchController.start(text, targetLabel, targetMenu)` with the context pie's menu document (menu model v1); results that are the target's own slices come back as `sliceRequested(path, actionType, actionArgs)`.
 - **tick-tock-pie-engine**: none. The overlay reads the newest level's hub from `PieController.levels` and uses `summonJson`, `dismiss`, `quickSelect` and `open` by name.
