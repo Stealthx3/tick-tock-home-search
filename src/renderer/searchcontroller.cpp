@@ -1,0 +1,411 @@
+// SPDX-FileCopyrightText: Tick-Tock contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "searchcontroller.h"
+
+#include <homemenu.h>
+#include <menuformat.h>
+
+#include <KRunner/AbstractRunner>
+#include <KRunner/Action>
+#include <KRunner/QueryMatch>
+#include <KRunner/ResultsModel>
+#include <KRunner/RunnerManager>
+
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QKeySequence>
+#include <QLoggingCategory>
+
+using namespace ticktock::homesearch;
+using namespace Qt::StringLiterals;
+
+// QT_LOGGING_RULES="org.ticktock.homesearch.debug=true" logs every arrangement.
+Q_LOGGING_CATEGORY(lcSearch, "org.ticktock.homesearch", QtWarningMsg)
+
+namespace
+{
+QString q(const std::string &s)
+{
+    return QString::fromStdString(s);
+}
+std::string s(const QString &q)
+{
+    return q.toStdString();
+}
+constexpr Qt::KeyboardModifiers quickSelectModifiers = Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier;
+} // namespace
+
+SearchController::SearchController(QObject *parent)
+    : QObject(parent)
+{
+    m_rebuild.setSingleShot(true);
+    m_rebuild.setInterval(0);
+    connect(&m_rebuild, &QTimer::timeout, this, &SearchController::rebuild);
+}
+
+SearchController::~SearchController() = default;
+
+void SearchController::ensureModel()
+{
+    if (m_model) {
+        return;
+    }
+    // KRunner's own model with KRunner's own configuration (krunnerrc), so the
+    // overlay finds what KRunner finds (README, "Done when").
+    m_model = std::make_unique<KRunner::ResultsModel>();
+    connect(m_model.get(), &QAbstractItemModel::modelReset, this, &SearchController::scheduleRebuild);
+    connect(m_model.get(), &QAbstractItemModel::layoutChanged, this, &SearchController::scheduleRebuild);
+    connect(m_model.get(), &QAbstractItemModel::rowsInserted, this, &SearchController::scheduleRebuild);
+    connect(m_model.get(), &QAbstractItemModel::rowsRemoved, this, &SearchController::scheduleRebuild);
+    connect(m_model.get(), &QAbstractItemModel::dataChanged, this, &SearchController::scheduleRebuild);
+    connect(m_model.get(), &KRunner::ResultsModel::queryingChanged, this, &SearchController::queryingChanged);
+}
+
+bool SearchController::isSearchKey(const QString &text, int modifiers) const
+{
+    if (Qt::KeyboardModifiers(modifiers) & quickSelectModifiers) {
+        return false;
+    }
+    return !text.isEmpty() && text.at(0).isLetterOrNumber();
+}
+
+QString SearchController::combination(int key, int modifiers) const
+{
+    return QKeySequence(QKeyCombination(Qt::KeyboardModifiers(modifiers), Qt::Key(key))).toString(QKeySequence::PortableText);
+}
+
+void SearchController::start(const QString &text, const QString &targetLabel, const QString &targetMenu)
+{
+    m_target.reset();
+    if (!targetMenu.isEmpty()) {
+        const auto r = ticktock::pieengine::readMenu(s(targetMenu));
+        if (r.menu) {
+            m_target = *r.menu;
+        } else {
+            qWarning("SearchController: the target's menu was refused: %s", r.errors.empty() ? "" : r.errors.front().c_str());
+        }
+    }
+    m_session.start(s(text), s(targetLabel));
+    runQuery();
+}
+
+void SearchController::reset()
+{
+    // Always notify: Esc and Backspace have already ended the session by the
+    // time the overlay resets, and QML must still see it go.
+    m_session.reset();
+    m_target.reset();
+    m_groups.clear();
+    m_rebuild.stop();
+    if (m_model) {
+        m_model->clear();
+    }
+    Q_EMIT changed();
+}
+
+void SearchController::runQuery()
+{
+    ensureModel();
+    m_model->setQueryString(q(m_session.query()));
+    rebuild(); // the shell's own slices answer at once; KRunner's follow
+}
+
+void SearchController::scheduleRebuild()
+{
+    if (m_session.active()) {
+        m_rebuild.start();
+    }
+}
+
+QString SearchController::appForWindow(const QString &windowId)
+{
+    if (windowId.isEmpty() || !m_windowInfo) {
+        return {};
+    }
+    if (auto it = m_windowApps.constFind(windowId); it != m_windowApps.constEnd()) {
+        return *it;
+    }
+    QString app;
+    QMetaObject::invokeMethod(m_windowInfo, "desktopFileForWindow", Q_RETURN_ARG(QString, app), Q_ARG(QString, windowId));
+    m_windowApps.insert(windowId, app);
+    return app;
+}
+
+void SearchController::rebuild()
+{
+    if (!m_session.active()) {
+        return;
+    }
+    const std::string query = m_session.query();
+    std::vector<Result> ranked;
+
+    // A context pie's own actions first (rule 2.48), while the chip is there.
+    if (m_target && m_session.hasChip()) {
+        for (Result &r : searchMenu(*m_target, query, Source::Target)) {
+            ranked.push_back(std::move(r));
+        }
+    }
+
+    // KRunner's results, in KRunner's order.
+    if (m_model && !query.empty() && QString::fromStdString(query) == m_model->queryString()) {
+        for (int row = 0; row < m_model->rowCount(); ++row) {
+            const QModelIndex i = m_model->index(row, 0);
+            const KRunner::QueryMatch m = m_model->getQueryMatch(i);
+            Result r;
+            const std::string runner = m.runner() ? s(m.runner()->id()) : std::string();
+            r.category = s(i.data(KRunner::ResultsModel::CategoryRole).toString());
+            r.source = sourceOfRunner(runner, r.category);
+            r.text = s(i.data(Qt::DisplayRole).toString());
+            r.subtext = s(i.data(KRunner::ResultsModel::SubtextRole).toString());
+            r.icon = s(m.iconName());
+            r.categoryRelevance = i.data(KRunner::ResultsModel::CategoryRelevanceRole).toDouble();
+            r.relevance = i.data(KRunner::ResultsModel::RelevanceRole).toDouble();
+            r.enabled = i.data(KRunner::ResultsModel::EnabledRole).toBool();
+            r.sourceRow = row;
+            if (r.source == Source::Windows) {
+                r.appId = s(appForWindow(q(windowIdFromMatchId(s(m.id())))));
+            } else {
+                r.appId = appIdFromMatchData(s(m.data().toString()));
+            }
+            for (const KRunner::Action &a : m.actions()) {
+                r.actions.push_back(s(a.text()));
+            }
+            ranked.push_back(std::move(r));
+        }
+    }
+
+    // The shell's own slices (rule 2.45); its apps are KRunner's to find.
+    if (m_shell) {
+        for (Result &r : searchMenu(*m_shell, query, Source::Shell, {actions::LaunchApp})) {
+            ranked.push_back(std::move(r));
+        }
+    }
+
+    m_session.setArrangement(arrange(std::move(ranked)));
+
+    const Arrangement &a = m_session.arrangement();
+    m_groups.clear();
+    for (std::size_t g = 0; g < a.groups.size(); ++g) {
+        const Group &group = a.groups[g];
+        QVariantList rows;
+        for (std::size_t r = 0; r < group.results.size(); ++r) {
+            const Result &res = group.results[r];
+            const bool selected = g == m_session.selectedGroup() && r == m_session.selectedRow();
+            QStringList actions;
+            for (const std::string &l : res.actions) {
+                actions << q(l);
+            }
+            rows << QVariantMap{{u"text"_s, q(res.text)},
+                                {u"subtext"_s, q(res.subtext)},
+                                {u"icon"_s, q(res.icon)},
+                                {u"shortcut"_s, q(res.shortcut)},
+                                {u"best"_s, g == 0 && r == 0 && a.hasBest()},
+                                {u"selected"_s, selected},
+                                {u"enabled"_s, res.enabled},
+                                {u"actions"_s, actions},
+                                {u"actionsShown"_s, selected && m_session.actionsShown()},
+                                {u"actionIndex"_s, selected ? m_session.actionIndex() : -1}};
+        }
+        m_groups << QVariantMap{{u"title"_s, q(group.title)}, {u"source"_s, int(group.source)}, {u"rows"_s, rows}};
+    }
+    qCDebug(lcSearch).noquote() << "query" << q(query) << "\n" << describe();
+    Q_EMIT changed();
+}
+
+bool SearchController::keyPressed(int key, const QString &text, int modifiers)
+{
+    if (!m_session.active()) {
+        return false;
+    }
+    const auto mods = Qt::KeyboardModifiers(modifiers);
+    if (mods & quickSelectModifiers) {
+        return false; // a quick-select for the pie (rule 2.44)
+    }
+    Key k;
+    switch (key) {
+    case Qt::Key_Backspace:
+        k.kind = Key::Backspace;
+        break;
+    case Qt::Key_Escape:
+        k.kind = Key::Escape;
+        break;
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+        k.kind = Key::Enter;
+        break;
+    case Qt::Key_Up:
+        k.kind = Key::Up;
+        break;
+    case Qt::Key_Down:
+        k.kind = Key::Down;
+        break;
+    case Qt::Key_Tab:
+        k.kind = (mods & Qt::ShiftModifier) ? Key::BackTab : Key::Tab;
+        break;
+    case Qt::Key_Backtab:
+        k.kind = Key::BackTab;
+        break;
+    case Qt::Key_Left:
+        k.kind = Key::Left;
+        break;
+    case Qt::Key_Right:
+        k.kind = Key::Right;
+        break;
+    default:
+        if (text.isEmpty() || !text.at(0).isPrint()) {
+            return true; // held by the pie (rule 1.11), does nothing
+        }
+        k.kind = Key::Text;
+        k.text = s(text);
+        break;
+    }
+    apply(m_session.key(k));
+    return true;
+}
+
+void SearchController::activate(int group, int row)
+{
+    if (group >= 0 && row >= 0) {
+        apply(m_session.activate(std::size_t(group), std::size_t(row)));
+    }
+}
+
+void SearchController::restore()
+{
+    if (m_session.active()) {
+        apply(m_session.key({Key::Escape, {}}));
+    }
+}
+
+void SearchController::apply(const Outcome &o)
+{
+    switch (o.kind) {
+    case Outcome::None:
+        return;
+    case Outcome::Moved:
+        rebuild();
+        return;
+    case Outcome::QueryChanged:
+        runQuery();
+        return;
+    case Outcome::RestorePie:
+        reset();
+        Q_EMIT restoreRequested();
+        return;
+    case Outcome::CopyAnswer: {
+        const QString text = q(o.result->text);
+        if (QClipboard *c = QGuiApplication::clipboard()) {
+            c->setText(text);
+        }
+        reset();
+        Q_EMIT answerCopied(text);
+        Q_EMIT closeRequested();
+        return;
+    }
+    case Outcome::Run:
+        break;
+    }
+
+    const Result &r = *o.result;
+    if (r.source == Source::Shell || r.source == Source::Target) {
+        QStringList path;
+        for (const std::string &p : r.path) {
+            path << q(p);
+        }
+        QVariantMap args;
+        for (const auto &[k, v] : r.actionArgs) {
+            args.insert(q(k), q(v));
+        }
+        reset();
+        Q_EMIT sliceRequested(path, q(r.actionType), args);
+        Q_EMIT closeRequested();
+        return;
+    }
+    if (m_model && r.sourceRow >= 0 && r.sourceRow < m_model->rowCount()) {
+        const QModelIndex i = m_model->index(r.sourceRow, 0);
+        const bool ok = o.action >= 0 ? m_model->runAction(i, o.action) : m_model->run(i);
+        const QString group = q(sourceTitle(r.source));
+        const QString text = q(r.text);
+        qCDebug(lcSearch) << "ran" << group << text << ok;
+        reset();
+        Q_EMIT ran(group, text);
+        Q_EMIT closeRequested();
+    }
+}
+
+QString SearchController::describe() const
+{
+    QStringList lines;
+    for (const Group &g : m_session.arrangement().groups) {
+        for (const Result &r : g.results) {
+            lines << q(g.title) + u'\t' + q(r.text) + u'\t' + q(r.subtext);
+        }
+    }
+    return lines.join(u'\n');
+}
+
+bool SearchController::active() const
+{
+    return m_session.active();
+}
+QString SearchController::query() const
+{
+    return q(m_session.query());
+}
+QString SearchController::chip() const
+{
+    return q(m_session.target());
+}
+QVariantList SearchController::groups() const
+{
+    return m_session.active() ? m_groups : QVariantList();
+}
+QString SearchController::bestText() const
+{
+    const Result *b = m_session.arrangement().best();
+    return m_session.active() && b ? q(b->text) : QString();
+}
+int SearchController::resultCount() const
+{
+    return m_session.active() ? int(m_session.arrangement().size()) : 0;
+}
+bool SearchController::querying() const
+{
+    return m_model && m_model->querying();
+}
+QString SearchController::shellMenu() const
+{
+    return m_shellJson;
+}
+void SearchController::setShellMenu(const QString &json)
+{
+    if (json == m_shellJson) {
+        return;
+    }
+    m_shellJson = json;
+    m_shell.reset();
+    if (!json.isEmpty()) {
+        const auto r = ticktock::pieengine::readMenu(s(json));
+        if (r.menu) {
+            m_shell = *r.menu;
+        } else {
+            qWarning("SearchController: the shell menu was refused: %s", r.errors.empty() ? "" : r.errors.front().c_str());
+        }
+    }
+    Q_EMIT shellMenuChanged();
+}
+QObject *SearchController::windowInfo() const
+{
+    return m_windowInfo;
+}
+void SearchController::setWindowInfo(QObject *info)
+{
+    if (info != m_windowInfo) {
+        m_windowInfo = info;
+        m_windowApps.clear();
+        Q_EMIT windowInfoChanged();
+    }
+}
+
+#include "moc_searchcontroller.cpp"

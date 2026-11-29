@@ -1,0 +1,125 @@
+// SPDX-FileCopyrightText: Tick-Tock contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The search overlay's controller: a front end on the KRunner framework
+// (artbook rule 2.45; case study pp. 37 and 38). It runs the query through
+// KRunner's own ResultsModel, so every KRunner runner answers exactly as in
+// KRunner, adds the shell's own slices and a context pie's target (rules 2.45
+// and 2.48), arranges them with the core's rules (src/core/search.h) and
+// handles the field's keys. SearchOverlay.qml draws it.
+//
+// It never talks to Plasma: what KWin knows about a window (which app owns
+// it) comes through `windowInfo`, an object the host provides.
+
+#pragma once
+
+#include <QObject>
+#include <QPointer>
+#include <QTimer>
+#include <QVariantList>
+#include <qqmlregistration.h>
+
+#include <search.h>
+
+#include <memory>
+#include <optional>
+
+namespace KRunner
+{
+class ResultsModel;
+}
+
+class SearchController : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+
+    Q_PROPERTY(bool active READ active NOTIFY changed)
+    Q_PROPERTY(QString query READ query NOTIFY changed)
+    /// The context pie's target, shown as a chip after the query (rule 2.48).
+    Q_PROPERTY(QString chip READ chip NOTIFY changed)
+    /// One map per group: title, source, and rows (text, subtext, icon,
+    /// shortcut, best, selected, enabled, actions, actionsShown, actionIndex).
+    Q_PROPERTY(QVariantList groups READ groups NOTIFY changed)
+    Q_PROPERTY(QString bestText READ bestText NOTIFY changed)
+    Q_PROPERTY(int resultCount READ resultCount NOTIFY changed)
+    Q_PROPERTY(bool querying READ querying NOTIFY queryingChanged)
+    /// The home pie's menu document (docs/menu-model.md of tick-tock-pie-engine):
+    /// its slices are found as the shell's own results (rule 2.45).
+    Q_PROPERTY(QString shellMenu READ shellMenu WRITE setShellMenu NOTIFY shellMenuChanged)
+    /// Optional, from the host: an object with an invokable
+    /// `QString desktopFileForWindow(QString windowId)` (KWin's window id).
+    Q_PROPERTY(QObject *windowInfo READ windowInfo WRITE setWindowInfo NOTIFY windowInfoChanged)
+
+public:
+    explicit SearchController(QObject *parent = nullptr);
+    ~SearchController() override;
+
+    /// Whether a key typed into an open pie starts the search: a letter or a
+    /// number with no Ctrl, Alt or Meta (rules 2.35 and 2.44).
+    Q_INVOKABLE bool isSearchKey(const QString &text, int modifiers) const;
+    /// A key combination as Qt writes it ("Meta+T"), for quick-selects.
+    Q_INVOKABLE QString combination(int key, int modifiers) const;
+
+    /// Opens the field with the typed character. A context pie passes its
+    /// target's name and its own menu document (rule 2.48).
+    Q_INVOKABLE void start(const QString &text, const QString &targetLabel = QString(), const QString &targetMenu = QString());
+    /// The overlay's keys. Returns false for combinations with Ctrl, Alt or
+    /// Meta, which still select the pie's slices (rule 2.44): the caller
+    /// offers them to the pie.
+    Q_INVOKABLE bool keyPressed(int key, const QString &text, int modifiers);
+    /// A click on a row.
+    Q_INVOKABLE void activate(int group, int row);
+    /// The small hub button at the end of the field (rule 2.49).
+    Q_INVOKABLE void restore();
+    Q_INVOKABLE void reset();
+    /// For tests: one line per result, "<group>\t<text>\t<subtext>", best first.
+    Q_INVOKABLE QString describe() const;
+
+    bool active() const;
+    QString query() const;
+    QString chip() const;
+    QVariantList groups() const;
+    QString bestText() const;
+    int resultCount() const;
+    bool querying() const;
+    QString shellMenu() const;
+    void setShellMenu(const QString &json);
+    QObject *windowInfo() const;
+    void setWindowInfo(QObject *info);
+
+Q_SIGNALS:
+    void changed();
+    void queryingChanged();
+    void shellMenuChanged();
+    void windowInfoChanged();
+    /// Bring back the replaced pie in its place, with the same aim (rule 2.49).
+    void restoreRequested();
+    /// Something ran: close the pie.
+    void closeRequested();
+    /// A slice of the shell's pies or of the target was chosen: the host runs
+    /// its action as if the slice had been chosen in the pie.
+    void sliceRequested(const QStringList &path, const QString &actionType, const QVariantMap &actionArgs);
+    /// A KRunner result ran (for logs and tests).
+    void ran(const QString &group, const QString &text);
+    /// An answer was copied (rule 2.47).
+    void answerCopied(const QString &text);
+
+private:
+    void ensureModel();
+    void runQuery();
+    void scheduleRebuild();
+    void rebuild();
+    void apply(const ticktock::homesearch::Outcome &outcome);
+    QString appForWindow(const QString &windowId);
+
+    std::unique_ptr<KRunner::ResultsModel> m_model;
+    ticktock::homesearch::SearchSession m_session;
+    QString m_shellJson;
+    std::optional<ticktock::pieengine::Menu> m_shell;
+    std::optional<ticktock::pieengine::Menu> m_target;
+    QPointer<QObject> m_windowInfo;
+    QHash<QString, QString> m_windowApps;
+    QTimer m_rebuild;
+    QVariantList m_groups;
+};
