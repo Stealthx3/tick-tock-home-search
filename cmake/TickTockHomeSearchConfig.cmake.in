@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Tick-Tock contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+include("${CMAKE_CURRENT_LIST_DIR}/TickTockHomeSearchTargets.cmake")
+
+# The renderer installs as a QML module; import it by this URI.
+set(TickTockHomeSearch_QML_URI "org.ticktock.homesearch")
+set(TickTockHomeSearch_HAS_RENDERER @TICKTOCK_BUILD_RENDERER@)
+set(TickTockHomeSearch_HAS_HOST OFF)
+
+check_required_components(TickTockHomeSearch)
