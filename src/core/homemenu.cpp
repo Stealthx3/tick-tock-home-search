@@ -280,4 +280,69 @@ Menu homeMenu(const HomeEnvironment &env)
     return menu;
 }
 
+const MenuItem *choosableLeaf(const Menu &menu, const std::vector<std::string> &path)
+{
+    std::size_t start = 0;
+    if (!path.empty() && path.front() == menu.root.id) {
+        bool slice = false; // a top-level slice with the root's id wins
+        for (const MenuItem &c : menu.root.items) {
+            slice = slice || c.id == path.front();
+        }
+        start = slice ? 0 : 1;
+    }
+    if (start >= path.size()) {
+        return nullptr;
+    }
+    const MenuItem *item = &menu.root;
+    for (std::size_t i = start; i < path.size(); ++i) {
+        const MenuItem *next = nullptr;
+        for (const MenuItem &c : item->items) {
+            if (c.id == path[i]) {
+                next = &c;
+                break;
+            }
+        }
+        if (!next || !next->enabled) {
+            return nullptr;
+        }
+        item = next;
+    }
+    if (item->isSubmenu() || item->action.type.empty()) {
+        return nullptr;
+    }
+    return item;
+}
+
+std::optional<pieengine::Anchor> fanToward(std::string_view side)
+{
+    // The first angle each fan covers, clockwise from 12 o'clock: a half
+    // circle opening up covers left, up, right (270 to 450); a quarter fan
+    // opening toward the top right covers up to right (0 to 90).
+    struct Side {
+        std::string_view name;
+        pieengine::PieForm form;
+        double spanStart;
+    };
+    static constexpr Side sides[] = {
+        {"top", pieengine::PieForm::EdgeFan, 270},
+        {"right", pieengine::PieForm::EdgeFan, 0},
+        {"bottom", pieengine::PieForm::EdgeFan, 90},
+        {"left", pieengine::PieForm::EdgeFan, 180},
+        {"top-right", pieengine::PieForm::CornerFan, 0},
+        {"bottom-right", pieengine::PieForm::CornerFan, 90},
+        {"bottom-left", pieengine::PieForm::CornerFan, 180},
+        {"top-left", pieengine::PieForm::CornerFan, 270},
+    };
+    for (const Side &s : sides) {
+        if (s.name == side) {
+            pieengine::Anchor anchor;
+            anchor.form = s.form;
+            anchor.spanStart = s.spanStart;
+            anchor.hubless = true;
+            return anchor;
+        }
+    }
+    return std::nullopt;
+}
+
 } // namespace ticktock::homesearch

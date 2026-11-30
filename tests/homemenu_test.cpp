@@ -353,6 +353,87 @@ private Q_SLOTS:
         QCOMPARE(rec.path, std::vector<std::string>{"table"});
         QVERIFY(!pie.isOpen());
     }
+
+    // Opened from The Timepiece (rules 4.2, 4.13 to 4.15): the fan opens
+    // toward the named side with its apex exactly at the widget, hubless, and
+    // a stroke from the apex chooses as in the full pie.
+    void anchoredFans_data()
+    {
+        QTest::addColumn<QString>("side");
+        QTest::addColumn<double>("x");
+        QTest::addColumn<double>("y");
+        QTest::addColumn<int>("form");
+        QTest::addColumn<double>("spanStart");
+        QTest::newRow("top") << "top" << 960.0 << 1060.0 << int(PieForm::EdgeFan) << 270.0;
+        QTest::newRow("bottom") << "bottom" << 960.0 << 20.0 << int(PieForm::EdgeFan) << 90.0;
+        QTest::newRow("left") << "left" << 1900.0 << 540.0 << int(PieForm::EdgeFan) << 180.0;
+        QTest::newRow("right") << "right" << 20.0 << 540.0 << int(PieForm::EdgeFan) << 0.0;
+        QTest::newRow("top-left") << "top-left" << 1900.0 << 1060.0 << int(PieForm::CornerFan) << 270.0;
+        QTest::newRow("top-right") << "top-right" << 20.0 << 1060.0 << int(PieForm::CornerFan) << 0.0;
+        QTest::newRow("bottom-left") << "bottom-left" << 1900.0 << 20.0 << int(PieForm::CornerFan) << 180.0;
+        QTest::newRow("bottom-right") << "bottom-right" << 20.0 << 20.0 << int(PieForm::CornerFan) << 90.0;
+    }
+
+    void anchoredFans()
+    {
+        QFETCH(QString, side);
+        QFETCH(double, x);
+        QFETCH(double, y);
+        QFETCH(int, form);
+        QFETCH(double, spanStart);
+        const std::optional<Anchor> anchor = fanToward(side.toStdString());
+        QVERIFY(anchor);
+        QCOMPARE(int(anchor->form), form);
+        QCOMPARE(anchor->spanStart, spanStart);
+        QVERIFY(anchor->hubless);
+
+        const Menu menu = homeMenu(sampleEnvironment());
+        const std::size_t table = 3, power = 4;
+        for (const std::vector<std::size_t> &path : {std::vector<std::size_t>{table}, std::vector<std::size_t>{power, 0}}) {
+            Recorder rec;
+            PieStateMachine pie({}, rec.callbacks());
+            pie.summon(menu, {x, y}, screen, Mode::NodeChain, true, false, 1.0, anchor);
+            const PieGeometry &g = pie.levels().front().geometry;
+            QCOMPARE(int(g.form), form);
+            QCOMPARE(g.spanStart, spanStart);
+            QVERIFY(g.hubless);
+            QCOMPARE(g.center.x, x);
+            QCOMPARE(g.center.y, y);
+            stroke(pie, path);
+            QCOMPARE(rec.path, idPath(menu, path));
+        }
+    }
+
+    // org.ticktock.Home's Activate: a path of ids reaches only enabled leaves.
+    void choosableLeaves()
+    {
+        const Menu menu = homeMenu(sampleEnvironment());
+        const MenuItem *table = choosableLeaf(menu, {"table"});
+        QVERIFY(table);
+        QCOMPARE(table->action.type, std::string(actions::ShowTable));
+        QCOMPARE(choosableLeaf(menu, {"home", "table"}), table);
+        const MenuItem *lock = choosableLeaf(menu, {"power", "lock"});
+        QVERIFY(lock);
+        QCOMPARE(lock->action.type, std::string(actions::Lock));
+        const MenuItem *konsole = choosableLeaf(menu, {"favorites", "app:org.kde.konsole"});
+        QVERIFY(konsole);
+        QCOMPARE(konsole->action.args.at("app"), std::string("org.kde.konsole"));
+        QVERIFY(!choosableLeaf(menu, {}));
+        QVERIFY(!choosableLeaf(menu, {"home"}));
+        QVERIFY(!choosableLeaf(menu, {"power"})); // a submenu
+        QVERIFY(!choosableLeaf(menu, {"power", "hibernate"})); // dimmed
+        QVERIFY(!choosableLeaf(menu, {"windows"})); // dimmed
+        QVERIFY(!choosableLeaf(menu, {"favorites", "app:org.gone.App"})); // dimmed
+        QVERIFY(!choosableLeaf(menu, {"power", "nothing"}));
+        QVERIFY(!choosableLeaf(menu, {"table", "more"}));
+    }
+
+    void unknownSidesOpenNothing()
+    {
+        for (const char *side : {"", "up", "Top", "center", "top left"}) {
+            QVERIFY2(!fanToward(side), side);
+        }
+    }
 };
 
 QTEST_GUILESS_MAIN(HomeMenuTest)

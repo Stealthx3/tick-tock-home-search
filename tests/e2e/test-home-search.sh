@@ -6,7 +6,9 @@
 # headless nested KWin (kwin_wayland --virtual), with no KWin plugin:
 #   typing in the home pie swaps it for the overlay with grouped KRunner
 #   results, and Enter launches the best match; every home slice that exists
-#   works from the mouse, keyboard and touchpad rows.
+#   works from the mouse, keyboard and touchpad rows. Also: SummonAnchored,
+#   the home pie opened from another component's widget as an anchored fan,
+#   and Menu and Activate for a component that draws the fan itself.
 #
 # Two test apps are installed as desktop files: Tidewatch, whose window "Tide
 # tables" is open, and Harbormaster, not running. Meta is tapped through
@@ -81,7 +83,8 @@ prop() {
         string:org.ticktock.Home "string:$1" 2>/dev/null | sed 's/^ *variant *//; s/^ *//; s/ *$//'
 }
 call() {
-    dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home "org.ticktock.Home.$1" ${2:+"$2"} 2>/dev/null | sed 's/^ *//; s/ *$//'
+    m="$1"; shift
+    dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home "org.ticktock.Home.$m" "$@" 2>/dev/null | sed 's/^ *//; s/ *$//'
 }
 # One fake-input connection per gesture: each connection adds a fake pointer
 # device in KWin (tick-tock-input's tests/e2e).
@@ -225,6 +228,56 @@ echo "h_favorites_direction=$fav" >>"$r"
 echo "h_action=$(prop LastAction)" >>"$r"
 echo "h_started=$(grep -c '^Harbor charts started' "$h/windows.log")" >>"$r"
 
+# 9. Opened from another component's widget (The Timepiece's clock, rule
+# 4.2): SummonAnchored over D-Bus opens the home pie as the engine's anchored,
+# hubless fan, apex exactly at the point and opening toward the named side;
+# a flick and a click toward Table choose it here, in tick-tock-home.
+call SummonAnchored int32:640 int32:790 string:top string:
+sleep 0.8
+echo "j_shape=$(prop PieShape)" >>"$r"
+echo "j_summon=$(prop LastSummon)" >>"$r"
+call SliceLabels | tr '\n' '|' | sed 's/^/j_slices=/; s/$/\n/' >>"$r"
+angle=$(call SliceDirection string:Table | awk '{print $NF}')
+path="move 640 790 sleep 100"
+for d in 60 120 200 320; do path="$path move $(along "$angle" 640 790 "$d") sleep 40"; done
+"$TT_FAKE" sleep 200 $path click left sleep 900
+echo "j_table_direction=$angle" >>"$r"
+echo "j_action=$(prop LastAction)" >>"$r"
+echo "j_open=$(prop IsOpen)" >>"$r"
+# A quarter fan in a corner, on the screen named as the window reports it;
+# the keyboard works in it as in step 6 (Right steps Apps, Table, Power
+# actions, skipping the dimmed slices; Esc closes).
+screen=$(prop PieShape | awk '{print $NF}')
+call SummonAnchored int32:10 int32:10 string:bottom-right "string:$screen"
+sleep 0.8
+echo "k_shape=$(prop PieShape)" >>"$r"
+"$TT_FAKE" key 106 sleep 200 key 106 sleep 200 key 106 sleep 300
+echo "k_aim=$(prop AimedLabel)" >>"$r"
+"$TT_FAKE" key 1 sleep 500
+echo "k_open=$(prop IsOpen)" >>"$r"
+# Unknown anchors and screens are refused and open nothing.
+dbus-send --session --print-reply --dest=org.ticktock.Home /Home org.ticktock.Home.SummonAnchored \
+    int32:10 int32:10 string:sideways string: >/dev/null 2>"$h/anchor-error.txt" && echo "l_bad_anchor=accepted" >>"$r" || echo "l_bad_anchor=refused" >>"$r"
+dbus-send --session --print-reply --dest=org.ticktock.Home /Home org.ticktock.Home.SummonAnchored \
+    int32:10 int32:10 string:top string:NoSuchScreen >/dev/null 2>>"$h/anchor-error.txt" && echo "l_bad_screen=accepted" >>"$r" || echo "l_bad_screen=refused" >>"$r"
+sleep 0.3
+echo "l_open=$(prop IsOpen)" >>"$r"
+
+# 10. For strokes the other component draws itself: Menu() is the home menu
+# as a menu document; Activate(path) runs a leaf here as choosing it would,
+# and refuses unknown, dimmed and submenu paths without running anything.
+call Menu >"$h/menu.json"
+f=$(grep -c '"format": *"org.ticktock.menu"' "$h/menu.json"); v=$(grep -c '"version": *2[,}]' "$h/menu.json")
+ids=$(grep -o '"id": *"[a-z]*"' "$h/menu.json" | sed 's/.*"\([a-z]*\)"$/\1/' | grep -x -E 'home|apps|windows|context|table|power|settings|music|favorites' | tr '\n' ',')
+echo "m_menu=$f,$v,$ids" >>"$r"
+before=$(grep -c '^Harbor charts started' "$h/windows.log")
+echo "m_power=$(call Activate string:power/lock),$(prop LastAction),$(prop IsOpen)" >>"$r"
+echo "m_home_prefix=$(call Activate string:home/table),$(prop LastAction)" >>"$r"
+echo "m_favorite=$(call Activate string:favorites/app:org.ticktock.Harbormaster),$(prop LastAction)" >>"$r"
+sleep 1.5
+echo "m_started=$(( $(grep -c '^Harbor charts started' "$h/windows.log") - before ))" >>"$r"
+echo "m_refused=$(call Activate string:windows),$(call Activate string:power),$(call Activate string:no/such),$(call Activate string:),$(prop LastAction)" >>"$r"
+
 kill $(jobs -p) 2>/dev/null
 exit 0
 SESSION
@@ -274,8 +327,25 @@ check 'i_best=5$' "a sum did not answer as the best match"
 check 'i_after=.*false,search copied: 5$' "Enter did not copy the answer and close"
 check 'h_action=app.launch app=org.ticktock.Harbormaster$' "the stroke through Favorites did not launch its first app"
 check 'h_started=2$' "Harbormaster did not start from Favorites"
+check 'j_shape=edge-fan 270 640,790 hubless ' "SummonAnchored top did not open a hubless half fan at its apex"
+check 'j_summon=640,790 top$' "SummonAnchored did not record its point"
+check 'j_slices=Apps|Windows (dimmed)|Context (dimmed)|Table|Power actions|Settings|Music (dimmed)|Favorites$' "the anchored fan's slices are not the home pie's"
+check 'j_action=home.table$' "a flick and click in the anchored fan did not choose Table"
+check 'j_open=.*false' "the anchored fan did not close after a choice"
+check 'k_shape=corner-fan 90 10,10 hubless ' "SummonAnchored bottom-right on a named screen did not open a hubless quarter fan"
+check 'k_aim=Power actions$' "the arrow keys did not aim in the anchored fan"
+check 'k_open=.*false' "Esc did not close the anchored fan"
+check 'l_bad_anchor=refused' "an unknown anchor was accepted"
+check 'l_bad_screen=refused' "an unknown screen was accepted"
+check 'l_open=.*false' "a refused SummonAnchored opened the pie"
+check 'm_menu=1,1,home,apps,.*windows,context,table,power,settings,music,favorites,$' "Menu() is not the home menu as a version 2 document"
+check 'm_power=.*true,power.lock,.*false$' "Activate(power/lock) did not run Lock (dry) without opening the pie"
+check 'm_home_prefix=.*true,home.table$' "Activate(home/table) did not run Table"
+check 'm_favorite=.*true,app.launch app=org.ticktock.Harbormaster$' "Activate did not launch a favorite"
+check 'm_started=1$' "Activate did not start Harbormaster"
+check 'm_refused=.*false,.*false,.*false,.*false,app.launch app=org.ticktock.Harbormaster$' "Activate ran a dimmed, submenu or unknown path"
 if [ "$ok" = 1 ]; then
-    echo "ok: typing in the home pie swapped it for the overlay with grouped KRunner results and Enter launched the best match; the home slices worked from the mouse, keyboard and touchpad, in a nested kwin_wayland with no KWin plugin"
+    echo "ok: typing in the home pie swapped it for the overlay with grouped KRunner results and Enter launched the best match; the home slices worked from the mouse, keyboard and touchpad; SummonAnchored opened the home pie as an anchored, hubless fan, and Menu and Activate served a stroke drawn elsewhere; in a nested kwin_wayland with no KWin plugin"
     exit 0
 fi
 echo "--- app"; grep -v -E 'org.ticktock.input|^ *$' "$home/app.log" | tail -n 30

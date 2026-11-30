@@ -14,9 +14,12 @@
 
 #pragma once
 
+#include <geometry.h>
 #include <menu.h>
 
+#include <optional>
 #include <set>
+#include <string_view>
 #include <string>
 #include <vector>
 
@@ -77,5 +80,20 @@ AppGroup appGroupOf(const App &app);
 
 /// The home pie for this environment. Always valid (pieengine::validate).
 pieengine::Menu homeMenu(const HomeEnvironment &env);
+
+/// The leaf at `path` (ids from the root down; the root's own id, "home", may
+/// lead) when it can be chosen: every item on the way is enabled and the last
+/// is a leaf with an action. Otherwise nullptr: an unknown path, a dimmed
+/// item, or a submenu. For org.ticktock.Home's Activate.
+const pieengine::MenuItem *choosableLeaf(const pieengine::Menu &menu, const std::vector<std::string> &path);
+
+/// The home pie opened from another component's widget (The Timepiece's
+/// clock: rules 4.2, 4.13 to 4.15) as the engine's anchored, hubless fan,
+/// apex at the widget. `side` names which way the fan opens from its apex:
+/// "top", "bottom", "left" or "right" give a half circle (EdgeFan), "top-left",
+/// "top-right", "bottom-left" or "bottom-right" a quarter fan (CornerFan).
+/// The fan is hubless (the widget takes the hub's place) with the engine's
+/// dead zone. Anything else gives nothing.
+std::optional<pieengine::Anchor> fanToward(std::string_view side);
 
 } // namespace ticktock::homesearch

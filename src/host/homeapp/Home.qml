@@ -29,6 +29,16 @@ Window {
         pieInput.summonedAt(mode)
         return pie.summonJson(json, x, y, mode, true, held)
     }
+    // Opened from another component's widget (The Timepiece's clock): the
+    // engine's anchored, hubless fan, apex at (x, y) (rules 4.2, 4.13 to 4.15).
+    // Opened by a click on that widget, so in the pointer row's node chain.
+    function summonHomeFan(json, x, y, form, spanStart, deadRadius) {
+        search.reset()
+        homeMenu = json
+        area.forceActiveFocus()
+        pieInput.summonedAt(PieController.NodeChain)
+        return pie.summonFanJson(json, x, y, form, spanStart, true, deadRadius, PieController.NodeChain, true, false)
+    }
 
     // The newest level's hub: where the field goes.
     readonly property var hub: pie.levels.length > 0 ? pie.levels[pie.levels.length - 1] : null
