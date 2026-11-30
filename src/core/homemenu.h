@@ -49,6 +49,10 @@ struct PowerCapabilities {
 struct HomeEnvironment {
     std::vector<App> apps; ///< Every app that should appear in Apps.
     std::vector<std::string> favorites; ///< App ids, in the person's order.
+    /// Recently used app ids, most recent first, from Plasma's activity
+    /// history (maintainer decision, 2026-11-30: Recent holds apps).
+    std::vector<std::string> recentApps;
+    bool recentKnown = true; ///< False: this build cannot read the history, so Recent is dimmed.
     std::string fileManager; ///< App id of the default file manager; empty: Files is dimmed.
     PowerCapabilities power;
     std::set<std::string> settingsModules; ///< Installed System Settings modules (KCM ids).
@@ -68,6 +72,9 @@ inline constexpr const char *Hibernate = "power.hibernate";
 inline constexpr const char *Restart = "power.restart";
 inline constexpr const char *Shutdown = "power.shutdown";
 } // namespace actions
+
+/// How many apps Recent shows: one ring, never a reel (PLACEHOLDER count).
+inline constexpr std::size_t RecentAppsShown = 8;
 
 /// Ids of the eight home slices, clockwise from the top (rule 1.5).
 inline constexpr const char *HomeSliceIds[8] = {"apps", "windows", "context", "table", "power", "settings", "music", "favorites"};
