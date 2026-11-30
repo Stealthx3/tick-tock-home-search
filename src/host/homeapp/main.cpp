@@ -38,6 +38,10 @@
 #include <LayerShellQt/Window>
 #include <sessionmanagement.h>
 
+#ifdef TICKTOCK_HOME_HAS_KCRASH
+#include <KCrash>
+#endif
+
 #ifdef TICKTOCK_HOME_HAS_ACTIVITIES_STATS
 #include <PlasmaActivities/Stats/ResultSet>
 #include <PlasmaActivities/Stats/Terms>
@@ -58,6 +62,7 @@
 #include <QQuickWindow>
 #include <QScreen>
 #include <QSocketNotifier>
+#include <QThread>
 #include <QTimer>
 
 #include <csignal>
@@ -155,6 +160,7 @@ class HomeHost : public QObject, protected QDBusContext
     Q_PROPERTY(int Depth READ depth)
     Q_PROPERTY(QString PieShape READ pieShape)
     Q_PROPERTY(QString Shortcuts READ shortcuts)
+    Q_PROPERTY(bool ShortcutsBlocked READ shortcutsBlocked)
 
 public:
     HomeHost(QQuickWindow *window, QObject *root)
@@ -220,6 +226,15 @@ public:
     QString shortcuts() const
     {
         return ShortcutOwner().describe();
+    }
+    /// Test hook: whether this app blocks global shortcuts now.
+    bool shortcutsBlocked() const
+    {
+        return m_shortcutOwner && m_shortcutOwner->blocked();
+    }
+    void setShortcutOwner(ShortcutOwner *owner)
+    {
+        m_shortcutOwner = owner;
     }
     QString pieShape() const
     {
@@ -567,6 +582,7 @@ private:
     }
 
     QQuickWindow *m_window;
+    ShortcutOwner *m_shortcutOwner = nullptr;
     QObject *m_root;
     QObject *m_controller;
     QObject *m_input;
@@ -632,6 +648,13 @@ int main(int argc, char **argv)
     // A service that lives on with its window hidden: KIO's launch jobs hold
     // an event loop locker, and releasing it would otherwise quit the app.
     app.setQuitLockEnabled(false);
+#ifdef TICKTOCK_HOME_HAS_KCRASH
+    // Restarted after a crash, as plasmashell is: the new run unblocks the
+    // global shortcuts a pie may have left blocked and takes Meta again
+    // (shortcutowner.h).
+    KCrash::initialize();
+    KCrash::setFlags(KCrash::AutoRestart);
+#endif
 
     QQmlApplicationEngine engine;
     engine.load(QUrl(u"qrc:/qt/qml/org/ticktock/homeapp/Home.qml"_s));
@@ -652,8 +675,14 @@ int main(int argc, char **argv)
 
     HomeHost host(window, window);
     auto bus = QDBusConnection::sessionBus();
-    if (!bus.registerObject(u"/Home"_s, &host, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties)
-        || !bus.registerService(u"org.ticktock.Home"_s)) {
+    bool registered = bus.registerObject(u"/Home"_s, &host, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
+    // After a crash KCrash starts this run while the crashed one still owns
+    // the name for a moment: wait for it to go, up to 10 s.
+    for (int i = 0; registered && i < 50 && !bus.registerService(u"org.ticktock.Home"_s); ++i) {
+        registered = i < 49;
+        QThread::msleep(200);
+    }
+    if (!registered) {
         qCritical("tick-tock-home: cannot register on the session bus: %s", qPrintable(bus.lastError().message()));
         return 1;
     }
@@ -669,7 +698,8 @@ int main(int argc, char **argv)
     // While a pie is open, the desktop's global shortcuts wait (rule 1.11),
     // so the pie's quick-selects reach it (shortcutowner.h).
     QObject *controller = window->property("controller").value<QObject *>();
-    QObject::connect(controller, SIGNAL(changed()), &shortcuts, SLOT(pieChanged()));
+    shortcuts.watchPie(controller, window->property("search").value<QObject *>());
+    host.setShortcutOwner(&shortcuts);
     QDBusServiceWatcher watcher(u"org.kde.plasmashell"_s, bus, QDBusServiceWatcher::WatchForRegistration);
     watcher.addWatchedService(u"org.kde.kglobalaccel"_s);
     QTimer retake;

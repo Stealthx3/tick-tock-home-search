@@ -116,6 +116,24 @@ QString keysText(const QList<int> &keys)
 ShortcutOwner::ShortcutOwner(QObject *parent)
     : QObject(parent)
 {
+    m_idle.setSingleShot(true);
+    const int ms = qEnvironmentVariableIntValue("TICKTOCK_HOME_BLOCK_TIMEOUT_MS");
+    m_idle.setInterval(ms > 0 ? ms : 60000);
+    connect(&m_idle, &QTimer::timeout, this, [this] {
+        if (m_blocked) {
+            qInfo("tick-tock-home: a pie has been open %d s with no input; global shortcuts unblocked", m_idle.interval() / 1000);
+            blockGlobalShortcuts(false);
+        }
+    });
+}
+
+void ShortcutOwner::watchPie(QObject *pie, QObject *search)
+{
+    m_pie = pie;
+    connect(pie, SIGNAL(changed()), this, SLOT(pieChanged()));
+    if (search) {
+        connect(search, SIGNAL(changed()), this, SLOT(pieChanged()));
+    }
 }
 
 int ShortcutOwner::keyCode(const QString &sequence)
@@ -244,11 +262,17 @@ void ShortcutOwner::blockGlobalShortcuts(bool block)
 
 void ShortcutOwner::pieChanged()
 {
-    if (QObject *pie = sender()) {
-        const bool open = pie->property("open").toBool();
-        if (open != m_blocked) {
-            blockGlobalShortcuts(open);
-        }
+    if (!m_pie) {
+        return;
+    }
+    const bool open = m_pie->property("open").toBool();
+    if (open) {
+        m_idle.start(); // input: the minute starts again
+    } else {
+        m_idle.stop();
+    }
+    if (open != m_blocked) {
+        blockGlobalShortcuts(open);
     }
 }
 

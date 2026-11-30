@@ -21,7 +21,9 @@
 #pragma once
 
 #include <QObject>
+#include <QPointer>
 #include <QStringList>
+#include <QTimer>
 
 class ShortcutOwner : public QObject
 {
@@ -44,9 +46,20 @@ public:
     /// shortcuts (KScreen's Meta+P, KWin's Meta+W, ...): kglobalaccel's
     /// blockGlobalShortcuts while open. Meta itself is not affected.
     void blockGlobalShortcuts(bool block);
+    /// Whether global shortcuts are blocked now (for tests: the D-Bus
+    /// property ShortcutsBlocked).
+    bool blocked() const
+    {
+        return m_blocked;
+    }
+    /// Blocks while `pie` (a PieController) is open. Safety: after a minute
+    /// with no input to it or to `search` (the overlay's controller), they
+    /// are unblocked, and blocked again at the next input
+    /// (TICKTOCK_HOME_BLOCK_TIMEOUT_MS sets the minute, for tests).
+    void watchPie(QObject *pie, QObject *search);
 
 public Q_SLOTS:
-    /// Connected to the PieController's changed(): blocks while it is open.
+    /// Input to the pie or the overlay (their changed() signals).
     void pieChanged();
 
     /// For tests: "<component>/<action>=<key>,<key>" lines of the actions
@@ -59,4 +72,6 @@ public Q_SLOTS:
 private:
     bool available() const;
     bool m_blocked = false;
+    QPointer<QObject> m_pie;
+    QTimer m_idle;
 };
