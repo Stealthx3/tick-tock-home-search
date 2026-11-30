@@ -1,0 +1,204 @@
+// SPDX-FileCopyrightText: Tick-Tock contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The search overlay's model, independent of KRunner and of drawing (artbook
+// rules 2.44 to 2.49, plates pp. 58 to 62):
+//
+// - arrange(): results grouped by source, an open window above the app that
+//   owns it, the best match first (rules 2.45 to 2.48). KRunner's own order
+//   is the ranking; the check-first notes in docs/status.md say what KRunner
+//   already does and what this adds.
+// - searchMenu(): slices of the shell's own pies as results (rule 2.45), and a
+//   context pie's own actions (rule 2.48).
+// - SearchSession: the field and the keys: typing, Backspace, Esc, Enter, Up,
+//   Down, Tab, Right and Left (rules 2.46 to 2.49).
+
+#pragma once
+
+#include <menu.h>
+
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace ticktock::homesearch
+{
+
+/// Where a result comes from. The order is the listing order of rule 2.45:
+/// the target's own actions first (rule 2.48), then open windows, apps,
+/// files, settings, slices of the shell's pies, calculator and units, and the
+/// web last. Other runners' results sit just before the web (interpretation).
+enum class Source { Target, OpenWith, Windows, Apps, Files, Settings, Shell, Answers, Other, Web };
+
+/// The group's heading. PLACEHOLDER wording; the plates name the groups but
+/// draw no headings' text.
+std::string sourceTitle(Source source);
+
+/// Which source a KRunner result belongs to, from its runner's id and its
+/// category (table measured with tests/probe, docs/status.md).
+Source sourceOfRunner(const std::string &runnerId, const std::string &category);
+
+/// The desktop file id an app result names ("applications:org.kde.konsole.desktop"
+/// gives "org.kde.konsole"), or empty.
+std::string appIdFromMatchData(const std::string &data);
+
+/// KWin's window id inside a window result's id ("windows_0_{uuid}" gives
+/// "{uuid}"), or empty.
+std::string windowIdFromMatchId(const std::string &matchId);
+
+struct Result {
+    Source source = Source::Other;
+    std::string text;
+    std::string subtext;
+    std::string icon;
+    std::string category; ///< KRunner's category name.
+    double categoryRelevance = 0;
+    double relevance = 0;
+    int sourceRow = -1; ///< Row in KRunner's model, or index into the menu results.
+    std::string appId; ///< Apps: their own desktop id. Windows: the owning app's.
+    std::vector<std::string> actions; ///< Labels of the result's own actions (rule 2.46).
+    bool enabled = true;
+    // Slices (Shell and Target results):
+    std::string shortcut; ///< The slice's quick-select, shown with it (plate p. 58).
+    std::vector<std::string> path; ///< Id path in its menu.
+    std::string actionType;
+    std::map<std::string, std::string> actionArgs;
+};
+
+struct Group {
+    Source source = Source::Other;
+    std::string title;
+    std::vector<Result> results;
+};
+
+/// Grouped results. When `groups` is not empty, the best match is
+/// groups[0].results[0] (rule 2.46: on top, in the accent color).
+struct Arrangement {
+    std::vector<Group> groups;
+    bool hasBest() const
+    {
+        return !groups.empty() && !groups.front().results.empty() && groups.front().results.front().enabled;
+    }
+    const Result *best() const
+    {
+        return hasBest() ? &groups.front().results.front() : nullptr;
+    }
+    std::size_t size() const;
+};
+
+/// Arranges results given in ranking order (KRunner's order, then the
+/// shell's own slices):
+/// 1. A window ranks just above the app that owns it (rule 2.45).
+/// 2. The best match is the first enabled result in that ranking, except that
+///    a calculator or unit answer is the best match whenever there is one
+///    (rule 2.47), the target's own actions come before everything (rule
+///    2.48), and the web is the best match only when nothing else answered
+///    (rule 2.45: the web last).
+/// 3. The best match's group comes first, then the others in Source order
+///    (interpretation: the plates show the best match on top and the groups
+///    in rule 2.45's order).
+Arrangement arrange(std::vector<Result> ranked);
+
+/// The leaves of `menu` (every level) whose label matches `query`, as results
+/// of `source`, best first: a label that starts with the query, then one with
+/// a word that does, then one that contains it; case-insensitive (ASCII).
+/// Leaves whose action type is in `skipTypes` are left out (the home pie's
+/// apps, which KRunner already finds). Dimmed leaves are left out.
+std::vector<Result> searchMenu(const pieengine::Menu &menu, const std::string &query, Source source, const std::vector<std::string> &skipTypes = {});
+
+/// A key the overlay handles.
+struct Key {
+    enum Kind { Text, Backspace, Escape, Enter, Up, Down, Tab, BackTab, Left, Right };
+    Kind kind = Text;
+    std::string text; ///< For Text: what was typed (UTF-8).
+};
+
+/// What the host must do after a key.
+struct Outcome {
+    enum Kind {
+        None, ///< Nothing changed.
+        Moved, ///< The selection or the actions row changed.
+        QueryChanged, ///< Run the new query (the chip may have gone: hasChip()).
+        RestorePie, ///< Bring back the replaced pie in its place, with the same aim (rule 2.49).
+        Run, ///< Run `result` (its action `action`, or the result itself when -1).
+        CopyAnswer, ///< Copy `result->text` and close (rule 2.47).
+    };
+    Kind kind = None;
+    std::optional<Result> result;
+    int action = -1;
+};
+
+class SearchSession
+{
+public:
+    /// Typing a letter or number in a pie (rule 2.44): the field opens with
+    /// it. `target` is the context pie's target name for the chip, or empty
+    /// in the home pie (rule 2.48).
+    void start(const std::string &firstText, const std::string &target = {});
+    void reset();
+
+    bool active() const
+    {
+        return m_active;
+    }
+    const std::string &query() const
+    {
+        return m_query;
+    }
+    bool hasChip() const
+    {
+        return !m_target.empty();
+    }
+    const std::string &target() const
+    {
+        return m_target;
+    }
+
+    /// New results for the current query. The selection stays on the best
+    /// match until the person moves it; after that it follows the same result
+    /// if it is still there.
+    void setArrangement(Arrangement arrangement);
+    const Arrangement &arrangement() const
+    {
+        return m_arrangement;
+    }
+
+    Outcome key(const Key &key);
+    /// A click on a row (pointer input): select it and run it.
+    Outcome activate(std::size_t group, std::size_t row);
+
+    std::size_t selectedGroup() const
+    {
+        return m_group;
+    }
+    std::size_t selectedRow() const
+    {
+        return m_row;
+    }
+    bool actionsShown() const
+    {
+        return m_actionsShown;
+    }
+    int actionIndex() const
+    {
+        return m_action;
+    }
+    const Result *selected() const;
+
+private:
+    Outcome runSelected();
+    void selectBest();
+
+    bool m_active = false;
+    std::string m_query;
+    std::string m_target;
+    Arrangement m_arrangement;
+    std::size_t m_group = 0;
+    std::size_t m_row = 0;
+    bool m_moved = false;
+    bool m_actionsShown = false;
+    int m_action = 0;
+};
+
+} // namespace ticktock::homesearch

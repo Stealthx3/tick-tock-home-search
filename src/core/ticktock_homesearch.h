@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Tick-Tock contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Core layer of tick-tock-home-search: C++ standard library only (KDE foundations p. 10).
-// Milestone M0 placeholder: the component's model arrives with its milestone.
+// Core layer of tick-tock-home-search: the C++ standard library and the pie
+// engine's menu model (KDE foundations p. 10). The home pie is homemenu.h, the
+// search overlay's model search.h.
 
 #pragma once
 

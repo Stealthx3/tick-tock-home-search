@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Tick-Tock contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Milestone M0 placeholder for the org.ticktock.homesearch QML module: it only reports the
-// core version, which shows the renderer-to-core direction. No UI yet.
+// The org.ticktock.homesearch QML module's version information: the core's version,
+// which shows the renderer-to-core direction. The module's other types are
+// SearchController and SearchOverlay.
 
 #pragma once
 

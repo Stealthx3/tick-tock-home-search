@@ -28,11 +28,11 @@ Scope, dependencies, prototype and done check are in `README.md`. Design sources
 
 Set at milestone M0 by the integration session (`tick-tock-shell`, plan sections 4, 7 and 8). The layers are separate CMake targets, and dependencies point host to renderer to core only:
 
-- `src/core`: `TickTock::HomeSearchCore`, C++ standard library only (no Qt GUI, no Plasma).
-- `src/renderer`: the QML module `org.ticktock.homesearch` on Qt Quick; it links the core.
-- No host layer yet: this component needs none at M0.
+- `src/core`: `TickTock::HomeSearchCore`: the home pie as a menu (`homemenu.h`) and the search overlay's model (`search.h`). C++ standard library and the pie engine's menu model (`TickTock::PieEngineCore`); no Qt GUI, no Plasma.
+- `src/renderer`: the QML module `org.ticktock.homesearch` (`SearchController` on KRunner's `ResultsModel`, `SearchOverlay.qml`) on Qt Quick and KRunner, a KDE Framework that pulls no Plasma package; it links the core.
+- `src/host/homeapp`: `tick-tock-home`, the app Meta opens (layer-shell surface, KWin script for Meta and the pointer, KService and KIO for apps, Plasma's session management for the power actions). Built unless `-DTICKTOCK_BUILD_HOST=OFF`.
 
-Requirements: CMake 3.24, ECM and KDE Frameworks 6.13, Qt 6.8 (Core, Qml, Quick).
+Requirements: CMake 3.24, ECM and KDE Frameworks 6.13, Qt 6.8 (Core, Gui, Qml, Quick), KF6 Runner; for the host also Qt Widgets and DBus, KF6 Config, Service and KIO, layer-shell-qt and LibKWorkspace. The pie engine's core comes from the integration build, an installed `TickTockPieEngine` package, or is fetched at the commit in `CMakeLists.txt` (`-DFETCHCONTENT_SOURCE_DIR_TICKTOCKPIEENGINE=<checkout>` uses a checkout instead).
 
 ```sh
 cmake -S . -B build -G Ninja -DBUILD_TESTING=ON        # add -DTICKTOCK_BUILD_HOST=OFF for the Plasma-free build
@@ -46,9 +46,11 @@ cmake -S tests/consumer -B build-consumer -DCMAKE_PREFIX_PATH=/tmp/tick-tock && 
 - Other projects use it with `find_package(TickTockHomeSearch 0.1 REQUIRED)` (targets `TickTock::HomeSearchCore`) and `import org.ticktock.homesearch` in QML. The version is in `project()` in `CMakeLists.txt`; 0.x versions are compatible within the same minor version.
 - In the whole shell: `tick-tock-shell` pulls this project at the commit pinned in its `version-pins.txt`. To build the shell against this checkout instead, configure `tick-tock-shell` with `-DTICKTOCK_LOCAL_SOURCES=<folder holding the checkouts>`.
 - In the lab (workstation): push `tick-tock-shell` too, then for example
-  `scripts/lab.sh run '../tick-tock-shell/scripts/in-container.sh arch-plasma-free tick-tock-home-search sh -c "cmake -S . -B build-lab/free -G Ninja -DBUILD_TESTING=ON -DTICKTOCK_BUILD_HOST=OFF && cmake --build build-lab/free && ctest --test-dir build-lab/free"'`
-  (images: `arch-plasma-free`, `arch-plasma` for Plasma's current release, `ubuntu-plasma` for 6.6 LTS).
-- CI (`.github/workflows/ci.yml`): `plasma-free` (core and renderer with no Plasma installed), both on Arch Linux containers; `reuse.yml` runs REUSE lint. Every change runs both.
+  `scripts/lab.sh run '../tick-tock-shell/scripts/in-container.sh arch-plasma tick-tock-home-search sh -c "cmake -S . -B build-lab/arch -G Ninja -DBUILD_TESTING=ON -DFETCHCONTENT_SOURCE_DIR_TICKTOCKPIEENGINE=/src/tick-tock-pie-engine && cmake --build build-lab/arch && ctest --test-dir build-lab/arch"'`
+  (images: `arch-plasma-free`, `arch-plasma` for Plasma's current release, `ubuntu-plasma` for 6.6 LTS). The `arch-plasma-free` image has no KRunner and the `ubuntu-plasma` image no KRunner, KService or KIO headers yet (docs/status.md, Interface needs); until the images have them, run those containers as their root user and install `krunner`, or `libkf6runner-dev libkf6service-dev libkf6kio-dev`, first.
+- **The end-to-end exit check** (`tests/e2e/test-home-search.sh`, `tick-tock-home-search.e2e.home-search`) needs the engine's and the input layer's QML modules, so it runs in tick-tock-shell's integration build: configure `tick-tock-shell` with `-DTICKTOCK_LOCAL_SOURCES=<folder with tick-tock-pie-engine, tick-tock-input and tick-tock-home-search>` and run `ctest -R home-search`. `TICKTOCK_TEST_KEEP=<dir>` keeps its logs.
+- `tests/probe/` is the check-first probe: what KRunner's own `ResultsModel` returns, in a nested KWin (`probe-session.sh`). The e2e test compares the overlay's results with it.
+- CI (`.github/workflows/ci.yml`): `plasma-free` (core and renderer with KRunner, no Plasma installed) and `with-plasma` (the host too), both on Arch Linux containers; `reuse.yml` runs REUSE lint. Every change runs them.
 
 ## Workstation standards
 

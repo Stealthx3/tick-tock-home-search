@@ -1,0 +1,273 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: Tick-Tock contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Milestone M3's exit check for the home pie and search, end to end in a
+# headless nested KWin (kwin_wayland --virtual), with no KWin plugin:
+#   typing in the home pie swaps it for the overlay with grouped KRunner
+#   results, and Enter launches the best match; every home slice that exists
+#   works from the mouse, keyboard and touchpad rows.
+#
+# Two test apps are installed as desktop files: Tidewatch, whose window "Tide
+# tables" is open, and Harbormaster, not running. Meta is tapped through
+# KWin's fake-input protocol; KWin runs the home's KWin script (installed in
+# the nested session's own data folder), which calls tick-tock-home with the
+# pointer position. Power actions run dry (TICKTOCK_HOME_DRY_RUN=1).
+#
+# Usage: test-home-search.sh <tick-tock-home> <qml import path> <matrix>
+#          <fake input> <test window> <kwin script folder> <krunner probe>
+# TICKTOCK_TEST_KEEP=<dir> keeps the logs there; TICKTOCK_WAYLAND_DEBUG=1 logs
+# the app's Wayland traffic; TICKTOCK_GDB=1 runs the app under gdb.
+set -u
+# One UTF-8 locale for KService's cache (its file name carries the locale)
+# and every program in the session.
+export LANG=C.UTF-8 LC_ALL=C.UTF-8
+# KService lists apps through the XDG menu; a Plasma session selects Plasma's
+# (startplasma sets this).
+export XDG_MENU_PREFIX=plasma-
+APP="$1"; QMLPATH="$2"; MATRIX="$3"; FAKE="$4"; TESTWIN="$5"; KWINSCRIPT="$6"; PROBE="$7"
+
+if [ -n "${TICKTOCK_TEST_KEEP:-}" ]; then
+    home="$TICKTOCK_TEST_KEEP"; rm -rf "$home"; mkdir -p "$home"
+else
+    home=$(mktemp -d); trap 'rm -rf "$home"' EXIT
+fi
+mkdir -p "$home/config" "$home/runtime" "$home/cache" "$home/data/kwin/scripts" "$home/data/applications"
+chmod 700 "$home/runtime"
+cp -r "$KWINSCRIPT" "$home/data/kwin/scripts/tick-tock-home"
+cat >"$home/config/kwinrc" <<CONF
+[Plugins]
+tick-tock-homeEnabled=true
+CONF
+# KWin 6.8's own "Edit Tiles" is Meta+T, the Table slice's quick-select
+# (plate p. 58); KWin takes it first whenever its tiles editor is loaded. Free
+# it here, so the test checks the pie's quick-select (docs/status.md, Open
+# points).
+cat >"$home/config/kglobalshortcutsrc" <<CONF
+[kwin]
+Edit Tiles=none,Meta+T,Toggle Tiles Editor
+CONF
+cat >"$home/config/tick-tock-homerc" <<CONF
+[Favorites]
+Apps=org.ticktock.Harbormaster,org.ticktock.Tidewatch
+CONF
+# StartupNotify=false: KWin 6.8.3 crashes in a headless session when a window
+# of an app with startup notification asks for an activation token
+# (docs/status.md).
+for app in "Tidewatch|Tide tables|Tide table viewer|Utility;" "Harbormaster|Harbor charts|Chart viewer|Network;"; do
+    id=${app%%|*}; rest=${app#*|}; title=${rest%%|*}; rest=${rest#*|}; generic=${rest%%|*}; cats=${rest#*|}
+    cat >"$home/data/applications/org.ticktock.$id.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=$id
+GenericName=$generic
+Exec=$TESTWIN "$title" $home/windows.log org.ticktock.$id
+Icon=applications-other
+Categories=$cats
+StartupNotify=false
+DESKTOP
+done
+XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache" kbuildsycoca6 >/dev/null 2>&1
+
+# The nested session's script: static text that reads its settings from the
+# environment KWin passes down.
+cat >"$home/session.sh" <<'SESSION'
+#!/bin/sh
+export QT_QPA_PLATFORM=wayland
+dbus-update-activation-environment WAYLAND_DISPLAY QT_QPA_PLATFORM XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME 2>/dev/null
+h="$TT_HOME"; r="$h/result"
+prop() {
+    dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.freedesktop.DBus.Properties.Get \
+        string:org.ticktock.Home "string:$1" 2>/dev/null | sed 's/^ *variant *//; s/^ *//; s/ *$//'
+}
+call() {
+    dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home "org.ticktock.Home.$1" ${2:+"$2"} 2>/dev/null | sed 's/^ *//; s/ *$//'
+}
+# One fake-input connection per gesture: each connection adds a fake pointer
+# device in KWin (tick-tock-input's tests/e2e).
+meta_at() { "$TT_FAKE" move "$1" "$2" sleep 300 key 125 sleep 900; }
+# Points along a direction (degrees clockwise from 12 o'clock) from (x, y).
+along() {
+    awk -v a="$1" -v x="$2" -v y="$3" -v d="$4" 'BEGIN { r = a * 3.14159265 / 180; printf "%d %d", x + d * sin(r), y - d * cos(r) }'
+}
+
+# The activity manager runs from login in a real session. Started here by
+# the first search instead, its new current activity makes KWin 6.6 activate
+# a window and take the keyboard from the pie (docs/status.md).
+dbus-send --session --print-reply --dest=org.kde.ActivityManager /ActivityManager/Activities \
+    org.kde.ActivityManager.Activities.CurrentActivity >/dev/null 2>&1
+# KService's cache, built again in the session's own environment, so the test
+# apps are in it for KRunner and the home pie alike.
+kbuildsycoca6 --noincremental >/dev/null 2>&1
+"$TT_TESTWIN" "Tide tables" "$h/windows.log" org.ticktock.Tidewatch >"$h/tide.log" 2>&1 &
+sleep 1
+"$TT_TESTWIN" "Other" "$h/windows.log" >"$h/other.log" 2>&1 &
+sleep 1.5
+QML_IMPORT_PATH="$TT_QMLPATH" TICKTOCK_INPUT_MATRIX="$TT_MATRIX" TICKTOCK_HOME_DRY_RUN=1 QT_FORCE_STDERR_LOGGING=1 \
+    QT_LOGGING_RULES="org.ticktock.input.debug=true;org.ticktock.homesearch.debug=true" WAYLAND_DEBUG="${TT_WAYLAND_DEBUG:-0}" ${TT_GDB:+gdb -q -batch -ex "set pagination off" -ex "set breakpoint pending on" -ex "break QSocketNotifier::setEnabled if \$_thread != 1" -ex run -ex "thread apply all bt 25" --args} "$TT_APP" >"$h/app.log" 2>&1 &
+for i in $(seq 1 50); do
+    dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner \
+        string:org.ticktock.Home 2>/dev/null | grep -q 'boolean true' && break
+    sleep 0.2
+done
+
+# 1. Meta opens the home pie at the pointer, with its eight slices.
+meta_at 500 400
+echo "a_summon=$(prop LastSummon)" >>"$r"
+echo "a_open=$(prop IsOpen)" >>"$r"
+call SliceLabels | tr '\n' '|' | sed 's/^/a_slices=/; s/$/\n/' >>"$r"
+
+# 2. Typing swaps the pie for the overlay; KRunner's results, grouped; Enter
+# launches the best match.
+"$TT_FAKE" type harb sleep 2000
+echo "b_search=$(prop SearchActive)" >>"$r"
+echo "b_query=$(prop Query)" >>"$r"
+echo "b_best=$(prop BestMatch)" >>"$r"
+dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.freedesktop.DBus.Properties.Get \
+    string:org.ticktock.Home string:Results 2>/dev/null | sed 's/^ *variant *//; s/^ *//' >"$h/results-harb.txt"
+# The same results as KRunner's own model (README, "Done when").
+"$TT_PROBE" harb 2>/dev/null | awk -F '\t' '$1 == "0" { print $7 }' | sort -u >"$h/krunner-harb.txt"
+awk -F '\t' '$1 != "Tick-Tock" && NF >= 2 { print $2 }' "$h/results-harb.txt" | sort -u >"$h/overlay-harb.txt"
+if [ -s "$h/krunner-harb.txt" ] && cmp -s "$h/krunner-harb.txt" "$h/overlay-harb.txt"; then echo "b_same_as_krunner=yes" >>"$r"; else echo "b_same_as_krunner=no" >>"$r"; fi
+"$TT_FAKE" key 28 sleep 2000
+echo "b_open_after_enter=$(prop IsOpen)" >>"$r"
+echo "b_action=$(prop LastAction)" >>"$r"
+echo "b_started=$(grep -c '^Harbor charts started' "$h/windows.log")" >>"$r"
+
+# 3. An open window ranks above its app: "tidewatch" names the app, and Enter
+# switches to its open window.
+meta_at 600 400
+"$TT_FAKE" type tidewatch sleep 2000
+echo "c_best=$(prop BestMatch)" >>"$r"
+dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.freedesktop.DBus.Properties.Get \
+    string:org.ticktock.Home string:Results 2>/dev/null | sed 's/^ *variant *//; s/^ *//' >"$h/results-tidewatch.txt"
+echo "c_first=$(head -n 1 "$h/results-tidewatch.txt" | cut -f1,2 | tr '\t' '|')" >>"$r"
+"$TT_FAKE" key 28 sleep 1500
+echo "c_action=$(prop LastAction)" >>"$r"
+echo "c_tide_last=$(grep '^Tide tables ' "$h/windows.log" | tail -n 1)" >>"$r"
+echo "c_tide_started=$(grep -c '^Tide tables started' "$h/windows.log")" >>"$r"
+
+# 4. Backspace on an empty field and Esc bring back the pie with the same aim;
+# a second Esc closes it (rule 2.49). The arrow keys aim first.
+meta_at 500 400
+"$TT_FAKE" key 106 sleep 300 key 106 sleep 400
+aim=$(prop AimedLabel)
+echo "d_aim=$aim" >>"$r"
+"$TT_FAKE" type t sleep 600
+echo "d_search=$(prop SearchActive)" >>"$r"
+"$TT_FAKE" key 14 sleep 400
+echo "d_after_one=$(prop SearchActive),$(prop Query)" >>"$r"
+"$TT_FAKE" key 14 sleep 600
+echo "d_restored=$(prop SearchActive),$(prop IsOpen),$(prop AimedLabel)" >>"$r"
+"$TT_FAKE" type s sleep 600 key 1 sleep 600
+echo "d_esc=$(prop SearchActive),$(prop IsOpen),$(prop AimedLabel)" >>"$r"
+"$TT_FAKE" key 1 sleep 600
+echo "d_second_esc=$(prop IsOpen)" >>"$r"
+
+# 5. Mouse: a loose flick toward Table, far past the drawn pie (rule 1.12),
+# and a click.
+meta_at 500 400
+angle=$(call SliceDirection string:Table | awk '{print $NF}')
+path=""
+for d in 60 120 200 320; do path="$path move $(along "$angle" 500 400 "$d") sleep 40"; done
+"$TT_FAKE" sleep 200 $path click left sleep 900
+echo "e_table_direction=$angle" >>"$r"
+echo "e_action=$(prop LastAction)" >>"$r"
+echo "e_open=$(prop IsOpen)" >>"$r"
+
+# 6. Keyboard: the arrow keys step around the ring (dimmed slices are
+# skipped: Apps, Table, Power actions), Enter opens Power actions as a child
+# ring, Right aims Lock, Enter chooses it.
+meta_at 500 400
+"$TT_FAKE" key 106 sleep 200 key 106 sleep 200 key 106 sleep 300
+echo "f_aim=$(prop AimedLabel)" >>"$r"
+"$TT_FAKE" key 28 sleep 500
+echo "f_depth=$(prop Depth)" >>"$r"
+"$TT_FAKE" key 106 sleep 300
+echo "f_ring_aim=$(prop AimedLabel)" >>"$r"
+"$TT_FAKE" key 28 sleep 600
+echo "f_action=$(prop LastAction)" >>"$r"
+echo "f_open=$(prop IsOpen)" >>"$r"
+
+# 7. Quick-select: Meta+T chooses Table at once (rule 2.35; plate p. 58).
+meta_at 500 400
+"$TT_FAKE" keydown 125 sleep 100 key 20 sleep 100 keyup 125 sleep 800
+echo "g_action=$(prop LastAction)" >>"$r"
+echo "g_open=$(prop IsOpen)" >>"$r"
+
+# 7b. A quick-select typed into the overlay still selects the pie's slice: Meta+P
+# opens Power actions, and the pie comes back with it.
+meta_at 500 400
+"$TT_FAKE" type x sleep 500
+echo "g2_search=$(prop SearchActive)" >>"$r"
+"$TT_FAKE" keydown 125 sleep 100 key 25 sleep 100 keyup 125 sleep 800
+echo "g2_after=$(prop SearchActive),$(prop IsOpen),$(prop Depth)" >>"$r"
+"$TT_FAKE" key 1 sleep 300 key 1 sleep 500
+
+# 8. Touchpad (KWin's fake pointer reaches Qt as a touchpad): one stroke,
+# pressed at the hub, through Favorites and up to its first app, released.
+meta_at 500 400
+fav=$(call SliceDirection string:Favorites | awk '{print $NF}')
+stroke="down left"
+for d in 40 90 150 220 290; do stroke="$stroke move $(along "$fav" 500 400 "$d") sleep 40"; done
+tip=$(along "$fav" 500 400 290)
+for d in 50 110 180 260; do stroke="$stroke move $(along 0 ${tip% *} ${tip#* } "$d") sleep 40"; done
+"$TT_FAKE" sleep 200 $stroke up left sleep 1500
+echo "h_favorites_direction=$fav" >>"$r"
+echo "h_action=$(prop LastAction)" >>"$r"
+echo "h_started=$(grep -c '^Harbor charts started' "$h/windows.log")" >>"$r"
+
+kill $(jobs -p) 2>/dev/null
+exit 0
+SESSION
+chmod +x "$home/session.sh"
+
+TT_GDB="${TICKTOCK_GDB:-}" TT_WAYLAND_DEBUG="${TICKTOCK_WAYLAND_DEBUG:-0}" TT_HOME="$home" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_MATRIX="$MATRIX" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" TT_PROBE="$PROBE" \
+XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache" XDG_RUNTIME_DIR="$home/runtime" \
+KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 \
+    timeout 240 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
+    --exit-with-session "$home/session.sh" >"$home/kwin.log" 2>&1
+
+echo "--- result"; cat "$home/result" 2>/dev/null
+echo "--- overlay for \"harb\""; cat "$home/results-harb.txt" 2>/dev/null; echo
+echo "--- KRunner for \"harb\""; cat "$home/krunner-harb.txt" 2>/dev/null
+echo "--- overlay for \"tidewatch\""; cat "$home/results-tidewatch.txt" 2>/dev/null; echo
+ok=1
+check() { grep -q "^$1" "$home/result" 2>/dev/null || { echo "FAIL: $2"; ok=0; }; }
+check 'a_summon=500,400$' "Meta did not open the home pie at the pointer (500,400)"
+check 'a_open=.*true' "Meta did not open the home pie"
+check 'a_slices=Apps|Windows (dimmed)|Context (dimmed)|Table|Power actions|Settings|Music (dimmed)|Favorites$' "the home pie's eight slices are not in order"
+check 'b_search=.*true' "typing did not open the search overlay"
+check 'b_query=harb$' "the query is not what was typed"
+check 'b_best=Harbormaster$' "Harbormaster is not the best match"
+check 'b_same_as_krunner=yes' "the overlay's results differ from KRunner's"
+check 'b_open_after_enter=.*false' "Enter did not close the overlay"
+check 'b_action=search Apps: Harbormaster$' "Enter did not run the best match"
+check 'b_started=[1-9]' "Harbormaster did not start"
+check 'c_best=Tide tables$' "the open window does not rank above its app"
+check 'c_first=Open windows|Tide tables$' "the open windows group is not first"
+check 'c_tide_last=Tide tables active$' "Enter did not switch to the open window"
+check 'c_tide_started=1$' "Enter started a second Tidewatch"
+check 'd_search=.*true' "typing t did not open the overlay"
+check 'd_after_one=.*true,$' "Backspace on the first letter closed the field"
+check "d_restored=.*false,.*true,$(grep '^d_aim=' "$home/result" | cut -d= -f2)\$" "Backspace on the empty field did not bring back the pie with its aim"
+check "d_esc=.*false,.*true,$(grep '^d_aim=' "$home/result" | cut -d= -f2)\$" "Esc did not bring back the pie with its aim"
+check 'd_aim=.' "the arrow keys aimed nothing"
+check 'd_second_esc=.*false' "a second Esc did not close the pie"
+check 'e_action=home.table$' "the flick and click did not choose Table"
+check 'f_aim=Power actions$' "the arrow keys did not step to Power actions"
+check 'f_depth=.* 2$' "Enter did not open the Power actions ring"
+check 'f_ring_aim=Lock$' "Right did not aim Lock"
+check 'f_action=power.lock$' "Enter did not choose Lock"
+check 'g_action=home.table$' "Meta+T did not quick-select Table"
+check 'g2_search=.*true' "typing x did not open the overlay"
+check 'g2_after=.*false,.*true,.* 2$' "Meta+P in the overlay did not bring back the pie with Power actions open"
+check 'h_action=app.launch app=org.ticktock.Harbormaster$' "the stroke through Favorites did not launch its first app"
+check 'h_started=2$' "Harbormaster did not start from Favorites"
+if [ "$ok" = 1 ]; then
+    echo "ok: typing in the home pie swapped it for the overlay with grouped KRunner results and Enter launched the best match; the home slices worked from the mouse, keyboard and touchpad, in a nested kwin_wayland with no KWin plugin"
+    exit 0
+fi
+echo "--- app"; grep -v -E 'org.ticktock.input|^ *$' "$home/app.log" | tail -n 30
+echo "--- kwin"; grep -v '^dbus-daemon' "$home/kwin.log" | tail -n 15
+exit 1

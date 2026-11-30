@@ -1,0 +1,492 @@
+// SPDX-FileCopyrightText: Tick-Tock contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "search.h"
+
+#include <algorithm>
+#include <cctype>
+
+using ticktock::pieengine::Menu;
+using ticktock::pieengine::MenuItem;
+
+namespace ticktock::homesearch
+{
+
+namespace
+{
+std::string lower(std::string s)
+{
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+        return char(std::tolower(c));
+    });
+    return s;
+}
+
+bool startsWith(const std::string &s, const std::string &prefix)
+{
+    return s.compare(0, prefix.size(), prefix) == 0;
+}
+
+bool endsWith(const std::string &s, const std::string &suffix)
+{
+    return s.size() >= suffix.size() && s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+constexpr Source sourceOrder[] = {Source::Target, Source::OpenWith, Source::Windows, Source::Apps,  Source::Files,
+                                  Source::Settings, Source::Shell, Source::Answers, Source::Other, Source::Web};
+} // namespace
+
+std::string sourceTitle(Source source)
+{
+    switch (source) {
+    case Source::Target:
+        return "Actions";
+    case Source::OpenWith:
+        return "Open with";
+    case Source::Windows:
+        return "Open windows";
+    case Source::Apps:
+        return "Apps";
+    case Source::Files:
+        return "Files";
+    case Source::Settings:
+        return "Settings";
+    case Source::Shell:
+        return "Tick-Tock";
+    case Source::Answers:
+        return "Answers";
+    case Source::Other:
+        return "More";
+    case Source::Web:
+        return "Web";
+    }
+    return {};
+}
+
+Source sourceOfRunner(const std::string &runnerId, const std::string &category)
+{
+    // Runner ids as KRunner 6 reports them (tests/probe). Third-party D-Bus
+    // runners fall to Other, before the web (interpretation).
+    static const std::map<std::string, Source> byRunner = {
+        {"windows", Source::Windows}, // KWin's D-Bus windows runner
+        {"krunner_services", Source::Apps},
+        {"krunner_appstream", Source::Apps}, // apps to install (Discover)
+        {"baloosearch", Source::Files},
+        {"locations", Source::Files},
+        {"krunner_placesrunner", Source::Files},
+        {"krunner_recentdocuments", Source::Files},
+        {"krunner_systemsettings", Source::Settings},
+        {"krunner_keys", Source::Settings}, // "Global Shortcuts"
+        {"krunner_powerdevil", Source::Settings},
+        {"calculator", Source::Answers},
+        {"org.kde.qalculate", Source::Answers},
+        {"unitconverter", Source::Answers},
+        {"krunner_unitconverter", Source::Answers},
+        {"org.kde.datetime", Source::Answers},
+        {"krunner_webshortcuts", Source::Web},
+        {"krunner_bookmarksrunner", Source::Web},
+    };
+    if (auto it = byRunner.find(runnerId); it != byRunner.end()) {
+        // The services runner also returns System Settings pages.
+        if (it->second == Source::Apps && category == "System Settings") {
+            return Source::Settings;
+        }
+        return it->second;
+    }
+    return Source::Other;
+}
+
+std::string appIdFromMatchData(const std::string &data)
+{
+    static const std::string prefix = "applications:";
+    if (!startsWith(data, prefix)) {
+        return {};
+    }
+    std::string id = data.substr(prefix.size());
+    if (endsWith(id, ".desktop")) {
+        id.resize(id.size() - 8);
+    }
+    return id;
+}
+
+std::string windowIdFromMatchId(const std::string &matchId)
+{
+    const auto open = matchId.find('{');
+    if (!startsWith(matchId, "windows_") || open == std::string::npos || !endsWith(matchId, "}")) {
+        return {};
+    }
+    return matchId.substr(open);
+}
+
+std::size_t Arrangement::size() const
+{
+    std::size_t n = 0;
+    for (const Group &g : groups) {
+        n += g.results.size();
+    }
+    return n;
+}
+
+Arrangement arrange(std::vector<Result> ranked)
+{
+    // 1. An open window ranks just above the app that owns it (rule 2.45):
+    // move each such window in front of its app, keeping the rest in order.
+    for (std::size_t i = 0; i < ranked.size(); ++i) {
+        if (ranked[i].source != Source::Windows || ranked[i].appId.empty()) {
+            continue;
+        }
+        for (std::size_t j = 0; j < i; ++j) {
+            if (ranked[j].source == Source::Apps && ranked[j].appId == ranked[i].appId) {
+                Result window = std::move(ranked[i]);
+                ranked.erase(ranked.begin() + std::ptrdiff_t(i));
+                ranked.insert(ranked.begin() + std::ptrdiff_t(j), std::move(window));
+                break;
+            }
+        }
+    }
+
+    // 2. The best match.
+    auto firstEnabled = [&](auto pred) -> std::optional<std::size_t> {
+        for (std::size_t i = 0; i < ranked.size(); ++i) {
+            if (ranked[i].enabled && pred(ranked[i])) {
+                return i;
+            }
+        }
+        return std::nullopt;
+    };
+    std::optional<std::size_t> best = firstEnabled([](const Result &r) {
+        return r.source == Source::Target;
+    });
+    if (!best) {
+        best = firstEnabled([](const Result &r) {
+            return r.source == Source::Answers;
+        });
+    }
+    if (!best) {
+        // The web comes last (rule 2.45), so it is the best match only when
+        // nothing else answered.
+        best = firstEnabled([](const Result &r) {
+            return r.source != Source::Web;
+        });
+    }
+    if (!best) {
+        best = firstEnabled([](const Result &) {
+            return true;
+        });
+    }
+
+    // 3. Groups: the best match's first, then the rest in Source order.
+    Arrangement out;
+    std::vector<Source> order;
+    if (best) {
+        order.push_back(ranked[*best].source);
+    }
+    for (Source s : sourceOrder) {
+        if (!best || s != ranked[*best].source) {
+            order.push_back(s);
+        }
+    }
+    for (Source s : order) {
+        Group g;
+        g.source = s;
+        g.title = sourceTitle(s);
+        if (best && s == ranked[*best].source) {
+            g.results.push_back(ranked[*best]);
+        }
+        for (std::size_t i = 0; i < ranked.size(); ++i) {
+            if (ranked[i].source == s && (!best || i != *best)) {
+                g.results.push_back(ranked[i]);
+            }
+        }
+        if (!g.results.empty()) {
+            out.groups.push_back(std::move(g));
+        }
+    }
+    return out;
+}
+
+std::vector<Result> searchMenu(const Menu &menu, const std::string &query, Source source, const std::vector<std::string> &skipTypes)
+{
+    const std::string q = lower(query);
+    if (q.empty()) {
+        return {};
+    }
+    struct Found {
+        int score; // 0: label starts with the query, 1: a word does, 2: contains it
+        std::size_t order;
+        Result result;
+    };
+    std::vector<Found> found;
+    std::vector<std::string> path;
+    std::vector<std::string> labels;
+
+    auto visit = [&](auto &&self, const MenuItem &item) -> void {
+        for (const MenuItem &child : item.items) {
+            path.push_back(child.id);
+            if (child.isSubmenu()) {
+                labels.push_back(child.label);
+                self(self, child);
+                labels.pop_back();
+            } else if (child.enabled && !child.action.type.empty()
+                       && std::find(skipTypes.begin(), skipTypes.end(), child.action.type) == skipTypes.end()) {
+                const std::string label = lower(child.label);
+                int score = -1;
+                if (startsWith(label, q)) {
+                    score = 0;
+                } else if (label.find(" " + q) != std::string::npos) {
+                    score = 1;
+                } else if (label.find(q) != std::string::npos) {
+                    score = 2;
+                }
+                if (score >= 0) {
+                    Result r;
+                    r.source = source;
+                    r.text = child.label;
+                    // Where the slice lives, e.g. "Power actions" (interpretation).
+                    for (const std::string &l : labels) {
+                        r.subtext += (r.subtext.empty() ? "" : " · ") + l;
+                    }
+                    if (r.subtext.empty()) {
+                        r.subtext = child.description;
+                    }
+                    r.icon = child.icon;
+                    r.shortcut = child.shortcut;
+                    r.path = path;
+                    r.actionType = child.action.type;
+                    r.actionArgs = child.action.args;
+                    found.push_back({score, found.size(), std::move(r)});
+                }
+            }
+            path.pop_back();
+        }
+    };
+    visit(visit, menu.root);
+
+    std::stable_sort(found.begin(), found.end(), [](const Found &a, const Found &b) {
+        return a.score < b.score;
+    });
+    std::vector<Result> out;
+    for (std::size_t i = 0; i < found.size(); ++i) {
+        found[i].result.sourceRow = int(i);
+        out.push_back(std::move(found[i].result));
+    }
+    return out;
+}
+
+// ---- SearchSession -------------------------------------------------------------
+
+void SearchSession::start(const std::string &firstText, const std::string &target)
+{
+    reset();
+    m_active = true;
+    m_query = firstText;
+    m_target = target;
+}
+
+void SearchSession::reset()
+{
+    *this = SearchSession();
+}
+
+const Result *SearchSession::selected() const
+{
+    if (m_group < m_arrangement.groups.size() && m_row < m_arrangement.groups[m_group].results.size()) {
+        return &m_arrangement.groups[m_group].results[m_row];
+    }
+    return nullptr;
+}
+
+void SearchSession::selectBest()
+{
+    m_group = 0;
+    m_row = 0;
+    m_moved = false;
+    m_actionsShown = false;
+    m_action = 0;
+}
+
+void SearchSession::setArrangement(Arrangement arrangement)
+{
+    std::optional<Result> keep;
+    if (m_moved && selected()) {
+        keep = *selected();
+    }
+    m_arrangement = std::move(arrangement);
+    if (keep) {
+        for (std::size_t g = 0; g < m_arrangement.groups.size(); ++g) {
+            const auto &rs = m_arrangement.groups[g].results;
+            for (std::size_t r = 0; r < rs.size(); ++r) {
+                if (rs[r].source == keep->source && rs[r].text == keep->text && rs[r].subtext == keep->subtext) {
+                    m_group = g;
+                    m_row = r;
+                    if (m_actionsShown && m_action >= int(rs[r].actions.size())) {
+                        m_actionsShown = false;
+                        m_action = 0;
+                    }
+                    return;
+                }
+            }
+        }
+    }
+    selectBest();
+}
+
+Outcome SearchSession::runSelected()
+{
+    const Result *r = selected();
+    if (!r || !r->enabled) {
+        return {};
+    }
+    Outcome o;
+    o.result = *r;
+    if (r->source == Source::Answers && !m_actionsShown) {
+        o.kind = Outcome::CopyAnswer;
+        return o;
+    }
+    o.kind = Outcome::Run;
+    o.action = m_actionsShown ? m_action : -1;
+    return o;
+}
+
+Outcome SearchSession::activate(std::size_t group, std::size_t row)
+{
+    if (group >= m_arrangement.groups.size() || row >= m_arrangement.groups[group].results.size()) {
+        return {};
+    }
+    m_group = group;
+    m_row = row;
+    m_moved = true;
+    m_actionsShown = false;
+    m_action = 0;
+    return runSelected();
+}
+
+Outcome SearchSession::key(const Key &key)
+{
+    if (!m_active) {
+        return {};
+    }
+    switch (key.kind) {
+    case Key::Text:
+        if (key.text.empty()) {
+            return {};
+        }
+        m_query += key.text;
+        selectBest();
+        return {Outcome::QueryChanged, std::nullopt, -1};
+
+    case Key::Backspace:
+        if (!m_query.empty()) {
+            // Remove the last UTF-8 character.
+            std::size_t n = m_query.size() - 1;
+            while (n > 0 && (static_cast<unsigned char>(m_query[n]) & 0xC0) == 0x80) {
+                --n;
+            }
+            m_query.resize(n);
+            selectBest();
+            return {Outcome::QueryChanged, std::nullopt, -1};
+        }
+        if (hasChip()) {
+            // Backspace past the first letter removes the chip; the search
+            // then covers the whole system (rule 2.48).
+            m_target.clear();
+            selectBest();
+            return {Outcome::QueryChanged, std::nullopt, -1};
+        }
+        // Backspace on an empty field brings back the pie (rule 2.49).
+        m_active = false;
+        return {Outcome::RestorePie, std::nullopt, -1};
+
+    case Key::Escape:
+        m_active = false;
+        return {Outcome::RestorePie, std::nullopt, -1};
+
+    case Key::Enter:
+        return runSelected();
+
+    case Key::Up:
+    case Key::Down: {
+        // One row at a time, across groups (rule 2.46); no wrapping.
+        if (!selected()) {
+            return {};
+        }
+        std::size_t g = m_group;
+        std::size_t r = m_row;
+        if (key.kind == Key::Down) {
+            if (r + 1 < m_arrangement.groups[g].results.size()) {
+                ++r;
+            } else if (g + 1 < m_arrangement.groups.size()) {
+                ++g;
+                r = 0;
+            } else {
+                return {};
+            }
+        } else {
+            if (r > 0) {
+                --r;
+            } else if (g > 0) {
+                --g;
+                r = m_arrangement.groups[g].results.size() - 1;
+            } else {
+                return {};
+            }
+        }
+        m_group = g;
+        m_row = r;
+        m_moved = true;
+        m_actionsShown = false;
+        m_action = 0;
+        return {Outcome::Moved, std::nullopt, -1};
+    }
+
+    case Key::Tab:
+    case Key::BackTab: {
+        // Tab jumps to the next group (rule 2.46), wrapping round;
+        // Shift+Tab to the previous one (interpretation).
+        const std::size_t n = m_arrangement.groups.size();
+        if (n < 2) {
+            return {};
+        }
+        m_group = key.kind == Key::Tab ? (m_group + 1) % n : (m_group + n - 1) % n;
+        m_row = 0;
+        m_moved = true;
+        m_actionsShown = false;
+        m_action = 0;
+        return {Outcome::Moved, std::nullopt, -1};
+    }
+
+    case Key::Right: {
+        // Right shows the result's actions as a row of buttons (rule 2.46);
+        // again, it steps along them (interpretation).
+        const Result *r = selected();
+        if (!r || r->actions.empty()) {
+            return {};
+        }
+        if (!m_actionsShown) {
+            m_actionsShown = true;
+            m_action = 0;
+        } else if (m_action + 1 < int(r->actions.size())) {
+            ++m_action;
+        } else {
+            return {};
+        }
+        m_moved = true;
+        return {Outcome::Moved, std::nullopt, -1};
+    }
+
+    case Key::Left:
+        // Left steps back along the actions and hides them from the first.
+        if (!m_actionsShown) {
+            return {};
+        }
+        if (m_action > 0) {
+            --m_action;
+        } else {
+            m_actionsShown = false;
+        }
+        return {Outcome::Moved, std::nullopt, -1};
+    }
+    return {};
+}
+
+} // namespace ticktock::homesearch

@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Tick-Tock contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+# tick-tock-home: the home pie and its search overlay, opened by Meta (see
+# main.cpp). It loads the QML modules org.ticktock.pieengine, org.ticktock.input
+# and org.ticktock.homesearch at run time.
+add_executable(tick-tock-home main.cpp)
+qt_add_resources(tick-tock-home home_qml
+    PREFIX "/qt/qml/org/ticktock/homeapp"
+    FILES Home.qml)
+target_link_libraries(tick-tock-home PRIVATE
+    Qt6::Widgets Qt6::Quick Qt6::Qml Qt6::DBus
+    KF6::ConfigCore KF6::Service KF6::KIOGui
+    PW::KWorkspace LayerShellQt::Interface
+    TickTock::HomeSearchCore)
+install(TARGETS tick-tock-home ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+install(FILES org.ticktock.Home.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+# The KWin script that gives Meta and the pointer position (see main.cpp).
+install(DIRECTORY kwinscript/ DESTINATION ${KDE_INSTALL_DATADIR}/kwin/scripts/tick-tock-home)

@@ -20,11 +20,12 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
-      - name: Install toolchain, Qt and ECM only
-        run: pacman -Syu --noconfirm --needed base-devel git cmake ninja extra-cmake-modules qt6-base qt6-declarative
+      - name: Install toolchain, Qt, ECM and KRunner only
+        # KRunner is a KDE Framework and pulls no Plasma package (docs/status.md).
+        run: pacman -Syu --noconfirm --needed base-devel git cmake ninja extra-cmake-modules qt6-base qt6-declarative krunner
       - name: Check that no Plasma package is installed
         run: |
-          for p in kwin plasma-workspace libplasma plasma-desktop layer-shell-qt; do
+          for p in kwin plasma-workspace libplasma plasma-desktop layer-shell-qt plasma-activities; do
             if pacman -Q "$p" >/dev/null 2>&1; then echo "::error::$p is installed"; exit 1; fi
           done
       - uses: actions/checkout@v4
@@ -40,3 +41,21 @@ jobs:
           cmake -S tests/consumer -B build-consumer -G Ninja -DCMAKE_PREFIX_PATH=/opt/ticktock
           cmake --build build-consumer
           ./build-consumer/consumer
+
+  with-plasma:
+    name: Full build with the Plasma host (Plasma current on Arch Linux)
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install toolchain, Qt, KDE Frameworks and Plasma
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git cmake ninja extra-cmake-modules qt6-base qt6-declarative krunner kio kservice plasma-workspace layer-shell-qt plasma-wayland-protocols wayland
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -DTICKTOCK_BUILD_HOST=ON
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        # The end-to-end exit check needs the pie engine's and the input
+        # layer's QML modules; it runs in tick-tock-shell's integration build.
+        run: ctest --test-dir build --output-on-failure

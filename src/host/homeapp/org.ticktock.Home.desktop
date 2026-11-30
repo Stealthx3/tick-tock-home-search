@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Tick-Tock contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
+[Desktop Entry]
+Type=Application
+Name=Tick-Tock home
+Comment=The home pie and its search, on Meta
+Exec=tick-tock-home
+NoDisplay=true
