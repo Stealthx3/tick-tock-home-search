@@ -12,9 +12,9 @@ Measured with `tests/probe/` (`ticktock-krunner-probe` runs queries through KRun
 
 **A context pie's target as a filter: not through KRunner.** A KRunner query is only a string (`RunnerContext` has no target, URL or MIME type). What KRunner offers is choosing *which runners* answer: single runner mode (`ResultsModel::singleRunner`, checked: "tide" with `krunner_services` alone returns only apps) and `RunnerManager::setAllowedRunners()`. So the target goes to the overlay, not to KRunner: the context pie hands over its own menu (menu model v1) and the target's name for the chip. The overlay searches that menu itself, every level, and lists it first (rule 2.48), then KRunner's results (to come with context pies: "Open with" for a file from its MIME type through KService, and KRunner limited to apps and settings while the chip is there). Backspace past the first letter removes the chip and the search covers every runner again. Built and tested in the core and renderer (`SearchController.start(text, targetLabel, targetMenu)`); no context pie exists yet to send one (tick-tock-context-pies).
 
-## Milestone M3 (home pie and search): built, in review
+## Milestone M3 (home pie and search): merged
 
-Branch `m3-home-search`. **Exit check, my share of M3** — *typing in the home pie swaps it for the overlay with grouped KRunner results and Enter launches the best match, in the nested kwin_wayland session, with an end-to-end test; every home slice that exists works from the mouse, keyboard and touchpad rows*: **passed** in the lab, three runs in a row each on Plasma 6.8.3 (Arch) and 6.6.7 (Ubuntu 26.04), as `tick-tock-home-search.e2e.home-search` in tick-tock-shell's integration build. The test, in a headless nested KWin with no KWin plugin:
+Merged in #2 (`2dc54bd`); follow-up on branch `m3-followup`. **Exit check, my share of M3** — *typing in the home pie swaps it for the overlay with grouped KRunner results and Enter launches the best match, in the nested kwin_wayland session, with an end-to-end test; every home slice that exists works from the mouse, keyboard and touchpad rows*: **passed** in the lab, three runs in a row each on Plasma 6.8.3 (Arch) and 6.6.7 (Ubuntu 26.04), as `tick-tock-home-search.e2e.home-search` in tick-tock-shell's integration build. The test, in a headless nested KWin with no KWin plugin:
 
 1. Meta (through the home's KWin script) opens the home pie at exactly the pointer (500, 400), with the eight slices in order, Windows, Context and Music dimmed.
 2. Typing "harb" swaps the pie for the overlay; its results are the same set as KRunner's own `ResultsModel` for "harb" (compared with the probe), grouped; the best match is Harbormaster; Enter launches it (its window starts) and closes the pie.
@@ -22,8 +22,9 @@ Branch `m3-home-search`. **Exit check, my share of M3** — *typing in the home 
 4. Arrow keys aim; typing opens the field; Backspace on the first letter keeps the empty field; Backspace on the empty field and Esc bring back the pie with the same aim (rule 2.49); Esc in the pie closes it.
 5. Mouse: a loose flick toward Table, far past the drawn pie, and a click choose Table.
 6. Keyboard: Right steps to Power actions (skipping the dimmed slices), Enter opens its ring, Right aims Lock, Enter chooses it (power actions run dry in the test).
-7. Quick-select: Meta+T chooses Table at once (plate p. 58), with KWin's own Meta+T freed (Open points, 2). Typed into the overlay, Meta+P still selects the pie's slice: the pie comes back with Power actions open (rule 2.44).
-8. Touchpad (KWin's fake pointer reaches Qt as a touchpad): one stroke through Favorites to its first app launches it.
+7. Answers: "2+3" (a number starts the search like a letter) answers 5 as the best match, and Enter copies it and closes (rule 2.47, plate p. 60).
+8. Quick-select: Meta+T chooses Table at once (plate p. 58), with KWin's own Meta+T freed (Open points, 2). Typed into the overlay, Meta+P still selects the pie's slice: the pie comes back with Power actions open (rule 2.44).
+9. Touchpad (KWin's fake pointer reaches Qt as a touchpad): one stroke through Favorites to its first app launches it.
 
 What this project adds:
 
@@ -34,7 +35,7 @@ What this project adds:
 
 Found on the way, outside this project:
 
-- **tick-tock-input: a still pointer took the keyboard's aim** (fixed in [Stealthx3/tick-tock-input#4](https://github.com/Stealthx3/tick-tock-input/pull/4), merged as `31323e2`). Qt Quick re-sends hover events at an unmoved pointer whenever the scene changes; the input layer took each for motion, switched to a node chain and aimed the hub, so after every arrow key the aim was lost while the pointer rested on the pie (always, after Meta). `Home.qml` carries a marked WORKAROUND until tick-tock-shell's input pin includes the fix; with the fix, the e2e test passes without it.
+- **tick-tock-input: a still pointer took the keyboard's aim** (fixed in [Stealthx3/tick-tock-input#4](https://github.com/Stealthx3/tick-tock-input/pull/4), merged as `31323e2`). Qt Quick re-sends hover events at an unmoved pointer whenever the scene changes; the input layer took each for motion, switched to a node chain and aimed the hub, so after every arrow key the aim was lost while the pointer rested on the pie (always, after Meta). The workaround `Home.qml` carried is gone in the follow-up; it needs tick-tock-input at `31323e2` or later (tick-tock-shell#5 moves the pin).
 - **KWin 6.8.3 crashes in a headless session** (`EffectsHandler::startupAdded`, from `XdgActivationV1Integration::requestToken`) when a window of an app with startup notification asks for an activation token. The test apps' desktop files set `StartupNotify=false`. To report upstream (KDE bug tracker) after a check against KWin master.
 - **KWin 6.6.7 takes the keyboard from an exclusive layer-shell surface when the activity manager starts** (a new current activity activates a window). In the nested test the first search started `kactivitymanagerd`; the test now starts it first, as a login session does. To check in a real 6.6 session, then report upstream if it also happens on an activity switch.
 - In a fresh session KService lists apps only through the XDG menu, so the test sets `XDG_MENU_PREFIX=plasma-` as startplasma does. KIO's launch jobs hold an event loop locker that quit the host when released with its window hidden; the host turns the quit lock off. KIO's dialogs (a web search with no browser) need a `QApplication`; the host uses one.
@@ -49,7 +50,8 @@ Found on the way, outside this project:
 
 ## Next
 
-- tick-tock-shell moves the pins (this project, and tick-tock-input to include #4); then drop the WORKAROUND in `Home.qml`.
+- Follow-up (`m3-followup`): the workaround for the still pointer is gone (needs the input pin from tick-tock-shell#5); answers are checked end to end. Passed three runs each on Plasma 6.8.3 and 6.6.7 against tick-tock-input's main.
+- The remaining search behaviours and slices wait for other components: the target chip and "Open with" for context pies, the Context and Windows slices, the reel for All apps. Ctrl and Alt quick-selects have no home slice to carry them until the matrix settles which modifier carries what (Open points, 2). Recent apps could come next (plasma-activities-stats, host code), once the design says whether Recent holds apps or documents.
 - With context pies: send a context pie's target into the overlay (`SearchController.start(text, targetLabel, targetMenu)`), "Open with" from KService, KRunner limited to apps and settings while the chip is there; the Context slice swapping in the context pie.
 - With the window overview (tick-tock-windows): the Windows slice. With the controls (tick-tock-controls): the A to Z reel for All apps and long Apps groups. With themes: the look, and editing Favorites.
 

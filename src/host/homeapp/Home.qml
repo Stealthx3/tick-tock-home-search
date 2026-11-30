@@ -26,7 +26,7 @@ Window {
         search.reset()
         homeMenu = json
         area.forceActiveFocus()
-        pieInput.summonedAt(x, y, mode)
+        pieInput.summonedAt(mode)
         return pie.summonJson(json, x, y, mode, true, held)
     }
 
@@ -43,52 +43,32 @@ Window {
         controller: pie
         visible: !search.active
     }
-    // WORKAROUND until tick-tock-input ignores pointer reports that are not
-    // motion (docs/status.md, Interface needs): Qt Quick re-sends a hover at
-    // the unchanged pointer position whenever the scene changes under it,
-    // and the input layer takes it for the mouse or touchpad moving, which
-    // switches the mode and aims the hub. After every arrow key the keyboard's
-    // aim was lost while the pointer rested on the pie, as it does after Meta.
-    // This stands between the input layer and the pie and drops a pointer
-    // move at the last position, with the mode change that came with it.
+    // Stands between the input layer and the pie: while the overlay is up,
+    // the pie keeps its aim and mode (rule 2.49), so its input waits.
     QtObject {
         id: pieInput
         readonly property bool open: pie.open
+        readonly property bool held: search.active
         // The input layer writes the mode before the intent of the same event.
         property int mode: PieController.NodeChain
-        property real lastX: NaN
-        property real lastY: NaN
         function settle() {
             if (pie.mode !== mode) {
                 pie.mode = mode
             }
         }
-        function moved(x: real, y: real): bool {
-            const same = x === lastX && y === lastY
-            lastX = x
-            lastY = y
-            return !same
-        }
-        function summonedAt(x: real, y: real, summonMode: int) {
-            lastX = x
-            lastY = y
+        function summonedAt(summonMode: int) {
             mode = summonMode
         }
-        // While the overlay is up, the pie keeps its aim (rule 2.49): its
-        // input waits.
-        readonly property bool held: search.active
         function pointerMoved(x: real, y: real) {
             if (held) {
                 mode = pie.mode
-            } else if (moved(x, y)) {
-                settle()
-                pie.pointerMoved(x, y)
-            } else {
-                mode = pie.mode // not motion: the active input stays
+                return
             }
+            settle()
+            pie.pointerMoved(x, y)
         }
-        function pointerPressed(x: real, y: real) { if (!held) { moved(x, y); settle(); pie.pointerPressed(x, y) } }
-        function pointerReleased(x: real, y: real) { if (!held) { moved(x, y); settle(); pie.pointerReleased(x, y) } }
+        function pointerPressed(x: real, y: real) { if (!held) { settle(); pie.pointerPressed(x, y) } }
+        function pointerReleased(x: real, y: real) { if (!held) { settle(); pie.pointerReleased(x, y) } }
         function step(delta: int) { if (!held) { settle(); pie.step(delta) } }
         function select() { if (!held) { settle(); pie.select() } }
         function back() { if (!held) { settle(); pie.back() } }
