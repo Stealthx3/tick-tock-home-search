@@ -531,6 +531,33 @@ private Q_SLOTS:
         QVERIFY(child(*child(one.root, "settings"), "input")->enabled);
     }
 
+    // Windows opens the window overview when tick-tock-windows runs, and is
+    // dimmed in its slot (the others keep their directions) when it does not.
+    void windowsOpensTheOverview()
+    {
+        HomeEnvironment env = sampleEnvironment();
+        const Menu without = homeMenu(env);
+        QVERIFY(!child(without.root, "windows")->enabled);
+        QVERIFY(!child(without.root, "windows")->description.empty());
+
+        env.windowOverview = true;
+        const Menu with = homeMenu(env);
+        const MenuItem *windows = child(with.root, "windows");
+        QVERIFY(windows->enabled);
+        QVERIFY(!windows->isSubmenu());
+        QCOMPARE(windows->action.type, std::string(actions::ShowWindowOverview));
+        QCOMPARE(windows->shortcut, std::string("Meta+W"));
+        QCOMPARE(ids(with.root), ids(without.root));
+        QCOMPARE(choosableLeaf(with, {"windows"}), windows);
+        QVERIFY(validate(with).empty());
+
+        Recorder rec;
+        PieStateMachine pie({}, rec.callbacks());
+        pie.summon(with, {960, 540}, screen, Mode::NodeChain, true);
+        stroke(pie, {1});
+        QCOMPARE(rec.path, std::vector<std::string>{"windows"});
+    }
+
     void unknownSidesOpenNothing()
     {
         for (const char *side : {"", "up", "Top", "center", "top left"}) {

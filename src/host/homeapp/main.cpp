@@ -42,6 +42,7 @@
 #endif
 
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
 #include <QDBusContext>
 #include <QDBusError>
 #include <QDBusMessage>
@@ -419,6 +420,12 @@ private Q_SLOTS:
             auto *job = new KIO::CommandLauncherJob(u"systemsettings"_s, module.isEmpty() ? QStringList() : QStringList{module});
             job->setDesktopName(u"systemsettings"_s);
             job->start();
+        } else if (type == QLatin1String(actions::ShowWindowOverview)) {
+            // tick-tock-windows, docs/dbus-api.md: every way in opens the same
+            // overview (rule 5.15); the source only reaches its reports.
+            QDBusMessage call = QDBusMessage::createMethodCall(u"org.ticktock.Windows"_s, u"/Windows"_s, u"org.ticktock.Windows"_s, u"ShowOverview"_s);
+            call << u"home"_s;
+            QDBusConnection::sessionBus().asyncCall(call);
         } else if (type == QLatin1String(actions::ShowTable)) {
             // Interpretation: until tick-tock-table exists, the Table is
             // Plasma's desktop, and KWin shows it.
@@ -509,6 +516,8 @@ private:
         }
 
         env.recentApps = recentApps(env.recentKnown);
+        env.windowOverview = QDBusConnection::sessionBus().interface()
+            && QDBusConnection::sessionBus().interface()->isServiceRegistered(u"org.ticktock.Windows"_s).value();
 
         if (const KService::Ptr fm = KApplicationTrader::preferredService(u"inode/directory"_s)) {
             env.fileManager = appIdOf(fm).toStdString();

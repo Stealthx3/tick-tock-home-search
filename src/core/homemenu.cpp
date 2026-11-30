@@ -288,8 +288,10 @@ Menu homeMenu(const HomeEnvironment &env)
     MenuItem &root = menu.root;
     root.items.push_back(appsSlice(env));
 
-    // Windows opens the window overview (rule 5.15), which tick-tock-windows builds.
-    MenuItem windows = dimmed("windows", "Windows", "window", "PLACEHOLDER: opens the window overview, which comes with tick-tock-windows");
+    // Windows opens the window overview (rule 5.15), which tick-tock-windows
+    // provides; dimmed in its slot while it is not running.
+    MenuItem windows = env.windowOverview ? leaf("windows", "Windows", "window", actions::ShowWindowOverview)
+                                          : dimmed("windows", "Windows", "window", "The window overview (tick-tock-windows) is not running");
     windows.shortcut = "Meta+W"; // GUESS (see Apps)
     root.items.push_back(std::move(windows));
 

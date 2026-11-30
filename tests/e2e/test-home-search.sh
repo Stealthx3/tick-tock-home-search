@@ -8,7 +8,8 @@
 #   results, and Enter launches the best match; every home slice that exists
 #   works from the mouse, keyboard and touchpad rows. Also: SummonAnchored,
 #   the home pie opened from another component's widget as an anchored fan,
-#   and Menu and Activate for a component that draws the fan itself.
+#   and Menu and Activate for a component that draws the fan itself; the
+#   Windows slice opening the window overview (org.ticktock.Windows).
 #
 # Two test apps are installed as desktop files: Tidewatch, whose window "Tide
 # tables" is open, and Harbormaster, not running. Meta is tapped through
@@ -19,6 +20,7 @@
 #
 # Usage: test-home-search.sh <tick-tock-home> <qml import path> <matrix>
 #          <fake input> <test window> <kwin script folder> <krunner probe>
+#          <fake windows service>
 # TICKTOCK_TEST_KEEP=<dir> keeps the logs there; TICKTOCK_WAYLAND_DEBUG=1 logs
 # the app's Wayland traffic; TICKTOCK_GDB=1 runs the app under gdb.
 set -u
@@ -28,7 +30,7 @@ export LANG=C.UTF-8 LC_ALL=C.UTF-8
 # KService lists apps through the XDG menu; a Plasma session selects Plasma's
 # (startplasma sets this).
 export XDG_MENU_PREFIX=plasma-
-APP="$1"; QMLPATH="$2"; MATRIX="$3"; FAKE="$4"; TESTWIN="$5"; KWINSCRIPT="$6"; PROBE="$7"
+APP="$1"; QMLPATH="$2"; MATRIX="$3"; FAKE="$4"; TESTWIN="$5"; KWINSCRIPT="$6"; PROBE="$7"; FAKEWINDOWS="$8"
 
 if [ -n "${TICKTOCK_TEST_KEEP:-}" ]; then
     home="$TICKTOCK_TEST_KEEP"; rm -rf "$home"; mkdir -p "$home"
@@ -311,12 +313,26 @@ else
     echo "n_recent=skipped" >>"$r"
 fi
 
+# 12. Windows opens the window overview once tick-tock-windows runs (here a
+# stand-in that owns org.ticktock.Windows and logs its calls); until then,
+# as in every step above, it is dimmed in its slot. Right, Right aims it
+# (Apps, then Windows) and Enter chooses it.
+"$TT_FAKEWINDOWS" "$h/overview.log" >"$h/fakewindows.log" 2>&1 &
+sleep 1
+meta_at 500 400
+call SliceLabels | tr '\n' '|' | sed 's/^/p_slices=/; s/$/\n/' >>"$r"
+"$TT_FAKE" key 106 sleep 200 key 106 sleep 300
+echo "p_aim=$(prop AimedLabel)" >>"$r"
+"$TT_FAKE" key 28 sleep 800
+echo "p_action=$(prop LastAction),$(prop IsOpen)" >>"$r"
+echo "p_overview=$(cat "$h/overview.log" 2>/dev/null | tr '\n' '|')" >>"$r"
+
 kill $(jobs -p) 2>/dev/null
 exit 0
 SESSION
 chmod +x "$home/session.sh"
 
-TT_GDB="${TICKTOCK_GDB:-}" TT_WAYLAND_DEBUG="${TICKTOCK_WAYLAND_DEBUG:-0}" TT_HOME="$home" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_MATRIX="$MATRIX" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" TT_PROBE="$PROBE" \
+TT_GDB="${TICKTOCK_GDB:-}" TT_WAYLAND_DEBUG="${TICKTOCK_WAYLAND_DEBUG:-0}" TT_HOME="$home" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_MATRIX="$MATRIX" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" TT_PROBE="$PROBE" TT_FAKEWINDOWS="$FAKEWINDOWS" \
 XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache" XDG_RUNTIME_DIR="$home/runtime" \
 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 \
     timeout 240 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
@@ -384,6 +400,10 @@ else
     echo "note: no input settings page is installed here; Settings > Input is dimmed"
     check 'o_input=.*false,' "Settings > Input ran while dimmed"
 fi
+check 'p_slices=Apps|Windows|Context (dimmed)|Table|Power actions|Settings|Music (dimmed)|Favorites$' "Windows is not enabled while tick-tock-windows runs"
+check 'p_aim=Windows$' "the arrow keys did not aim Windows"
+check 'p_action=windows.overview,.*false$' "choosing Windows did not run the window overview and close"
+check 'p_overview=ShowOverview home|$' "Windows did not call org.ticktock.Windows ShowOverview(home)"
 if [ "${TICKTOCK_EXPECT_RECENT:-0}" = 1 ]; then
     check 'n_recent=app:org.ticktock.Harbormaster$' "Recent does not hold the app launched before"
     check 'n_activate=.*true,app.launch app=org.ticktock.Harbormaster$' "Activate did not run Harbormaster from Recent"
