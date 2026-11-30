@@ -4,7 +4,7 @@
 # tick-tock-home: the home pie and its search overlay, opened by Meta (see
 # main.cpp). It loads the QML modules org.ticktock.pieengine, org.ticktock.input
 # and org.ticktock.homesearch at run time.
-add_executable(tick-tock-home main.cpp)
+add_executable(tick-tock-home main.cpp shortcutowner.cpp)
 qt_add_resources(tick-tock-home home_qml
     PREFIX "/qt/qml/org/ticktock/homeapp"
     FILES Home.qml)
@@ -19,5 +19,8 @@ if(TARGET Plasma::ActivitiesStats)
 endif()
 install(TARGETS tick-tock-home ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 install(FILES org.ticktock.Home.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+# Gives Meta back to Plasma's launcher at the start of a plain Plasma session
+# when a Tick-Tock session could not (shortcutowner.h).
+install(FILES org.ticktock.Home.GiveBackShortcuts.desktop DESTINATION ${KDE_INSTALL_AUTOSTARTDIR})
 # The KWin script that gives Meta and the pointer position (see main.cpp).
 install(DIRECTORY kwinscript/ DESTINATION ${KDE_INSTALL_DATADIR}/kwin/scripts/tick-tock-home)
