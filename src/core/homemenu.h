@@ -65,6 +65,9 @@ namespace actions
 inline constexpr const char *LaunchApp = "app.launch"; ///< args.app: desktop file id.
 inline constexpr const char *ShowTable = "home.table"; ///< Back to the Table (rule 1.5).
 inline constexpr const char *OpenSettings = "settings.open"; ///< args.module: a KCM id, or empty for System Settings.
+/// Settings ▸ Input: the System Settings page for the input in use, decided
+/// when it runs (inputSettingsModule).
+inline constexpr const char *OpenInputSettings = "settings.input";
 inline constexpr const char *Lock = "power.lock";
 inline constexpr const char *Logout = "power.logout";
 inline constexpr const char *Sleep = "power.sleep";
@@ -82,8 +85,29 @@ inline constexpr const char *HomeSliceIds[8] = {"apps", "windows", "context", "t
 /// The Apps ring's groups (decision log, "Home pie: Neighbors order").
 enum class AppGroup { Internet, Office, Media, Games, Tools };
 
-/// Which Apps group an app falls in, from its freedesktop.org categories.
+/// Which Apps group an app falls in, by its desktop entry's main category
+/// (the first freedesktop.org main category it lists; artbook 5.13, rule
+/// 1.5): Network to Internet; Office to Office; AudioVideo, Audio, Video,
+/// Graphics to Media; Game to Games; anything else to Tools.
 AppGroup appGroupOf(const App &app);
+
+/// The System Settings page for each input (artbook 5.13, rule 1.5: Settings
+/// ▸ Input opens the page for the input in use), by the input matrix's input
+/// names (tick-tock-input, docs/matrix-data.md), in the order they are
+/// offered when the input in use has no page here.
+inline constexpr const char *InputSettingsModules[][2] = {
+    {"mouse", "kcm_mouse"},
+    {"touchpad", "kcm_touchpad"},
+    {"keyboard", "kcm_keyboard"},
+    {"game-controller", "kcm_gamecontroller"},
+    {"pen", "kcm_tablet"}, // Drawing Tablet
+    {"touch-screen", "kcm_touchscreen"},
+};
+
+/// The page Settings ▸ Input opens for `input` (an input matrix name, such as
+/// "touchpad") among the installed modules: its own page, or else the first
+/// installed one of InputSettingsModules; empty when none is installed.
+std::string inputSettingsModule(const std::string &input, const std::set<std::string> &installed);
 
 /// The home pie for this environment. Always valid (pieengine::validate).
 pieengine::Menu homeMenu(const HomeEnvironment &env);

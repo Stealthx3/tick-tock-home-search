@@ -1,9 +1,16 @@
 // SPDX-FileCopyrightText: Tick-Tock contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// PLACEHOLDER LOOK (milestone M3). The search overlay in the system palette,
-// so it can be seen and tested; the default look belongs to tick-tock-themes
+// PLACEHOLDER LOOK (milestone M3): colors from the system palette; the
+// default look (Ember, artbook 5.13, rule 1.17) belongs to tick-tock-themes
 // (rules 1.17 to 1.19). Do not design here.
+//
+// Sizes are the search plates' (artbook 5.13, approved 2026-11-30), in px at
+// 1080p, taken as logical pixels (Qt scales them on high-density screens):
+// width 680; field 64 high with a 48 px inner part; corner radius 22; rows 34
+// for a group heading, 58 normal, 92 big (the best match: interpretation),
+// 112 with its actions; icon tile 38 at radius 10; query text 26, title 19 at
+// weight 600, subtitle 14.
 //
 // What the artbook fixes (rules 2.44 to 2.49, plates pp. 58 to 62): the field
 // sits where the hub was; a context pie's target is a chip after the query;
@@ -14,6 +21,7 @@
 // searches").
 
 import QtQuick
+import QtQuick.Controls.impl as ControlsImpl
 
 Item {
     id: overlay
@@ -52,9 +60,20 @@ Item {
         acceptedButtons: Qt.AllButtons
     }
 
-    readonly property real fieldWidth: 320 // PLACEHOLDER
-    readonly property real fieldHeight: 40 // PLACEHOLDER
-    readonly property real rowHeight: 34 // PLACEHOLDER
+    // The search plates (artbook 5.13).
+    readonly property real fieldWidth: 680
+    readonly property real fieldHeight: 64
+    readonly property real fieldInner: 48
+    readonly property real cornerRadius: 22
+    readonly property real headerHeight: 34
+    readonly property real rowHeight: 58
+    readonly property real bigRowHeight: 92
+    readonly property real actionsRowHeight: 112
+    readonly property real iconTile: 38
+    readonly property real iconTileRadius: 10
+    readonly property real queryTextSize: 26
+    readonly property real titleSize: 19
+    readonly property real subtitleSize: 14
 
     // The field, where the hub was (rule 2.44).
     Rectangle {
@@ -63,25 +82,26 @@ Item {
         height: overlay.fieldHeight
         x: Math.max(0, Math.min(overlay.width - width, overlay.hubX - width / 2))
         y: Math.max(0, Math.min(overlay.height - height, overlay.hubY - height / 2))
-        radius: height / 2
+        radius: overlay.cornerRadius
         color: palette.base
         border.color: palette.highlight
         border.width: 2
 
         Row {
             anchors.left: parent.left
-            anchors.leftMargin: 16
+            anchors.leftMargin: (overlay.fieldHeight - overlay.fieldInner) / 2 + 12
             anchors.verticalCenter: parent.verticalCenter
+            height: overlay.fieldInner
             spacing: 6
             Text {
                 id: queryText
                 text: overlay.controller.query
                 color: palette.text
-                font.pixelSize: 16
+                font.pixelSize: overlay.queryTextSize
                 anchors.verticalCenter: parent.verticalCenter
             }
             Rectangle { // the caret
-                width: 2; height: 20
+                width: 2; height: overlay.queryTextSize * 1.2
                 color: palette.text
                 anchors.verticalCenter: parent.verticalCenter
                 SequentialAnimation on opacity {
@@ -91,11 +111,11 @@ Item {
                     NumberAnimation { to: 1; duration: 500 }
                 }
             }
-            Rectangle { // the target's chip (rule 2.48)
+            Rectangle { // the target's chip (rule 2.48); its size is not on the plates (PLACEHOLDER)
                 visible: overlay.controller.chip.length > 0
-                height: 24
-                width: chipText.implicitWidth + 16
-                radius: 12
+                height: 32
+                width: chipText.implicitWidth + 20
+                radius: height / 2
                 color: palette.button
                 border.color: palette.mid
                 anchors.verticalCenter: parent.verticalCenter
@@ -104,16 +124,17 @@ Item {
                     anchors.centerIn: parent
                     text: overlay.controller.chip
                     color: palette.buttonText
-                    font.pixelSize: 12
+                    font.pixelSize: overlay.subtitleSize
                 }
             }
         }
 
-        // The small hub button: back to the pie (rule 2.49).
+        // The small hub button: back to the pie (rule 2.49), the field's
+        // inner height.
         Rectangle {
-            width: 28; height: 28; radius: 14
+            width: overlay.fieldInner; height: overlay.fieldInner; radius: overlay.fieldInner / 2
             anchors.right: parent.right
-            anchors.rightMargin: 6
+            anchors.rightMargin: (overlay.fieldHeight - overlay.fieldInner) / 2
             anchors.verticalCenter: parent.verticalCenter
             color: hubMouse.containsMouse ? palette.highlight : palette.button
             border.color: palette.mid
@@ -129,10 +150,10 @@ Item {
     // Results, grouped by source, below the field.
     Column {
         id: results
-        width: overlay.fieldWidth + 60
+        width: overlay.fieldWidth
         x: Math.max(0, Math.min(overlay.width - width, overlay.hubX - width / 2))
         y: Math.min(field.y + field.height + 8, Math.max(0, overlay.height - height))
-        spacing: 6
+        spacing: 0
 
         Repeater {
             model: overlay.controller.groups
@@ -141,14 +162,17 @@ Item {
                 required property var modelData
                 required property int index
                 width: results.width
-                spacing: 2
+                spacing: 0
 
                 Text {
+                    width: results.width
+                    height: overlay.headerHeight
+                    verticalAlignment: Text.AlignVCenter
                     text: group.modelData.title
                     color: palette.placeholderText
-                    font.pixelSize: 11
+                    font.pixelSize: overlay.subtitleSize
                     font.bold: true
-                    leftPadding: 12
+                    leftPadding: 16
                 }
                 Repeater {
                     model: group.modelData.rows
@@ -157,62 +181,82 @@ Item {
                         required property var modelData
                         required property int index
                         width: results.width
-                        height: overlay.rowHeight + (modelData.actionsShown ? 30 : 0)
-                        radius: 8
+                        readonly property real baseHeight: modelData.best ? overlay.bigRowHeight : overlay.rowHeight
+                        height: modelData.actionsShown ? Math.max(baseHeight, overlay.actionsRowHeight) : baseHeight
+                        radius: overlay.cornerRadius
                         // The best match in the accent color, like an aimed slice (rule 2.46).
                         color: modelData.best ? palette.highlight : palette.window
                         border.color: modelData.selected ? palette.text : palette.mid
                         border.width: modelData.selected ? 2 : 1
                         opacity: modelData.enabled ? 1 : 0.4
 
-                        Text {
-                            id: label
-                            x: 12; y: 4
-                            width: parent.width - 24 - shortcut.width
-                            text: row.modelData.text
-                            elide: Text.ElideRight
-                            color: row.modelData.best ? palette.highlightedText : palette.windowText
-                            font.pixelSize: 13
-                        }
-                        Text {
+                        // The icon tile.
+                        Rectangle {
+                            id: tile
                             x: 12
-                            anchors.top: label.bottom
-                            width: label.width
-                            text: row.modelData.subtext
-                            elide: Text.ElideRight
-                            color: row.modelData.best ? palette.highlightedText : palette.placeholderText
-                            font.pixelSize: 10
+                            y: (row.baseHeight - height) / 2
+                            width: overlay.iconTile; height: overlay.iconTile
+                            radius: overlay.iconTileRadius
+                            color: palette.button
+                            ControlsImpl.IconImage {
+                                anchors.centerIn: parent
+                                width: parent.width * 0.7; height: width
+                                name: row.modelData.icon
+                                sourceSize: Qt.size(width, height)
+                            }
+                        }
+                        Column {
+                            x: tile.x + tile.width + 12
+                            width: parent.width - x - 16 - shortcut.width
+                            y: (row.baseHeight - height) / 2
+                            Text {
+                                id: label
+                                width: parent.width
+                                text: row.modelData.text
+                                elide: Text.ElideRight
+                                color: row.modelData.best ? palette.highlightedText : palette.windowText
+                                font.pixelSize: overlay.titleSize
+                                font.weight: 600
+                            }
+                            Text {
+                                width: parent.width
+                                visible: text.length > 0
+                                text: row.modelData.subtext
+                                elide: Text.ElideRight
+                                color: row.modelData.best ? palette.highlightedText : palette.placeholderText
+                                font.pixelSize: overlay.subtitleSize
+                            }
                         }
                         // A slice's quick-select, shown with it (plate p. 58).
                         Text {
                             id: shortcut
                             anchors.right: parent.right
-                            anchors.rightMargin: 12
-                            y: 9
+                            anchors.rightMargin: 16
+                            y: (row.baseHeight - height) / 2
                             text: row.modelData.shortcut
                             color: row.modelData.best ? palette.highlightedText : palette.placeholderText
-                            font.pixelSize: 11
+                            font.pixelSize: overlay.subtitleSize
                         }
                         // Its actions, a row of buttons (rule 2.46).
                         Row {
                             visible: row.modelData.actionsShown
-                            x: 12; y: overlay.rowHeight
+                            x: 12; y: row.height - 6 - 32
                             spacing: 6
                             Repeater {
                                 model: row.modelData.actions
                                 delegate: Rectangle {
                                     required property string modelData
                                     required property int index
-                                    height: 24
-                                    width: actionText.implicitWidth + 16
-                                    radius: 6
+                                    height: 32
+                                    width: actionText.implicitWidth + 20
+                                    radius: overlay.iconTileRadius
                                     color: index === row.modelData.actionIndex ? palette.highlight : palette.button
                                     border.color: palette.mid
                                     Text {
                                         id: actionText
                                         anchors.centerIn: parent
                                         text: parent.modelData
-                                        font.pixelSize: 11
+                                        font.pixelSize: overlay.subtitleSize
                                         color: parent.index === row.modelData.actionIndex ? palette.highlightedText : palette.buttonText
                                     }
                                 }
