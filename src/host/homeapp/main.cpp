@@ -8,6 +8,10 @@
 // Meta and the pointer position come as in the first test: a KWin script
 // (kwinscript/, JavaScript, no compiled plugin) registers Meta as a global
 // shortcut, reads workspace.cursorPos and calls SummonAt(x, y) over D-Bus.
+// Other components open the same home pie from their own widgets with
+// SummonAnchored (The Timepiece's clock: an anchored, hubless fan); whatever
+// is chosen runs here either way, so this app is the one owner of the home
+// menu and its actions (docs/status.md, Interfaces).
 //
 // The host finds what the home pie shows (installed apps through KService,
 // favorites, which power actions the session allows) and runs what is chosen:
@@ -33,12 +37,14 @@
 #include <sessionmanagement.h>
 
 #include <QDBusConnection>
+#include <QDBusContext>
 #include <QDBusError>
 #include <QDBusMessage>
 #include <QDBusReply>
 #include <QDBusVariant>
 #include <QElapsedTimer>
 #include <QApplication>
+#include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QScreen>
@@ -90,7 +96,7 @@ public:
     }
 };
 
-class HomeHost : public QObject
+class HomeHost : public QObject, protected QDBusContext
 {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.ticktock.Home")
@@ -103,6 +109,7 @@ class HomeHost : public QObject
     Q_PROPERTY(QString Results READ results)
     Q_PROPERTY(QString AimedLabel READ aimedLabel)
     Q_PROPERTY(int Depth READ depth)
+    Q_PROPERTY(QString PieShape READ pieShape)
 
 public:
     HomeHost(QQuickWindow *window, QObject *root)
@@ -160,6 +167,24 @@ public:
     {
         return int(m_controller->property("levels").toList().size());
     }
+    /// Test hook: "<form> <spanStart> <x>,<y> <hub|hubless>" of the first
+    /// level, in the window's coordinates (forms: full, edge-fan, corner-fan,
+    /// list, reel, control), and the window's screen.
+    QString pieShape() const
+    {
+        const QVariantList levels = m_controller->property("levels").toList();
+        if (levels.isEmpty()) {
+            return {};
+        }
+        const QVariantMap l = levels.first().toMap();
+        static const char *forms[] = {"full", "edge-fan", "corner-fan", "list", "reel", "control"};
+        return u"%1 %2 %3,%4 %5 %6"_s.arg(QString::fromLatin1(forms[qBound(0, l.value(u"form"_s).toInt(), 5)]))
+            .arg(l.value(u"spanStart"_s).toDouble())
+            .arg(qRound(l.value(u"x"_s).toDouble()))
+            .arg(qRound(l.value(u"y"_s).toDouble()))
+            .arg(l.value(u"hubless"_s).toBool() ? u"hubless"_s : u"hub"_s)
+            .arg(m_window->screen() ? m_window->screen()->name() : QString());
+    }
 
 public Q_SLOTS:
     /// Meta, from the KWin script, with the pointer position KWin had when
@@ -170,6 +195,7 @@ public Q_SLOTS:
             QMetaObject::invokeMethod(m_controller, "dismiss");
         }
         m_clock.start();
+        moveTo(QGuiApplication::screenAt(QPoint(x, y)));
         m_window->show();
         m_window->requestActivate();
         const QRect screen = m_window->screen() ? m_window->screen()->geometry() : QRect();
@@ -179,6 +205,96 @@ public Q_SLOTS:
         // Through the input layer, so the keyboard row's Meta binding decides
         // the pie mode (tick-tock-input, docs/matrix-data.md).
         QMetaObject::invokeMethod(m_input, "modifierTapped", Q_ARG(QString, u"Meta"_s), Q_ARG(qreal, lx), Q_ARG(qreal, ly));
+    }
+
+    /// The home pie opened from another component's widget, such as The
+    /// Timepiece's clock (rules 4.2, 4.13 to 4.15): the engine's anchored,
+    /// hubless fan with its apex at (x, y), in global compositor coordinates,
+    /// opening toward `anchor`: top, bottom, left or right (a half circle),
+    /// or top-left, top-right, bottom-left or bottom-right (a quarter fan).
+    /// `screen` is the output's name (QScreen::name, as KWin names it), or
+    /// empty for the one under the point. Whatever is chosen runs here, as
+    /// after Meta. An unknown anchor or screen is an error reply and opens
+    /// nothing.
+    void SummonAnchored(int x, int y, const QString &anchor, const QString &screen)
+    {
+        const std::optional<ticktock::pieengine::Anchor> fan = fanToward(anchor.toStdString());
+        if (!fan) {
+            sendErrorReply(QDBusError::InvalidArgs, u"unknown anchor \"%1\" (top, bottom, left, right, top-left, top-right, bottom-left, bottom-right)"_s.arg(anchor));
+            return;
+        }
+        QScreen *target = nullptr;
+        if (screen.isEmpty()) {
+            target = QGuiApplication::screenAt(QPoint(x, y));
+        } else {
+            for (QScreen *s : QGuiApplication::screens()) {
+                if (s->name() == screen) {
+                    target = s;
+                }
+            }
+            if (!target) {
+                sendErrorReply(QDBusError::InvalidArgs, u"no screen \"%1\""_s.arg(screen));
+                return;
+            }
+        }
+        if (isOpen()) {
+            QMetaObject::invokeMethod(m_controller, "dismiss");
+        }
+        m_clock.start();
+        moveTo(target);
+        m_window->show();
+        m_window->requestActivate();
+        const QRect geometry = m_window->screen() ? m_window->screen()->geometry() : QRect();
+        const qreal lx = x - geometry.x();
+        const qreal ly = y - geometry.y();
+        m_lastSummon = u"%1,%2 %3"_s.arg(qRound(lx)).arg(qRound(ly)).arg(anchor);
+
+        const QString json = QString::fromStdString(ticktock::pieengine::writeMenu(homeMenu(environment()), false));
+        QVariant ok;
+        QMetaObject::invokeMethod(m_root, "summonHomeFan", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, json), Q_ARG(QVariant, lx), Q_ARG(QVariant, ly),
+                                  Q_ARG(QVariant, int(fan->form)), Q_ARG(QVariant, fan->spanStart), Q_ARG(QVariant, fan->deadRadius));
+        if (!ok.toBool()) {
+            qWarning("tick-tock-home: the home menu was refused: %s", qPrintable(m_controller->property("lastError").toString()));
+            m_window->hide();
+            return;
+        }
+        qInfo("tick-tock-home: home fan toward %s at %d,%d", qPrintable(anchor), qRound(lx), qRound(ly));
+    }
+
+    /// The home menu as this app would open it now (installed apps,
+    /// favorites, which power actions the session allows), as an
+    /// org.ticktock.menu document (tick-tock-pie-engine, docs/menu-model.md).
+    /// For a component that draws the home fan itself because a stroke
+    /// cannot leave its own surface (The Timepiece's clock, rule 4.2); it
+    /// hands the chosen path back to Activate.
+    QString Menu()
+    {
+        return QString::fromStdString(ticktock::pieengine::writeMenu(homeMenu(environment()), false));
+    }
+
+    /// Runs the leaf at `path` exactly as choosing it in the home pie would:
+    /// the ids from the root down, separated by "/" ("table", "power/lock",
+    /// "favorites/app:org.kde.konsole"; "home/" may lead). The menu is built
+    /// again for the call. False, and nothing runs, for an unknown path, a
+    /// dimmed item or a submenu.
+    bool Activate(const QString &path)
+    {
+        const ticktock::pieengine::Menu menu = homeMenu(environment());
+        std::vector<std::string> ids;
+        for (const QString &id : path.split(u'/', Qt::SkipEmptyParts)) {
+            ids.push_back(id.toStdString());
+        }
+        const ticktock::pieengine::MenuItem *leaf = choosableLeaf(menu, ids);
+        if (!leaf) {
+            qInfo("tick-tock-home: Activate(%s): no such choice", qPrintable(path));
+            return false;
+        }
+        QVariantMap args;
+        for (const auto &[key, value] : leaf->action.args) {
+            args.insert(QString::fromStdString(key), QString::fromStdString(value));
+        }
+        run(path.split(u'/', Qt::SkipEmptyParts), QString::fromStdString(leaf->action.type), args);
+        return true;
     }
 
     /// Test hook: the direction of the slice named `label` in the newest
@@ -305,6 +421,15 @@ private Q_SLOTS:
     }
 
 private:
+    /// Puts the hidden window on `screen` (none: where it is).
+    void moveTo(QScreen *screen)
+    {
+        if (screen && m_window->screen() != screen) {
+            m_window->hide();
+            m_window->setScreen(screen);
+        }
+    }
+
     HomeEnvironment environment()
     {
         HomeEnvironment env;

@@ -47,11 +47,12 @@ if(NOT TARGET TickTock::PieEngineCore)
 endif()
 if(NOT TARGET TickTock::PieEngineCore)
     include(FetchContent)
-    # The engine's M1 merge commit, as tick-tock-shell pins it. Point
+    # The engine with menu format version 2 and the anchored, hubless fan, as
+    # tick-tock-shell pins it. Point
     # FETCHCONTENT_SOURCE_DIR_TICKTOCKPIEENGINE at a checkout to use that.
     FetchContent_Declare(TickTockPieEngine
         GIT_REPOSITORY https://github.com/Stealthx3/tick-tock-pie-engine.git
-        GIT_TAG d4cc2a0b43399b372792ac007a30a6765e0ef770)
+        GIT_TAG 5bdd48eacee80c56aa58d542abf227f59033bee5)
     set(_ticktock_testing ${BUILD_TESTING})
     set(BUILD_TESTING OFF) # the engine's own tests are its project's
     FetchContent_MakeAvailable(TickTockPieEngine)
