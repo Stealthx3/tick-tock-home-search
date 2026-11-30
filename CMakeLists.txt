@@ -82,6 +82,12 @@ if(TICKTOCK_BUILD_HOST AND TICKTOCK_BUILD_RENDERER)
     # Recent in the Apps ring reads Plasma's activity history. Optional:
     # without it Recent stays dimmed.
     find_package(PlasmaActivitiesStats QUIET)
+    # Restart after a crash (KCrash's AutoRestart). Optional: without it a
+    # crash with a pie open leaves global shortcuts blocked until the next
+    # start (docs/status.md).
+    find_package(KF6Crash ${KF_MIN_VERSION} QUIET)
+    set_package_properties(KF6Crash PROPERTIES TYPE RECOMMENDED
+        PURPOSE "Restarts tick-tock-home after a crash")
     set_package_properties(PlasmaActivitiesStats PROPERTIES TYPE RECOMMENDED
         PURPOSE "Recently used apps in the home pie's Recent slice")
     add_subdirectory(src/host)

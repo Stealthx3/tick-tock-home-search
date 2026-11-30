@@ -368,6 +368,30 @@ echo "s_ticktock=$(describe)" >>"$r"
 PLASMA_DEFAULT_SHELL= "$TT_APP" --give-back-shortcuts
 echo "s_plain=$(describe)" >>"$r"
 
+# 14. Global shortcuts are blocked only while a pie is open, and never stay
+# blocked: after the safety timeout with no input (2 s here instead of a
+# minute) they are unblocked and the pie stays open; the next input blocks
+# them again. A crash with the pie open restarts tick-tock-home (KCrash),
+# which unblocks them at start.
+owner() { dbus-send --session --print-reply=literal --dest=org.freedesktop.DBus / org.freedesktop.DBus.GetConnectionUnixProcessID string:org.ticktock.Home 2>/dev/null | awk '{print $NF}'; }
+QML_IMPORT_PATH="$TT_QMLPATH" TICKTOCK_INPUT_MATRIX="$TT_MATRIX" TICKTOCK_HOME_DRY_RUN=1 TICKTOCK_HOME_BLOCK_TIMEOUT_MS=2000 QT_FORCE_STDERR_LOGGING=1 "$TT_APP" >"$h/app3.log" 2>&1 &
+app_pid=$!
+for i in $(seq 1 50); do [ -n "$(owner)" ] && break; sleep 0.2; done
+sleep 1
+echo "u_closed=$(prop ShortcutsBlocked)" >>"$r"
+meta_at 500 400
+echo "u_open=$(prop IsOpen),$(prop ShortcutsBlocked)" >>"$r"
+sleep 3
+echo "u_idle=$(prop IsOpen),$(prop ShortcutsBlocked)" >>"$r"
+"$TT_FAKE" key 106 sleep 400
+echo "u_input=$(prop IsOpen),$(prop ShortcutsBlocked)" >>"$r"
+kill -SEGV "$app_pid"
+new=""
+for i in $(seq 1 60); do new=$(owner); [ -n "$new" ] && [ "$new" != "$app_pid" ] && break; new=""; sleep 0.25; done
+sleep 1
+echo "u_restarted=$([ -n "$new" ] && echo yes || echo no),$(prop IsOpen),$(prop ShortcutsBlocked)" >>"$r"
+[ -n "$new" ] && kill -TERM "$new" 2>/dev/null
+
 kill $(jobs -p) 2>/dev/null
 exit 0
 SESSION
@@ -457,6 +481,13 @@ check "s_exit=kwin/tick-tock-home=|$given" "SIGTERM did not give Meta and Meta+T
 check 's_crash=kwin/tick-tock-home=Meta|plasmashell/activate application launcher=Alt+F1|' "the crashed run did not hold Meta"
 check 's_ticktock=kwin/tick-tock-home=Meta|plasmashell/activate application launcher=Alt+F1|' "--give-back-shortcuts acted in the Tick-Tock session"
 check "s_plain=kwin/tick-tock-home=|$given" "--give-back-shortcuts did not give Meta and Meta+T back in a plain session"
+check 'u_closed=.*false$' "global shortcuts were blocked with no pie open"
+check 'u_open=.*true,.*true$' "opening the pie did not block global shortcuts"
+check 'u_idle=.*true,.*false$' "the safety timeout did not unblock global shortcuts"
+check 'u_input=.*true,.*true$' "input after the timeout did not block global shortcuts again"
+if [ "${TICKTOCK_EXPECT_KCRASH:-0}" = 1 ]; then
+    check 'u_restarted=yes,.*false,.*false$' "tick-tock-home was not restarted after a crash with global shortcuts unblocked"
+fi
 if [ "${TICKTOCK_EXPECT_RECENT:-0}" = 1 ]; then
     check 'n_recent=app:org.ticktock.Harbormaster$' "Recent does not hold the app launched before"
     check 'n_activate=.*true,app.launch app=org.ticktock.Harbormaster$' "Activate did not run Harbormaster from Recent"

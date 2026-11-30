@@ -13,6 +13,10 @@ target_link_libraries(tick-tock-home PRIVATE
     KF6::ConfigCore KF6::Service KF6::KIOGui
     PW::KWorkspace LayerShellQt::Interface
     TickTock::HomeSearchCore)
+if(TARGET KF6::Crash)
+    target_link_libraries(tick-tock-home PRIVATE KF6::Crash)
+    target_compile_definitions(tick-tock-home PRIVATE TICKTOCK_HOME_HAS_KCRASH)
+endif()
 if(TARGET Plasma::ActivitiesStats)
     target_link_libraries(tick-tock-home PRIVATE Plasma::ActivitiesStats)
     target_compile_definitions(tick-tock-home PRIVATE TICKTOCK_HOME_HAS_ACTIVITIES_STATS)
