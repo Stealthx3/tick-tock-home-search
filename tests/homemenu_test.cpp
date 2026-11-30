@@ -218,6 +218,8 @@ private Q_SLOTS:
         QVERIFY(!child(*settings, "bluetooth")->enabled); // module not installed
         QVERIFY(child(*settings, "network")->enabled);
         QCOMPARE(child(*settings, "network")->action.args.at("module"), std::string("kcm_networkmanagement"));
+        QVERIFY(child(*settings, "input")->enabled);
+        QCOMPARE(child(*settings, "input")->action.type, std::string(actions::OpenInputSettings));
         QCOMPARE(child(*settings, "all")->action.args.at("module"), std::string());
     }
 
@@ -465,6 +467,68 @@ private Q_SLOTS:
         QVERIFY(!choosableLeaf(menu, {"favorites", "app:org.gone.App"})); // dimmed
         QVERIFY(!choosableLeaf(menu, {"power", "nothing"}));
         QVERIFY(!choosableLeaf(menu, {"table", "more"}));
+    }
+
+    // Artbook 5.13, rule 1.5: an app goes by its desktop entry's main
+    // category, the first freedesktop.org main category it lists.
+    void appsGoByTheirMainCategory_data()
+    {
+        QTest::addColumn<QString>("categories");
+        QTest::addColumn<int>("group");
+        QTest::newRow("Network") << "Network;WebBrowser" << int(AppGroup::Internet);
+        QTest::newRow("Office") << "Office;WordProcessor" << int(AppGroup::Office);
+        QTest::newRow("AudioVideo") << "AudioVideo;Player" << int(AppGroup::Media);
+        QTest::newRow("Audio") << "Audio;Music" << int(AppGroup::Media);
+        QTest::newRow("Video") << "Video" << int(AppGroup::Media);
+        QTest::newRow("Graphics") << "Graphics;RasterGraphics" << int(AppGroup::Media);
+        QTest::newRow("Game") << "Game;CardGame" << int(AppGroup::Games);
+        QTest::newRow("Utility") << "Utility;TextEditor" << int(AppGroup::Tools);
+        QTest::newRow("System") << "System;TerminalEmulator" << int(AppGroup::Tools);
+        QTest::newRow("Development") << "Development;IDE" << int(AppGroup::Tools);
+        QTest::newRow("Education, Science") << "Education;Science" << int(AppGroup::Tools);
+        QTest::newRow("Settings") << "Settings;HardwareSettings" << int(AppGroup::Tools);
+        QTest::newRow("none") << "" << int(AppGroup::Tools);
+        QTest::newRow("additional only") << "WebBrowser;Player" << int(AppGroup::Tools);
+        QTest::newRow("additional first") << "X-KDE-Something;Game" << int(AppGroup::Games);
+        QTest::newRow("first main wins") << "Development;Network" << int(AppGroup::Tools);
+        QTest::newRow("first main wins 2") << "Network;Development" << int(AppGroup::Internet);
+        QTest::newRow("Graphics before Office") << "Graphics;Office" << int(AppGroup::Media);
+    }
+
+    void appsGoByTheirMainCategory()
+    {
+        QFETCH(QString, categories);
+        QFETCH(int, group);
+        App app{"x", "X", "", "", {}};
+        for (const QString &c : categories.split(u';', Qt::SkipEmptyParts)) {
+            app.categories.push_back(c.toStdString());
+        }
+        QCOMPARE(int(appGroupOf(app)), group);
+    }
+
+    // Artbook 5.13, rule 1.5: Settings ▸ Input opens the page for the input
+    // in use, or another input page when that one is not installed.
+    void inputOpensThePageForTheInputInUse()
+    {
+        const std::set<std::string> all = {"kcm_mouse", "kcm_touchpad", "kcm_keyboard", "kcm_gamecontroller", "kcm_tablet", "kcm_touchscreen"};
+        QCOMPARE(inputSettingsModule("mouse", all), std::string("kcm_mouse"));
+        QCOMPARE(inputSettingsModule("touchpad", all), std::string("kcm_touchpad"));
+        QCOMPARE(inputSettingsModule("keyboard", all), std::string("kcm_keyboard"));
+        QCOMPARE(inputSettingsModule("game-controller", all), std::string("kcm_gamecontroller"));
+        QCOMPARE(inputSettingsModule("pen", all), std::string("kcm_tablet"));
+        QCOMPARE(inputSettingsModule("touch-screen", all), std::string("kcm_touchscreen"));
+        QCOMPARE(inputSettingsModule("", all), std::string("kcm_mouse"));
+        QCOMPARE(inputSettingsModule("unknown", all), std::string("kcm_mouse"));
+        QCOMPARE(inputSettingsModule("pen", {"kcm_keyboard", "kcm_touchpad"}), std::string("kcm_touchpad"));
+        QCOMPARE(inputSettingsModule("mouse", {}), std::string());
+
+        HomeEnvironment env = sampleEnvironment();
+        env.settingsModules = {"kcm_networkmanagement"};
+        const Menu none = homeMenu(env);
+        QVERIFY(!child(*child(none.root, "settings"), "input")->enabled);
+        env.settingsModules = {"kcm_touchscreen"};
+        const Menu one = homeMenu(env);
+        QVERIFY(child(*child(one.root, "settings"), "input")->enabled);
     }
 
     void unknownSidesOpenNothing()

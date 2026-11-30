@@ -402,8 +402,20 @@ private Q_SLOTS:
             }
             auto *job = new KIO::ApplicationLauncherJob(service);
             job->start();
-        } else if (type == QLatin1String(actions::OpenSettings)) {
-            const QString module = args.value(u"module"_s).toString();
+        } else if (type == QLatin1String(actions::OpenSettings) || type == QLatin1String(actions::OpenInputSettings)) {
+            QString module = args.value(u"module"_s).toString();
+            if (type == QLatin1String(actions::OpenInputSettings)) {
+                // The page for the input in use (artbook 5.13, rule 1.5): the
+                // input layer's active input when it was chosen.
+                const QString input = m_input->property("activeInput").toString();
+                module = QString::fromStdString(inputSettingsModule(input.toStdString(), environment().settingsModules));
+                m_lastAction += u" input="_s + input + u" module="_s + module;
+                qInfo("tick-tock-home: Input settings for %s: %s", qPrintable(input), qPrintable(module));
+            }
+            if (m_dryRun) {
+                qInfo("tick-tock-home: TICKTOCK_HOME_DRY_RUN: System Settings %s not opened", qPrintable(module));
+                return;
+            }
             auto *job = new KIO::CommandLauncherJob(u"systemsettings"_s, module.isEmpty() ? QStringList() : QStringList{module});
             job->setDesktopName(u"systemsettings"_s);
             job->start();
@@ -515,9 +527,14 @@ private:
         }
 
         env.systemSettings = bool(KService::serviceByStorageId(u"systemsettings"_s));
-        for (const char *kcm : {"kcm_networkmanagement", "kcm_bluetooth", "kcm_kscreen", "kcm_pulseaudio", "kcm_lookandfeel", "kcm_mouse"}) {
+        for (const char *kcm : {"kcm_networkmanagement", "kcm_bluetooth", "kcm_kscreen", "kcm_pulseaudio", "kcm_lookandfeel"}) {
             if (kcmInstalled(QString::fromLatin1(kcm))) {
                 env.settingsModules.insert(kcm);
+            }
+        }
+        for (const auto &entry : InputSettingsModules) {
+            if (kcmInstalled(QString::fromLatin1(entry[1]))) {
+                env.settingsModules.insert(entry[1]);
             }
         }
         return env;

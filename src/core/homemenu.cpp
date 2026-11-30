@@ -195,7 +195,6 @@ MenuItem settingsSlice(const HomeEnvironment &env)
         {"display", "Display", "preferences-desktop-display", "kcm_kscreen"},
         {"sound", "Sound", "preferences-desktop-sound", "kcm_pulseaudio"},
         {"appearance", "Appearance", "preferences-desktop-theme-global", "kcm_lookandfeel"},
-        {"input", "Input", "preferences-desktop-peripherals", "kcm_mouse"}, // GUESS: which page "Input" opens
     };
     for (const Entry &e : entries) {
         if (env.systemSettings && env.settingsModules.count(e.module)) {
@@ -203,6 +202,13 @@ MenuItem settingsSlice(const HomeEnvironment &env)
         } else {
             settings.items.push_back(dimmed(e.id, e.label, e.icon, "This settings page is not installed"));
         }
+    }
+    // Input: the page for the input in use, decided when it runs (artbook
+    // 5.13, rule 1.5).
+    if (env.systemSettings && !inputSettingsModule("", env.settingsModules).empty()) {
+        settings.items.push_back(leaf("input", "Input", "preferences-desktop-peripherals", actions::OpenInputSettings));
+    } else {
+        settings.items.push_back(dimmed("input", "Input", "preferences-desktop-peripherals", "No input settings pages are installed"));
     }
     settings.items.push_back(dimmed("shell", "Shell", "preferences-desktop", "PLACEHOLDER: Tick-Tock's own settings come with tick-tock-themes"));
     if (env.systemSettings) {
@@ -247,9 +253,15 @@ MenuItem favoritesSlice(const HomeEnvironment &env)
 
 AppGroup appGroupOf(const App &app)
 {
-    // GUESS: how freedesktop.org main categories fall into the Apps ring's
-    // groups; no design document maps them. The first matching category wins.
+    // The desktop entry's main category: the first of the freedesktop.org
+    // main categories it lists (Menu specification, appendix A). Additional
+    // categories (TextEditor, WebBrowser, ...) do not count.
+    static const std::set<std::string> mainCategories = {"AudioVideo", "Audio", "Video", "Development", "Education", "Game", "Graphics",
+                                                         "Network", "Office", "Science", "Settings", "System", "Utility"};
     for (const std::string &c : app.categories) {
+        if (!mainCategories.count(c)) {
+            continue;
+        }
         if (c == "Network") {
             return AppGroup::Internet;
         }
@@ -262,8 +274,9 @@ AppGroup appGroupOf(const App &app)
         if (c == "Game") {
             return AppGroup::Games;
         }
+        return AppGroup::Tools;
     }
-    return AppGroup::Tools; // Utility, System, Development, Settings, Education, Science, none
+    return AppGroup::Tools; // no main category
 }
 
 Menu homeMenu(const HomeEnvironment &env)
@@ -336,6 +349,21 @@ const MenuItem *choosableLeaf(const Menu &menu, const std::vector<std::string> &
         return nullptr;
     }
     return item;
+}
+
+std::string inputSettingsModule(const std::string &input, const std::set<std::string> &installed)
+{
+    for (const auto &entry : InputSettingsModules) {
+        if (input == entry[0] && installed.count(entry[1])) {
+            return entry[1];
+        }
+    }
+    for (const auto &entry : InputSettingsModules) {
+        if (installed.count(entry[1])) {
+            return entry[1];
+        }
+    }
+    return {};
 }
 
 std::optional<pieengine::Anchor> fanToward(std::string_view side)

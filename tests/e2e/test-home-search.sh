@@ -14,7 +14,8 @@
 # tables" is open, and Harbormaster, not running. Meta is tapped through
 # KWin's fake-input protocol; KWin runs the home's KWin script (installed in
 # the nested session's own data folder), which calls tick-tock-home with the
-# pointer position. Power actions run dry (TICKTOCK_HOME_DRY_RUN=1).
+# pointer position. Power actions and settings pages run dry
+# (TICKTOCK_HOME_DRY_RUN=1).
 #
 # Usage: test-home-search.sh <tick-tock-home> <qml import path> <matrix>
 #          <fake input> <test window> <kwin script folder> <krunner probe>
@@ -287,6 +288,13 @@ sleep 1.5
 echo "m_started=$(( $(grep -c '^Harbor charts started' "$h/windows.log") - before ))" >>"$r"
 echo "m_refused=$(call Activate string:windows),$(call Activate string:power),$(call Activate string:no/such),$(call Activate string:),$(prop LastAction)" >>"$r"
 
+# 10b. Settings ▸ Input opens the page for the input in use (artbook 5.13,
+# rule 1.5): the input layer's active input when it is chosen. The arrow keys
+# make it the keyboard: Meta, Right, Esc; then Input is chosen.
+meta_at 500 400
+"$TT_FAKE" key 106 sleep 200 key 1 sleep 400
+echo "o_input=$(call Activate string:settings/input),$(prop LastAction)" >>"$r"
+
 # 11. Recent (maintainer decision, 2026-11-30): the apps launched above are
 # in Plasma's activity history, so Recent holds Harbormaster, and choosing it
 # there launches it. Only where the build reads the history.
@@ -369,6 +377,13 @@ check 'm_home_prefix=.*true,home.table$' "Activate(home/table) did not run Table
 check 'm_favorite=.*true,app.launch app=org.ticktock.Harbormaster$' "Activate did not launch a favorite"
 check 'm_started=1$' "Activate did not start Harbormaster"
 check 'm_refused=.*false,.*false,.*false,.*false,app.launch app=org.ticktock.Harbormaster$' "Activate ran a dimmed, submenu or unknown path"
+# Input is dimmed where no input settings page is installed: then refused.
+if grep -q '^o_input=.*true' "$home/result"; then
+    check 'o_input=.*true,settings.input input=keyboard module=kcm_[a-z]*$' "Settings > Input did not open the page for the keyboard in use"
+else
+    echo "note: no input settings page is installed here; Settings > Input is dimmed"
+    check 'o_input=.*false,' "Settings > Input ran while dimmed"
+fi
 if [ "${TICKTOCK_EXPECT_RECENT:-0}" = 1 ]; then
     check 'n_recent=app:org.ticktock.Harbormaster$' "Recent does not hold the app launched before"
     check 'n_activate=.*true,app.launch app=org.ticktock.Harbormaster$' "Activate did not run Harbormaster from Recent"
