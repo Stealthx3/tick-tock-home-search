@@ -72,7 +72,9 @@ bool SearchController::isSearchKey(const QString &text, int modifiers) const
 
 QString SearchController::combination(int key, int modifiers) const
 {
-    return QKeySequence(QKeyCombination(Qt::KeyboardModifiers(modifiers), Qt::Key(key))).toString(QKeySequence::PortableText);
+    const QString out = QKeySequence(QKeyCombination(Qt::KeyboardModifiers(modifiers), Qt::Key(key))).toString(QKeySequence::PortableText);
+    qCDebug(lcSearch) << "quick-select" << out;
+    return out;
 }
 
 void SearchController::start(const QString &text, const QString &targetLabel, const QString &targetMenu)
@@ -219,6 +221,7 @@ bool SearchController::keyPressed(int key, const QString &text, int modifiers)
         return false;
     }
     const auto mods = Qt::KeyboardModifiers(modifiers);
+    qCDebug(lcSearch) << "key" << Qt::Key(key) << text << mods;
     if (mods & quickSelectModifiers) {
         return false; // a quick-select for the pie (rule 2.44)
     }

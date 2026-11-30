@@ -231,6 +231,27 @@ bool ShortcutOwner::giveBack()
     return ok;
 }
 
+void ShortcutOwner::blockGlobalShortcuts(bool block)
+{
+    if (block == m_blocked && block) {
+        return;
+    }
+    m_blocked = block;
+    QDBusMessage m = QDBusMessage::createMethodCall(service, path, interface, u"blockGlobalShortcuts"_s);
+    m.setArguments({block});
+    QDBusConnection::sessionBus().asyncCall(m);
+}
+
+void ShortcutOwner::pieChanged()
+{
+    if (QObject *pie = sender()) {
+        const bool open = pie->property("open").toBool();
+        if (open != m_blocked) {
+            blockGlobalShortcuts(open);
+        }
+    }
+}
+
 QString ShortcutOwner::describe() const
 {
     QStringList lines;

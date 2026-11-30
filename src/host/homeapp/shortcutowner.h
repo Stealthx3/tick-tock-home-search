@@ -39,6 +39,16 @@ public:
     /// Whether something taken is written down and not given back yet.
     static bool hasRecord();
 
+    /// While a pie is open it holds all input (rule 1.11), so its quick-selects
+    /// (Meta+P and the others) reach it rather than the desktop's own global
+    /// shortcuts (KScreen's Meta+P, KWin's Meta+W, ...): kglobalaccel's
+    /// blockGlobalShortcuts while open. Meta itself is not affected.
+    void blockGlobalShortcuts(bool block);
+
+public Q_SLOTS:
+    /// Connected to the PieController's changed(): blocks while it is open.
+    void pieChanged();
+
     /// For tests: "<component>/<action>=<key>,<key>" lines of the actions
     /// that hold Meta or Meta+T and of our own.
     QString describe() const;
@@ -48,4 +58,5 @@ public:
 
 private:
     bool available() const;
+    bool m_blocked = false;
 };
