@@ -40,18 +40,18 @@ fi
 mkdir -p "$home/config" "$home/runtime" "$home/cache" "$home/data/kwin/scripts" "$home/data/applications"
 chmod 700 "$home/runtime"
 cp -r "$KWINSCRIPT" "$home/data/kwin/scripts/tick-tock-home"
+# The home's KWin script is enabled only once Plasma's launcher holds Meta
+# (below), as at a real login, where plasmashell registers it first.
 cat >"$home/config/kwinrc" <<CONF
 [Plugins]
-tick-tock-homeEnabled=true
+tick-tock-homeEnabled=false
 CONF
-# KWin 6.8's own "Edit Tiles" is Meta+T, the Table slice's quick-select
-# (plate p. 58); KWin takes it first whenever its tiles editor is loaded. Free
-# it here, so the test checks the pie's quick-select (docs/status.md, Open
-# points).
-cat >"$home/config/kglobalshortcutsrc" <<CONF
-[kwin]
-Edit Tiles=none,Meta+T,Toggle Tiles Editor
-CONF
+# As in a Plasma account (the Dell lab's, 2026-11-30): Plasma's launcher holds
+# Meta, so the home's KWin script does not get it when KWin starts, and KWin's
+# "Edit Tiles" keeps its default Meta+T (the Table slice's quick-select, plate
+# p. 58). tick-tock-home must take both and give them back on exit
+# (src/host/homeapp/shortcutowner.h).
+printf '[plasmashell]\nactivate application launcher=Meta\\tAlt+F1,Meta\\tAlt+F1,Activate Application Launcher\n' >"$home/config/kglobalshortcutsrc"
 cat >"$home/config/tick-tock-homerc" <<CONF
 [Favorites]
 Apps=org.ticktock.Harbormaster,org.ticktock.Tidewatch
@@ -109,13 +109,37 @@ kbuildsycoca6 --noincremental >/dev/null 2>&1
 sleep 1
 "$TT_TESTWIN" "Other" "$h/windows.log" >"$h/other.log" 2>&1 &
 sleep 1.5
+# As at the Dell lab's login: plasmashell's "Activate Application Launcher"
+# is registered and holds Meta (and Alt+F1), and KWin's "Edit Tiles" holds
+# Meta+T (a headless KWin loads no tiles editor, so it stands in here), before
+# the home's KWin script asks for Meta. Key codes are kglobalaccel's: Meta
+# 16777250, Alt+F1 150994992, Meta+T 268435540.
+ga() { dbus-send --session --print-reply --dest=org.kde.kglobalaccel /kglobalaccel "org.kde.KGlobalAccel.$@" >/dev/null 2>&1; }
+launcher='array:string:plasmashell,activate application launcher,plasmashell,Activate Application Launcher'
+tiles='array:string:kwin,Edit Tiles,KWin,Toggle Tiles Editor'
+ga doRegister "$launcher"
+ga setShortcut "$launcher" array:int32:16777250,150994992 uint32:8
+ga setShortcut "$launcher" array:int32:16777250,150994992 uint32:6
+ga doRegister "$tiles"
+ga setShortcut "$tiles" array:int32:268435540 uint32:8
+ga setShortcut "$tiles" array:int32:268435540 uint32:6
+sed -i 's/tick-tock-homeEnabled=false/tick-tock-homeEnabled=true/' "$XDG_CONFIG_HOME/kwinrc"
+dbus-send --session --print-reply --dest=org.kde.KWin /KWin org.kde.KWin.reconfigure >/dev/null 2>&1
+sleep 1.5
+echo "s_before=$("$TT_APP" --describe-shortcuts 2>/dev/null | tr '\n' '|')" >>"$r"
 QML_IMPORT_PATH="$TT_QMLPATH" TICKTOCK_INPUT_MATRIX="$TT_MATRIX" TICKTOCK_HOME_DRY_RUN=1 QT_FORCE_STDERR_LOGGING=1 \
     QT_LOGGING_RULES="org.ticktock.input.debug=true;org.ticktock.homesearch.debug=true" WAYLAND_DEBUG="${TT_WAYLAND_DEBUG:-0}" ${TT_GDB:+gdb -q -batch -ex "set pagination off" -ex "set breakpoint pending on" -ex "break QSocketNotifier::setEnabled if \$_thread != 1" -ex run -ex "thread apply all bt 25" --args} "$TT_APP" >"$h/app.log" 2>&1 &
+app_pid=$!
 for i in $(seq 1 50); do
     dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner \
         string:org.ticktock.Home 2>/dev/null | grep -q 'boolean true' && break
     sleep 0.2
 done
+
+# 0. Who holds Meta and Meta+T: before tick-tock-home started (its
+# --describe-shortcuts asks kglobalaccel) and after it took them.
+sleep 0.5
+echo "s_after=$(prop Shortcuts | tr '\n' '|')|" >>"$r"
 
 # 1. Meta opens the home pie at the pointer, with its eight slices.
 meta_at 500 400
@@ -327,6 +351,23 @@ echo "p_aim=$(prop AimedLabel)" >>"$r"
 echo "p_action=$(prop LastAction),$(prop IsOpen)" >>"$r"
 echo "p_overview=$(cat "$h/overview.log" 2>/dev/null | tr '\n' '|')" >>"$r"
 
+# 13. Giving back: on SIGTERM (logout) tick-tock-home gives Meta back to the
+# launcher and Meta+T to Edit Tiles, and leaves its own shortcut empty. After
+# a crash (SIGKILL), its record stays; --give-back-shortcuts does nothing in
+# the Tick-Tock session and gives them back in a plain Plasma session.
+describe() { "$TT_APP" --describe-shortcuts 2>/dev/null | tr '\n' '|'; }
+kill -TERM "$app_pid"; sleep 2
+echo "s_exit=$(describe)" >>"$r"
+QML_IMPORT_PATH="$TT_QMLPATH" TICKTOCK_INPUT_MATRIX="$TT_MATRIX" TICKTOCK_HOME_DRY_RUN=1 QT_FORCE_STDERR_LOGGING=1 "$TT_APP" >"$h/app2.log" 2>&1 &
+app_pid=$!
+sleep 3
+kill -KILL "$app_pid"; sleep 1
+echo "s_crash=$(describe)" >>"$r"
+PLASMA_DEFAULT_SHELL=org.ticktock.desktop "$TT_APP" --give-back-shortcuts
+echo "s_ticktock=$(describe)" >>"$r"
+PLASMA_DEFAULT_SHELL= "$TT_APP" --give-back-shortcuts
+echo "s_plain=$(describe)" >>"$r"
+
 kill $(jobs -p) 2>/dev/null
 exit 0
 SESSION
@@ -404,6 +445,18 @@ check 'p_slices=Apps|Windows|Context (dimmed)|Table|Power actions|Settings|Music
 check 'p_aim=Windows$' "the arrow keys did not aim Windows"
 check 'p_action=windows.overview,.*false$' "choosing Windows did not run the window overview and close"
 check 'p_overview=ShowOverview home|$' "Windows did not call org.ticktock.Windows ShowOverview(home)"
+# Either order of the launcher's keys is its own (KWin 6.6 gives them back as
+# Alt+F1, Meta).
+given='plasmashell/activate application launcher=\(Meta,Alt+F1\|Alt+F1,Meta\)|kwin/Edit Tiles=Meta+T|'
+# Before: the launcher holds Meta and Edit Tiles Meta+T. KWin 6.6 then gives
+# the home's script nothing; KWin 6.8 lets it hold Meta as well (as the Dell's
+# kglobalshortcutsrc shows on 6.7), and Meta still does not reach it there.
+check "s_before=kwin/tick-tock-home=\(Meta\)\?|$given" "the test did not start like the Dell (Plasma's launcher holding Meta, Edit Tiles Meta+T)"
+check 's_after=kwin/tick-tock-home=Meta|plasmashell/activate application launcher=Alt+F1|kwin/Edit Tiles=|' "tick-tock-home did not take Meta and Meta+T"
+check "s_exit=kwin/tick-tock-home=|$given" "SIGTERM did not give Meta and Meta+T back"
+check 's_crash=kwin/tick-tock-home=Meta|plasmashell/activate application launcher=Alt+F1|' "the crashed run did not hold Meta"
+check 's_ticktock=kwin/tick-tock-home=Meta|plasmashell/activate application launcher=Alt+F1|' "--give-back-shortcuts acted in the Tick-Tock session"
+check "s_plain=kwin/tick-tock-home=|$given" "--give-back-shortcuts did not give Meta and Meta+T back in a plain session"
 if [ "${TICKTOCK_EXPECT_RECENT:-0}" = 1 ]; then
     check 'n_recent=app:org.ticktock.Harbormaster$' "Recent does not hold the app launched before"
     check 'n_activate=.*true,app.launch app=org.ticktock.Harbormaster$' "Activate did not run Harbormaster from Recent"
