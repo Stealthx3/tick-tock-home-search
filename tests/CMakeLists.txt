@@ -67,6 +67,8 @@ if(TICKTOCK_HOME_HAS_HOST AND KWIN_WAYLAND_EXECUTABLE AND TICKTOCK_INPUT_MATRIX
 
     add_executable(ticktock-home-test-window e2e/testwindow.cpp)
     target_link_libraries(ticktock-home-test-window PRIVATE Qt6::Gui)
+    add_executable(ticktock-home-fake-windows e2e/fakewindows.cpp)
+    target_link_libraries(ticktock-home-fake-windows PRIVATE Qt6::DBus)
 
     set(_qml_path "${CMAKE_BINARY_DIR}/bin")
     foreach(_dir IN ITEMS ${TICKTOCK_PIEENGINE_QML_DIR} ${TICKTOCK_INPUT_QML_DIR})
@@ -76,7 +78,8 @@ if(TICKTOCK_HOME_HAS_HOST AND KWIN_WAYLAND_EXECUTABLE AND TICKTOCK_INPUT_MATRIX
         COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/e2e/test-home-search.sh"
             $<TARGET_FILE:tick-tock-home> "${_qml_path}" "${TICKTOCK_INPUT_MATRIX}"
             $<TARGET_FILE:ticktock-home-fake-input> $<TARGET_FILE:ticktock-home-test-window>
-            "${PROJECT_SOURCE_DIR}/src/host/homeapp/kwinscript" $<TARGET_FILE:ticktock-krunner-probe>)
+            "${PROJECT_SOURCE_DIR}/src/host/homeapp/kwinscript" $<TARGET_FILE:ticktock-krunner-probe>
+            $<TARGET_FILE:ticktock-home-fake-windows>)
     set_tests_properties(tick-tock-home-search.e2e.home-search PROPERTIES LABELS e2e TIMEOUT 300)
     if(TARGET Plasma::ActivitiesStats)
         set_property(TEST tick-tock-home-search.e2e.home-search APPEND PROPERTY ENVIRONMENT TICKTOCK_EXPECT_RECENT=1)

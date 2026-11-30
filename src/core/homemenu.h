@@ -53,6 +53,9 @@ struct HomeEnvironment {
     /// history (maintainer decision, 2026-11-30: Recent holds apps).
     std::vector<std::string> recentApps;
     bool recentKnown = true; ///< False: this build cannot read the history, so Recent is dimmed.
+    /// The window overview is available (tick-tock-windows' org.ticktock.Windows
+    /// is on the bus); otherwise Windows is dimmed in its slot.
+    bool windowOverview = false;
     std::string fileManager; ///< App id of the default file manager; empty: Files is dimmed.
     PowerCapabilities power;
     std::set<std::string> settingsModules; ///< Installed System Settings modules (KCM ids).
@@ -64,6 +67,8 @@ namespace actions
 {
 inline constexpr const char *LaunchApp = "app.launch"; ///< args.app: desktop file id.
 inline constexpr const char *ShowTable = "home.table"; ///< Back to the Table (rule 1.5).
+/// The window overview (rule 5.15): tick-tock-windows' ShowOverview("home").
+inline constexpr const char *ShowWindowOverview = "windows.overview";
 inline constexpr const char *OpenSettings = "settings.open"; ///< args.module: a KCM id, or empty for System Settings.
 /// Settings ▸ Input: the System Settings page for the input in use, decided
 /// when it runs (inputSettingsModule).
