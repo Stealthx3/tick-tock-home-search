@@ -77,6 +77,31 @@ bool byName(const App *a, const App *b)
     return lower(a->name) < lower(b->name);
 }
 
+// Recent: recently used apps, most recent first, clockwise from the top
+// (maintainer decision, 2026-11-30). Apps no longer installed are left out;
+// at most one ring of them (RecentAppsShown).
+MenuItem recentSubmenu(const HomeEnvironment &env)
+{
+    if (!env.recentKnown) {
+        return dimmed("recent", "Recent", "document-open-recent", "This build cannot read the activity history");
+    }
+    std::map<std::string, const App *> byId;
+    for (const App &a : env.apps) {
+        byId.emplace(a.id, &a);
+    }
+    std::vector<const App *> recent;
+    std::set<std::string> seen;
+    for (const std::string &id : env.recentApps) {
+        if (recent.size() >= RecentAppsShown) {
+            break;
+        }
+        if (auto it = byId.find(id); it != byId.end() && seen.insert(id).second) {
+            recent.push_back(it->second);
+        }
+    }
+    return appsSubmenu("recent", "Recent", "document-open-recent", recent, "No apps used yet");
+}
+
 MenuItem appsSlice(const HomeEnvironment &env)
 {
     MenuItem apps;
@@ -98,7 +123,7 @@ MenuItem appsSlice(const HomeEnvironment &env)
 
     // Recent, All apps, Files, Internet, Office, Media, Games, Tools (decision
     // log, "Home pie: Neighbors order"; handheld plate p. 154).
-    apps.items.push_back(dimmed("recent", "Recent", "document-open-recent", "PLACEHOLDER: recently used apps come with the activity history (open point)"));
+    apps.items.push_back(recentSubmenu(env));
     // More than eight apps: an A to Z reel (rule 2.21); until tick-tock-controls
     // has the reel, the engine shows the level as a plain list.
     apps.items.push_back(appsSubmenu("all", "All apps", "view-list-icons", all, "No apps are installed"));

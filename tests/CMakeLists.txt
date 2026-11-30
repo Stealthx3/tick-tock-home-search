@@ -30,6 +30,13 @@ if(TICKTOCK_BUILD_RENDERER)
     # The check-first probe (tests/probe): what KRunner's own model returns.
     add_executable(ticktock-krunner-probe probe/krunner-probe.cpp)
     target_link_libraries(ticktock-krunner-probe PRIVATE Qt6::Gui KF6::Runner)
+    # KRunner is a QApplication: a runner may show a widget (KIO's error
+    # dialog when a worker cannot start), which aborts a QGuiApplication.
+    find_package(Qt6 ${QT_MIN_VERSION} QUIET COMPONENTS Widgets)
+    if(TARGET Qt6::Widgets)
+        target_link_libraries(ticktock-krunner-probe PRIVATE Qt6::Widgets)
+        target_compile_definitions(ticktock-krunner-probe PRIVATE TICKTOCK_PROBE_WIDGETS)
+    endif()
 endif()
 
 # Milestone M3's exit check, end to end (tests/e2e/test-home-search.sh). Needs
@@ -71,6 +78,9 @@ if(TICKTOCK_HOME_HAS_HOST AND KWIN_WAYLAND_EXECUTABLE AND TICKTOCK_INPUT_MATRIX
             $<TARGET_FILE:ticktock-home-fake-input> $<TARGET_FILE:ticktock-home-test-window>
             "${PROJECT_SOURCE_DIR}/src/host/homeapp/kwinscript" $<TARGET_FILE:ticktock-krunner-probe>)
     set_tests_properties(tick-tock-home-search.e2e.home-search PROPERTIES LABELS e2e TIMEOUT 300)
+    if(TARGET Plasma::ActivitiesStats)
+        set_property(TEST tick-tock-home-search.e2e.home-search APPEND PROPERTY ENVIRONMENT TICKTOCK_EXPECT_RECENT=1)
+    endif()
 else()
     message(STATUS "tick-tock-home-search: the end-to-end test needs the host layer, kwin_wayland, the org.ticktock.pieengine and org.ticktock.input QML modules and the input matrix; skipped")
 endif()

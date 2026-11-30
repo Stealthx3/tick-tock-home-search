@@ -129,7 +129,16 @@ echo "b_best=$(prop BestMatch)" >>"$r"
 dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.freedesktop.DBus.Properties.Get \
     string:org.ticktock.Home string:Results 2>/dev/null | sed 's/^ *variant *//; s/^ *//' >"$h/results-harb.txt"
 # The same results as KRunner's own model (README, "Done when").
-"$TT_PROBE" harb 2>/dev/null | awk -F '\t' '$1 == "0" { print $7 }' | sort -u >"$h/krunner-harb.txt"
+# The probe is a second KRunner in a process of its own; it sometimes comes
+# back empty (seen once in eight runs on Arch), so an empty answer is asked
+# again, up to three times. A wrong answer is never retried.
+for try in 1 2 3; do
+    QT_FORCE_STDERR_LOGGING=1 "$TT_PROBE" harb >"$h/probe-$try.txt" 2>>"$h/probe.err"; echo "exit $?" >>"$h/probe-$try.txt"
+    awk -F '\t' '$1 == "0" { print $7 }' "$h/probe-$try.txt" | sort -u >"$h/krunner-harb.txt"
+    [ -s "$h/krunner-harb.txt" ] && break
+    echo "probe for \"harb\" came back empty (try $try)" >>"$h/probe-retries.log"
+    sleep 1
+done
 awk -F '\t' '$1 != "Tick-Tock" && NF >= 2 { print $2 }' "$h/results-harb.txt" | sort -u >"$h/overlay-harb.txt"
 if [ -s "$h/krunner-harb.txt" ] && cmp -s "$h/krunner-harb.txt" "$h/overlay-harb.txt"; then echo "b_same_as_krunner=yes" >>"$r"; else echo "b_same_as_krunner=no" >>"$r"; fi
 "$TT_FAKE" key 28 sleep 2000
@@ -278,6 +287,22 @@ sleep 1.5
 echo "m_started=$(( $(grep -c '^Harbor charts started' "$h/windows.log") - before ))" >>"$r"
 echo "m_refused=$(call Activate string:windows),$(call Activate string:power),$(call Activate string:no/such),$(call Activate string:),$(prop LastAction)" >>"$r"
 
+# 11. Recent (maintainer decision, 2026-11-30): the apps launched above are
+# in Plasma's activity history, so Recent holds Harbormaster, and choosing it
+# there launches it. Only where the build reads the history.
+if [ "${TICKTOCK_EXPECT_RECENT:-0}" = 1 ]; then
+    sleep 1
+    call Menu >"$h/menu-recent.json"
+    # Recent's own items: from its id to the next slice's (All apps).
+    echo "n_recent=$(sed -e 's/.*"id": *"recent"//' -e 's/"id": *"all".*//' "$h/menu-recent.json" | grep -o 'app:org.ticktock.Harbormaster' | head -n 1)" >>"$r"
+    before=$(grep -c '^Harbor charts started' "$h/windows.log")
+    echo "n_activate=$(call Activate string:apps/recent/app:org.ticktock.Harbormaster),$(prop LastAction)" >>"$r"
+    sleep 1.5
+    echo "n_started=$(( $(grep -c '^Harbor charts started' "$h/windows.log") - before ))" >>"$r"
+else
+    echo "n_recent=skipped" >>"$r"
+fi
+
 kill $(jobs -p) 2>/dev/null
 exit 0
 SESSION
@@ -344,6 +369,11 @@ check 'm_home_prefix=.*true,home.table$' "Activate(home/table) did not run Table
 check 'm_favorite=.*true,app.launch app=org.ticktock.Harbormaster$' "Activate did not launch a favorite"
 check 'm_started=1$' "Activate did not start Harbormaster"
 check 'm_refused=.*false,.*false,.*false,.*false,app.launch app=org.ticktock.Harbormaster$' "Activate ran a dimmed, submenu or unknown path"
+if [ "${TICKTOCK_EXPECT_RECENT:-0}" = 1 ]; then
+    check 'n_recent=app:org.ticktock.Harbormaster$' "Recent does not hold the app launched before"
+    check 'n_activate=.*true,app.launch app=org.ticktock.Harbormaster$' "Activate did not run Harbormaster from Recent"
+    check 'n_started=1$' "Harbormaster did not start from Recent"
+fi
 if [ "$ok" = 1 ]; then
     echo "ok: typing in the home pie swapped it for the overlay with grouped KRunner results and Enter launched the best match; the home slices worked from the mouse, keyboard and touchpad; SummonAnchored opened the home pie as an anchored, hubless fan, and Menu and Activate served a stroke drawn elsewhere; in a nested kwin_wayland with no KWin plugin"
     exit 0

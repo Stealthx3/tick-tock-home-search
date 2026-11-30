@@ -13,6 +13,10 @@ target_link_libraries(tick-tock-home PRIVATE
     KF6::ConfigCore KF6::Service KF6::KIOGui
     PW::KWorkspace LayerShellQt::Interface
     TickTock::HomeSearchCore)
+if(TARGET Plasma::ActivitiesStats)
+    target_link_libraries(tick-tock-home PRIVATE Plasma::ActivitiesStats)
+    target_compile_definitions(tick-tock-home PRIVATE TICKTOCK_HOME_HAS_ACTIVITIES_STATS)
+endif()
 install(TARGETS tick-tock-home ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 install(FILES org.ticktock.Home.desktop DESTINATION ${KDE_INSTALL_APPDIR})
 # The KWin script that gives Meta and the pointer position (see main.cpp).

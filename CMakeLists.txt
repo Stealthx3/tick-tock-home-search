@@ -52,7 +52,7 @@ if(NOT TARGET TickTock::PieEngineCore)
     # FETCHCONTENT_SOURCE_DIR_TICKTOCKPIEENGINE at a checkout to use that.
     FetchContent_Declare(TickTockPieEngine
         GIT_REPOSITORY https://github.com/Stealthx3/tick-tock-pie-engine.git
-        GIT_TAG 5bdd48eacee80c56aa58d542abf227f59033bee5)
+        GIT_TAG 46a3829d471a30b27bcf4666c6a8e63b23f22b81)
     set(_ticktock_testing ${BUILD_TESTING})
     set(BUILD_TESTING OFF) # the engine's own tests are its project's
     FetchContent_MakeAvailable(TickTockPieEngine)
@@ -79,6 +79,11 @@ if(TICKTOCK_BUILD_HOST AND TICKTOCK_BUILD_RENDERER)
     find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS Config Service KIO)
     find_package(LayerShellQt REQUIRED)
     find_package(LibKWorkspace REQUIRED)
+    # Recent in the Apps ring reads Plasma's activity history. Optional:
+    # without it Recent stays dimmed.
+    find_package(PlasmaActivitiesStats QUIET)
+    set_package_properties(PlasmaActivitiesStats PROPERTIES TYPE RECOMMENDED
+        PURPOSE "Recently used apps in the home pie's Recent slice")
     add_subdirectory(src/host)
     set(TICKTOCK_HOME_HAS_HOST ON)
 else()

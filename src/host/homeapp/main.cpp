@@ -36,6 +36,11 @@
 #include <LayerShellQt/Window>
 #include <sessionmanagement.h>
 
+#ifdef TICKTOCK_HOME_HAS_ACTIVITIES_STATS
+#include <PlasmaActivities/Stats/ResultSet>
+#include <PlasmaActivities/Stats/Terms>
+#endif
+
 #include <QDBusConnection>
 #include <QDBusContext>
 #include <QDBusError>
@@ -66,6 +71,34 @@ QString appIdOf(const KService::Ptr &service)
         id.chop(8);
     }
     return id;
+}
+
+/// Recently used app ids, most recent first, from Plasma's activity history
+/// in the current activity, as Kickoff's recent apps read it: KIO records
+/// each launch as the resource "applications:<desktop id>". Empty when this
+/// build cannot read it (`known` false).
+std::vector<std::string> recentApps(bool &known)
+{
+    std::vector<std::string> out;
+#ifdef TICKTOCK_HOME_HAS_ACTIVITIES_STATS
+    namespace Stats = KActivities::Stats;
+    using namespace KActivities::Stats::Terms;
+    known = true;
+    const Stats::ResultSet results(Stats::Query(UsedResources) | RecentlyUsedFirst | Agent::any() | Type::any() | Activity::current()
+                                   | Url::startsWith(u"applications:"_s) | Limit(int(ticktock::homesearch::RecentAppsShown) * 4));
+    for (const Stats::ResultSet::Result &result : results) {
+        QString id = result.resource().mid(int(qstrlen("applications:")));
+        if (id.endsWith(".desktop"_L1)) {
+            id.chop(8);
+        }
+        if (!id.isEmpty()) {
+            out.push_back(id.toStdString());
+        }
+    }
+#else
+    known = false;
+#endif
+    return out;
 }
 
 bool kcmInstalled(const QString &id)
@@ -462,6 +495,8 @@ private:
                 }
             }
         }
+
+        env.recentApps = recentApps(env.recentKnown);
 
         if (const KService::Ptr fm = KApplicationTrader::preferredService(u"inode/directory"_s)) {
             env.fileManager = appIdOf(fm).toStdString();

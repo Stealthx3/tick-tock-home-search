@@ -35,6 +35,7 @@ HomeEnvironment sampleEnvironment()
     };
     env.favorites = {"firefox", "org.kde.konsole", "firefox", "org.gone.App", "org.kde.kate"};
     env.fileManager = "org.kde.dolphin";
+    env.recentApps = {"org.kde.kate", "org.gone.App", "firefox", "org.kde.kate"};
     env.power.hibernate = false;
     env.settingsModules = {"kcm_networkmanagement", "kcm_kscreen", "kcm_pulseaudio", "kcm_lookandfeel", "kcm_mouse"}; // no Bluetooth
     return env;
@@ -218,7 +219,45 @@ private Q_SLOTS:
         QVERIFY(child(*settings, "network")->enabled);
         QCOMPARE(child(*settings, "network")->action.args.at("module"), std::string("kcm_networkmanagement"));
         QCOMPARE(child(*settings, "all")->action.args.at("module"), std::string());
-        QVERIFY(!child(*child(menu.root, "apps"), "recent")->enabled);
+    }
+
+    // Recent holds recently used apps, most recent first (maintainer
+    // decision, 2026-11-30): uninstalled and repeated ones are left out, one
+    // ring at most; dimmed with none, or when the history cannot be read.
+    void recentRing()
+    {
+        HomeEnvironment env = sampleEnvironment();
+        const Menu some = homeMenu(env);
+        const MenuItem *recent = child(*child(some.root, "apps"), "recent");
+        QVERIFY(recent->enabled);
+        QCOMPARE(ids(*recent), (std::vector<std::string>{"app:org.kde.kate", "app:firefox"}));
+        QCOMPARE(recent->items.front().action.type, std::string(actions::LaunchApp));
+        QCOMPARE(recent->items.front().action.args.at("app"), std::string("org.kde.kate"));
+
+        env.recentApps.clear();
+        for (int i = 0; i < 3; ++i) {
+            for (const App &a : sampleEnvironment().apps) {
+                env.recentApps.push_back(a.id);
+            }
+        }
+        const Menu many = homeMenu(env);
+        recent = child(*child(many.root, "apps"), "recent");
+        QCOMPARE(recent->items.size(), std::min(RecentAppsShown, env.apps.size()));
+        QCOMPARE(recent->items.front().id, std::string("app:org.kde.konsole"));
+
+        env.recentApps.clear();
+        const Menu none = homeMenu(env);
+        recent = child(*child(none.root, "apps"), "recent");
+        QVERIFY(!recent->enabled);
+        QCOMPARE(recent->description, std::string("No apps used yet"));
+
+        env.recentApps = {"firefox"};
+        env.recentKnown = false;
+        const Menu unknown = homeMenu(env);
+        recent = child(*child(unknown.root, "apps"), "recent");
+        QVERIFY(!recent->enabled);
+        QVERIFY(recent->items.empty());
+        QVERIFY(validate(unknown).empty());
     }
 
     void powerActionsRing()
