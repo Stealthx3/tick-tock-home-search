@@ -10,6 +10,7 @@ import QtQuick
 import org.ticktock.pieengine
 import org.ticktock.input
 import org.ticktock.homesearch
+import org.ticktock.themes
 
 Window {
     id: win
@@ -51,6 +52,7 @@ Window {
     PieView {
         anchors.fill: parent
         controller: pie
+        look: ActiveTheme.look // Ember by default (tick-tock-themes)
         visible: !search.active
     }
     // Stands between the input layer and the pie: while the overlay is up,

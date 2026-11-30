@@ -2,8 +2,30 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 # Renderer layer: QML module org.ticktock.homesearch. Depends on Qt Quick,
-# KRunner (a KDE Framework) and the core, never on Plasma.
-ecm_add_qml_module(TickTockHomeSearchQml URI "org.ticktock.homesearch" VERSION 0.1 GENERATE_PLUGIN_SOURCE)
+# KRunner (a KDE Framework), tick-tock-themes' QML module (the active theme's
+# colors) and the core, never on Plasma.
+
+# org.ticktock.themes: from the integration build, an installed
+# TickTockThemes package, or fetched at the commit below (themes main with
+# ThemePalette and ActiveTheme, tick-tock-themes#7 and #10).
+# FETCHCONTENT_SOURCE_DIR_TICKTOCKTHEMES=<checkout> uses a checkout instead.
+if(NOT TARGET TickTockThemesQml)
+    find_package(TickTockThemes 0.1 QUIET)
+endif()
+if(NOT TARGET TickTockThemesQml AND NOT TickTockThemes_FOUND)
+    include(FetchContent)
+    FetchContent_Declare(TickTockThemes
+        GIT_REPOSITORY https://github.com/Stealthx3/tick-tock-themes.git
+        GIT_TAG f015e741271eea8d1c1275abcd54b790ae6476be)
+    set(_ticktock_testing ${BUILD_TESTING})
+    set(BUILD_TESTING OFF) # the themes' own tests are its project's
+    FetchContent_MakeAvailable(TickTockThemes)
+    set(BUILD_TESTING ${_ticktock_testing})
+    message(STATUS "tick-tock-home-search: tick-tock-themes fetched (${ticktockthemes_SOURCE_DIR})")
+endif()
+
+ecm_add_qml_module(TickTockHomeSearchQml URI "org.ticktock.homesearch" VERSION 0.1 GENERATE_PLUGIN_SOURCE
+    DEPENDENCIES "org.ticktock.themes")
 target_sources(TickTockHomeSearchQml PRIVATE
     moduleinfo.cpp moduleinfo.h
     searchcontroller.cpp searchcontroller.h
