@@ -663,7 +663,13 @@ int main(int argc, char **argv)
     // when plasmashell or kglobalaccel (KWin) start after us, given back on
     // exit, including on SIGTERM, SIGINT and SIGHUP (logout).
     ShortcutOwner shortcuts;
+    // Unblocked first: a run that crashed with a pie open left them blocked.
+    shortcuts.blockGlobalShortcuts(false);
     shortcuts.takeOver();
+    // While a pie is open, the desktop's global shortcuts wait (rule 1.11),
+    // so the pie's quick-selects reach it (shortcutowner.h).
+    QObject *controller = window->property("controller").value<QObject *>();
+    QObject::connect(controller, SIGNAL(changed()), &shortcuts, SLOT(pieChanged()));
     QDBusServiceWatcher watcher(u"org.kde.plasmashell"_s, bus, QDBusServiceWatcher::WatchForRegistration);
     watcher.addWatchedService(u"org.kde.kglobalaccel"_s);
     QTimer retake;
@@ -672,6 +678,7 @@ int main(int argc, char **argv)
     QObject::connect(&retake, &QTimer::timeout, &shortcuts, &ShortcutOwner::takeOver);
     QObject::connect(&watcher, &QDBusServiceWatcher::serviceRegistered, &retake, qOverload<>(&QTimer::start));
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &shortcuts, [&shortcuts] {
+        shortcuts.blockGlobalShortcuts(false);
         shortcuts.giveBack();
     });
     if (::socketpair(AF_UNIX, SOCK_STREAM, 0, signalPipe) == 0) {
