@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Tick-Tock contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
+# At the start of a plain Plasma session: gives Meta (and Meta+T) back to
+# Plasma's own actions when a Tick-Tock session's tick-tock-home could not on
+# its way out. Does nothing in the Tick-Tock session or when nothing was taken.
+[Desktop Entry]
+Type=Application
+Name=Tick-Tock: give back Meta
+Exec=tick-tock-home --give-back-shortcuts
+NoDisplay=true
+OnlyShowIn=KDE;
+X-KDE-autostart-phase=1

@@ -23,6 +23,8 @@
 // (one process for every pie, or one per component) is open
 // (tick-tock-pie-engine, open point 10).
 
+#include "shortcutowner.h"
+
 #include <homemenu.h>
 #include <menuformat.h>
 
@@ -47,6 +49,7 @@
 #include <QDBusError>
 #include <QDBusMessage>
 #include <QDBusReply>
+#include <QDBusServiceWatcher>
 #include <QDBusVariant>
 #include <QElapsedTimer>
 #include <QApplication>
@@ -54,6 +57,13 @@
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QScreen>
+#include <QSocketNotifier>
+#include <QTimer>
+
+#include <csignal>
+#include <cstdio>
+#include <sys/socket.h>
+#include <unistd.h>
 
 using namespace Qt::StringLiterals;
 using namespace ticktock::homesearch;
@@ -144,6 +154,7 @@ class HomeHost : public QObject, protected QDBusContext
     Q_PROPERTY(QString AimedLabel READ aimedLabel)
     Q_PROPERTY(int Depth READ depth)
     Q_PROPERTY(QString PieShape READ pieShape)
+    Q_PROPERTY(QString Shortcuts READ shortcuts)
 
 public:
     HomeHost(QQuickWindow *window, QObject *root)
@@ -204,6 +215,12 @@ public:
     /// Test hook: "<form> <spanStart> <x>,<y> <hub|hubless>" of the first
     /// level, in the window's coordinates (forms: full, edge-fan, corner-fan,
     /// list, reel, control), and the window's screen.
+    /// Test hook: who holds Meta and Meta+T, and our own shortcut
+    /// (ShortcutOwner::describe).
+    QString shortcuts() const
+    {
+        return ShortcutOwner().describe();
+    }
     QString pieShape() const
     {
         const QVariantList levels = m_controller->property("levels").toList();
@@ -562,8 +579,50 @@ private:
     QString m_lastAction;
 };
 
+namespace
+{
+int signalPipe[2] = {-1, -1};
+
+void onSignal(int)
+{
+    const char c = 1;
+    [[maybe_unused]] const auto n = ::write(signalPipe[1], &c, 1);
+}
+
+// `tick-tock-home --give-back-shortcuts`: run at the start of a plain Plasma
+// session (its autostart entry). Gives back Meta and Meta+T when a Tick-Tock
+// session's tick-tock-home could not (shortcutowner.h). Does nothing in the
+// Tick-Tock session, or while tick-tock-home runs.
+int giveBackShortcuts(int argc, char **argv)
+{
+    QCoreApplication app(argc, argv);
+    if (qgetenv("PLASMA_DEFAULT_SHELL") == "org.ticktock.desktop") {
+        return 0; // the Tick-Tock session: tick-tock-home owns them there
+    }
+    auto *bus = QDBusConnection::sessionBus().interface();
+    if (bus && bus->isServiceRegistered(u"org.ticktock.Home"_s).value()) {
+        return 0;
+    }
+    if (!ShortcutOwner::hasRecord()) {
+        return 0;
+    }
+    return ShortcutOwner().giveBack() ? 0 : 1;
+}
+} // namespace
+
 int main(int argc, char **argv)
 {
+    for (int i = 1; i < argc; ++i) {
+        if (qstrcmp(argv[i], "--give-back-shortcuts") == 0) {
+            return giveBackShortcuts(argc, argv);
+        }
+        if (qstrcmp(argv[i], "--describe-shortcuts") == 0) { // for tests
+            QCoreApplication app(argc, argv);
+            std::printf("%s\n", qPrintable(ShortcutOwner().describe()));
+            return 0;
+        }
+    }
+
     // QApplication, not QGuiApplication: what KRunner runs goes through KIO,
     // whose dialogs (choosing an app for a web search, errors) are widgets.
     QApplication app(argc, argv);
@@ -599,6 +658,37 @@ int main(int argc, char **argv)
         return 1;
     }
     qInfo("tick-tock-home: ready; Meta calls org.ticktock.Home /Home SummonAt");
+
+    // Meta and Meta+T while this runs (shortcutowner.h): taken now, again
+    // when plasmashell or kglobalaccel (KWin) start after us, given back on
+    // exit, including on SIGTERM, SIGINT and SIGHUP (logout).
+    ShortcutOwner shortcuts;
+    shortcuts.takeOver();
+    QDBusServiceWatcher watcher(u"org.kde.plasmashell"_s, bus, QDBusServiceWatcher::WatchForRegistration);
+    watcher.addWatchedService(u"org.kde.kglobalaccel"_s);
+    QTimer retake;
+    retake.setSingleShot(true);
+    retake.setInterval(2000); // let plasmashell register its actions first
+    QObject::connect(&retake, &QTimer::timeout, &shortcuts, &ShortcutOwner::takeOver);
+    QObject::connect(&watcher, &QDBusServiceWatcher::serviceRegistered, &retake, qOverload<>(&QTimer::start));
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &shortcuts, [&shortcuts] {
+        shortcuts.giveBack();
+    });
+    if (::socketpair(AF_UNIX, SOCK_STREAM, 0, signalPipe) == 0) {
+        auto *notifier = new QSocketNotifier(signalPipe[0], QSocketNotifier::Read, &app);
+        QObject::connect(notifier, &QSocketNotifier::activated, &app, [] {
+            char c;
+            [[maybe_unused]] const auto n = ::read(signalPipe[0], &c, 1);
+            QCoreApplication::quit();
+        });
+        struct sigaction sa = {};
+        sa.sa_handler = onSignal;
+        sigemptyset(&sa.sa_mask);
+        sa.sa_flags = SA_RESTART;
+        for (int sig : {SIGTERM, SIGINT, SIGHUP}) {
+            ::sigaction(sig, &sa, nullptr);
+        }
+    }
     return app.exec();
 }
 
