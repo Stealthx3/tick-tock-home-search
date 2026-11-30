@@ -1,9 +1,12 @@
 // SPDX-FileCopyrightText: Tick-Tock contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// PLACEHOLDER LOOK (milestone M3): colors from the system palette; the
-// default look (Ember, artbook 5.13, rule 1.17) belongs to tick-tock-themes
-// (rules 1.17 to 1.19). Do not design here.
+// Colors from the active theme (Ember by default, artbook 5.13, rule 1.17)
+// through tick-tock-themes' ThemePalette, the palette roles mapped to theme
+// tokens (an interim bridge: the overlay's own look is for the artbook to
+// draw and tick-tock-themes to carry; rules 1.17 to 1.19). Do not design
+// here. Never `id: palette`: an item's own `palette` property shadows it
+// inside delegates.
 //
 // Sizes are the search plates' (artbook 5.13, approved 2026-11-30), in px at
 // 1080p, taken as logical pixels (Qt scales them on high-density screens):
@@ -22,6 +25,7 @@
 
 import QtQuick
 import QtQuick.Controls.impl as ControlsImpl
+import org.ticktock.themes
 
 Item {
     id: overlay
@@ -41,7 +45,7 @@ Item {
     opacity: controller.active ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: 120 * overlay.motionScale } }
 
-    SystemPalette { id: palette; colorGroup: SystemPalette.Active }
+    ThemePalette { id: themePalette }
 
     focus: controller.active
     Keys.onPressed: (event) => {
@@ -83,8 +87,8 @@ Item {
         x: Math.max(0, Math.min(overlay.width - width, overlay.hubX - width / 2))
         y: Math.max(0, Math.min(overlay.height - height, overlay.hubY - height / 2))
         radius: overlay.cornerRadius
-        color: palette.base
-        border.color: palette.highlight
+        color: themePalette.base
+        border.color: themePalette.highlight
         border.width: 2
 
         Row {
@@ -96,13 +100,13 @@ Item {
             Text {
                 id: queryText
                 text: overlay.controller.query
-                color: palette.text
+                color: themePalette.text
                 font.pixelSize: overlay.queryTextSize
                 anchors.verticalCenter: parent.verticalCenter
             }
             Rectangle { // the caret
                 width: 2; height: overlay.queryTextSize * 1.2
-                color: palette.text
+                color: themePalette.text
                 anchors.verticalCenter: parent.verticalCenter
                 SequentialAnimation on opacity {
                     loops: Animation.Infinite
@@ -116,14 +120,14 @@ Item {
                 height: 32
                 width: chipText.implicitWidth + 20
                 radius: height / 2
-                color: palette.button
-                border.color: palette.mid
+                color: themePalette.button
+                border.color: themePalette.mid
                 anchors.verticalCenter: parent.verticalCenter
                 Text {
                     id: chipText
                     anchors.centerIn: parent
                     text: overlay.controller.chip
-                    color: palette.buttonText
+                    color: themePalette.buttonText
                     font.pixelSize: overlay.subtitleSize
                 }
             }
@@ -136,8 +140,8 @@ Item {
             anchors.right: parent.right
             anchors.rightMargin: (overlay.fieldHeight - overlay.fieldInner) / 2
             anchors.verticalCenter: parent.verticalCenter
-            color: hubMouse.containsMouse ? palette.highlight : palette.button
-            border.color: palette.mid
+            color: hubMouse.containsMouse ? themePalette.highlight : themePalette.button
+            border.color: themePalette.mid
             MouseArea {
                 id: hubMouse
                 anchors.fill: parent
@@ -169,7 +173,7 @@ Item {
                     height: overlay.headerHeight
                     verticalAlignment: Text.AlignVCenter
                     text: group.modelData.title
-                    color: palette.placeholderText
+                    color: themePalette.placeholderText
                     font.pixelSize: overlay.subtitleSize
                     font.bold: true
                     leftPadding: 16
@@ -185,8 +189,8 @@ Item {
                         height: modelData.actionsShown ? Math.max(baseHeight, overlay.actionsRowHeight) : baseHeight
                         radius: overlay.cornerRadius
                         // The best match in the accent color, like an aimed slice (rule 2.46).
-                        color: modelData.best ? palette.highlight : palette.window
-                        border.color: modelData.selected ? palette.text : palette.mid
+                        color: modelData.best ? themePalette.highlight : themePalette.window
+                        border.color: modelData.selected ? themePalette.text : themePalette.mid
                         border.width: modelData.selected ? 2 : 1
                         opacity: modelData.enabled ? 1 : 0.4
 
@@ -197,7 +201,7 @@ Item {
                             y: (row.baseHeight - height) / 2
                             width: overlay.iconTile; height: overlay.iconTile
                             radius: overlay.iconTileRadius
-                            color: palette.button
+                            color: themePalette.button
                             ControlsImpl.IconImage {
                                 anchors.centerIn: parent
                                 width: parent.width * 0.7; height: width
@@ -214,7 +218,7 @@ Item {
                                 width: parent.width
                                 text: row.modelData.text
                                 elide: Text.ElideRight
-                                color: row.modelData.best ? palette.highlightedText : palette.windowText
+                                color: row.modelData.best ? themePalette.highlightedText : themePalette.windowText
                                 font.pixelSize: overlay.titleSize
                                 font.weight: 600
                             }
@@ -223,7 +227,7 @@ Item {
                                 visible: text.length > 0
                                 text: row.modelData.subtext
                                 elide: Text.ElideRight
-                                color: row.modelData.best ? palette.highlightedText : palette.placeholderText
+                                color: row.modelData.best ? themePalette.highlightedText : themePalette.placeholderText
                                 font.pixelSize: overlay.subtitleSize
                             }
                         }
@@ -234,7 +238,7 @@ Item {
                             anchors.rightMargin: 16
                             y: (row.baseHeight - height) / 2
                             text: row.modelData.shortcut
-                            color: row.modelData.best ? palette.highlightedText : palette.placeholderText
+                            color: row.modelData.best ? themePalette.highlightedText : themePalette.placeholderText
                             font.pixelSize: overlay.subtitleSize
                         }
                         // Its actions, a row of buttons (rule 2.46).
@@ -250,14 +254,14 @@ Item {
                                     height: 32
                                     width: actionText.implicitWidth + 20
                                     radius: overlay.iconTileRadius
-                                    color: index === row.modelData.actionIndex ? palette.highlight : palette.button
-                                    border.color: palette.mid
+                                    color: index === row.modelData.actionIndex ? themePalette.highlight : themePalette.button
+                                    border.color: themePalette.mid
                                     Text {
                                         id: actionText
                                         anchors.centerIn: parent
                                         text: parent.modelData
                                         font.pixelSize: overlay.subtitleSize
-                                        color: parent.index === row.modelData.actionIndex ? palette.highlightedText : palette.buttonText
+                                        color: parent.index === row.modelData.actionIndex ? themePalette.highlightedText : themePalette.buttonText
                                     }
                                 }
                             }
