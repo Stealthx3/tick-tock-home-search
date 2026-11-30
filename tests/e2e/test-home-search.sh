@@ -204,6 +204,14 @@ echo "g2_search=$(prop SearchActive)" >>"$r"
 echo "g2_after=$(prop SearchActive),$(prop IsOpen),$(prop Depth)" >>"$r"
 "$TT_FAKE" key 1 sleep 300 key 1 sleep 500
 
+# 7c. Answers (rule 2.47, plate p. 60): a number starts the search like a
+# letter; a sum answers as the best match, and Enter copies it and closes.
+meta_at 500 400
+"$TT_FAKE" type 2+3 sleep 2000
+echo "i_best=$(prop BestMatch)" >>"$r"
+"$TT_FAKE" key 28 sleep 800
+echo "i_after=$(prop IsOpen),$(prop LastAction)" >>"$r"
+
 # 8. Touchpad (KWin's fake pointer reaches Qt as a touchpad): one stroke,
 # pressed at the hub, through Favorites and up to its first app, released.
 meta_at 500 400
@@ -262,6 +270,8 @@ check 'f_action=power.lock$' "Enter did not choose Lock"
 check 'g_action=home.table$' "Meta+T did not quick-select Table"
 check 'g2_search=.*true' "typing x did not open the overlay"
 check 'g2_after=.*false,.*true,.* 2$' "Meta+P in the overlay did not bring back the pie with Power actions open"
+check 'i_best=5$' "a sum did not answer as the best match"
+check 'i_after=.*false,search copied: 5$' "Enter did not copy the answer and close"
 check 'h_action=app.launch app=org.ticktock.Harbormaster$' "the stroke through Favorites did not launch its first app"
 check 'h_started=2$' "Harbormaster did not start from Favorites"
 if [ "$ok" = 1 ]; then
