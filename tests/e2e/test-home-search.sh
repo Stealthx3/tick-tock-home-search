@@ -6,7 +6,8 @@
 # headless nested KWin (kwin_wayland --virtual), with no KWin plugin:
 #   typing in the home pie swaps it for the overlay with grouped KRunner
 #   results, and Enter launches the best match; every home slice that exists
-#   works from the mouse, keyboard and touchpad rows. Also: SummonAnchored,
+#   works from the mouse, keyboard, touchpad and touch screen rows (the pen
+#   row needs a tablet, which KWin's fake input has not). Also: SummonAnchored,
 #   the home pie opened from another component's widget as an anchored fan,
 #   and Menu and Activate for a component that draws the fan itself; the
 #   Windows slice opening the window overview (org.ticktock.Windows).
@@ -274,6 +275,24 @@ echo "h_favorites_direction=$fav" >>"$r"
 echo "h_action=$(prop LastAction)" >>"$r"
 echo "h_started=$(grep -c '^Harbor charts started' "$h/windows.log")" >>"$r"
 
+# 8b. Touch screen (the matrix's touch-screen row, through KWin's fake touch):
+# a tap on Table chooses it; a tap on Power actions opens its ring, a hold
+# goes back (rule 2.10; held at the root's hub, where the release that
+# follows chooses nothing), and taps on Power actions and then Lock choose
+# Lock.
+tap() { "$TT_FAKE" sleep 150 touch-down 0 $1 touch-frame sleep 80 touch-up 0 touch-frame sleep 700; }
+meta_at 500 400
+tap "$(call SlicePoint string:Table)"
+echo "t_tap=$(prop LastAction),$(prop IsOpen)" >>"$r"
+meta_at 500 400
+tap "$(call SlicePoint 'string:Power actions')"
+echo "t_ring=$(prop Depth),$(prop IsOpen)" >>"$r"
+"$TT_FAKE" sleep 150 touch-down 0 500 400 touch-frame sleep 1200 touch-up 0 touch-frame sleep 700
+echo "t_hold=$(prop Depth),$(prop IsOpen)" >>"$r"
+tap "$(call SlicePoint 'string:Power actions')"
+tap "$(call SlicePoint string:Lock)"
+echo "t_lock=$(prop LastAction),$(prop IsOpen)" >>"$r"
+
 # 9. Opened from another component's widget (The Timepiece's clock, rule
 # 4.2): SummonAnchored over D-Bus opens the home pie as the engine's anchored,
 # hubless fan, apex exactly at the point and opening toward the named side;
@@ -516,6 +535,10 @@ check 'p_slices=Apps|Windows|Context (dimmed)|Table|Power actions|Settings|Music
 check 'p_aim=Windows$' "the arrow keys did not aim Windows"
 check 'p_action=windows.overview,.*false$' "choosing Windows did not run the window overview and close"
 check 'p_overview=ShowOverview home|$' "Windows did not call org.ticktock.Windows ShowOverview(home)"
+check 't_tap=home.table,.*false$' "a tap on Table did not choose it"
+check 't_ring=int32 2,.*true$' "a tap on Power actions did not open its ring"
+check 't_hold=int32 1,.*true$' "a touch hold did not go back a level"
+check 't_lock=power.lock,.*false$' "taps on Power actions and Lock did not choose Lock"
 check 'z_meta=home 1\.25$' "Meta did not open the home pie at the zoom remembered under \"home\""
 check 'z_grown=home 1\.\(4\|39\)[0-9]*,home=1\.\(4\|39\)[0-9]*$' "Ctrl+= did not grow the home pie and store it under \"home\" at once"
 check 'z_anchored=home 1\.\(4\|39\)[0-9]*$' "SummonAnchored did not open at the home pie's remembered zoom"
@@ -548,7 +571,7 @@ if [ "${TICKTOCK_EXPECT_RECENT:-0}" = 1 ]; then
     check 'n_started=1$' "Harbormaster did not start from Recent"
 fi
 if [ "$ok" = 1 ]; then
-    echo "ok: typing in the home pie swapped it for the overlay with grouped KRunner results and Enter launched the best match; the home slices worked from the mouse, keyboard and touchpad; SummonAnchored opened the home pie as an anchored, hubless fan, and Menu and Activate served a stroke drawn elsewhere; in a nested kwin_wayland with no KWin plugin"
+    echo "ok: typing in the home pie swapped it for the overlay with grouped KRunner results and Enter launched the best match; the home slices worked from the mouse, keyboard, touchpad and touch screen; SummonAnchored opened the home pie as an anchored, hubless fan, and Menu and Activate served a stroke drawn elsewhere; in a nested kwin_wayland with no KWin plugin"
     exit 0
 fi
 echo "--- app"; grep -v -E 'org.ticktock.input|^ *$' "$home/app.log" | tail -n 30
