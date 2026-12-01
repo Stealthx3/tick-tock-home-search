@@ -267,13 +267,17 @@ echo "i_best=$(prop BestMatch)" >>"$r"
 "$TT_FAKE" key 28 sleep 800
 echo "i_after=$(prop IsOpen),$(prop LastAction)" >>"$r"
 
-# 8. Touchpad (KWin's fake pointer reaches Qt as a touchpad): one stroke,
-# pressed at the hub, through Favorites and up to its first app, released.
+# 8. Touchpad (KWin's fake pointer reaches Qt as a touchpad): the pie
+# navigation rule's held path at each level (tick-tock-pie-engine#39; moving
+# alone never opens or chooses): pressed at the hub, out to Favorites,
+# released (its ring opens there, at the release), then pressed again, up to
+# its first app, released.
 meta_at 500 400
 fav=$(call SliceDirection string:Favorites | awk '{print $NF}')
 stroke="down left"
 for d in 40 90 150 220 290; do stroke="$stroke move $(along "$fav" 500 400 "$d") sleep 40"; done
 tip=$(along "$fav" 500 400 290)
+stroke="$stroke sleep 100 up left sleep 500 down left"
 for d in 50 110 180 260; do stroke="$stroke move $(along 0 ${tip% *} ${tip#* } "$d") sleep 40"; done
 "$TT_FAKE" sleep 200 $stroke up left sleep 1500
 echo "h_favorites_direction=$fav" >>"$r"

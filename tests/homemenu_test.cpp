@@ -106,39 +106,38 @@ std::vector<std::string> idPath(const Menu &menu, const std::vector<std::size_t>
     return out;
 }
 
-// Mouse or touchpad: press at the hub, one stroke through each level, release
-// (node chain; rule 1.9).
+// A stroke at each level (the pie navigation rule, tick-tock-pie-engine#39:
+// hold activate, move to the slice, release; movement alone never selects):
+// pressed at the newest pie's hub, carried out along the slice well past the
+// commit distance, released there. A submenu opens where the release is.
 void stroke(PieStateMachine &pie, const std::vector<std::size_t> &path)
 {
-    Point p = pie.levels().back().geometry.center;
-    pie.pointerPressed(p);
     for (std::size_t leg = 0; leg < path.size(); ++leg) {
         const PieGeometry &g = pie.levels().back().geometry;
         if (g.form == PieForm::List) {
-            break; // a list (more than eight items) is clicked, not stroked
+            return; // a list (more than eight items) is clicked, not stroked
         }
+        const std::size_t depth = pie.levels().size();
         const double angle = g.slices[path[leg]].center;
-        // Well past the commit distance, so that a leg pointing back at the
-        // previous pie runs on past its 16 px parent node, as a flick does.
-        const double reach = g.radius + pie.metrics().commitDistance * pie.zoom() + 80;
+        const double reach = g.radius + pie.metrics().commitDistancePx() + 80;
         const Point start = g.center;
+        Point p = start;
+        pie.pointerPressed(p);
         for (int i = 1; i <= 20; ++i) {
             p = pointAt(start, angle, reach * i / 20.0);
             pie.pointerMoved(p);
-            if (leg + 1 < path.size() && pie.levels().size() > leg + 1) {
-                break;
-            }
+            QCOMPARE(pie.levels().size(), depth); // moving only aims
         }
+        pie.pointerReleased(p);
     }
-    pie.pointerReleased(p);
 }
 
-// Mouse or touchpad after Meta, no button held. Clicks: a click on each
-// slice in turn, inside its band, so hovering there opens nothing; a submenu
-// opens at the click. Hover (the engine's decision 9, 2026-12-01): the pointer
-// carried past the rim and the commit distance opens a submenu where it is,
-// with no click; a leaf is clicked out there, far past the drawn pie (rule
-// 1.12).
+// Mouse or touchpad after Meta, no button held: move to the slice, click
+// (the pie navigation rule). Clicks: on each slice inside its band. Hover:
+// the pointer carried far past the rim and the commit distance, where it only
+// aims (no submenu opens and nothing runs on the move; tick-tock-pie-engine#39
+// overrides #25's hover-open), then a click there, far past the drawn pie
+// (rule 1.12). A submenu opens at the click.
 void clicks(PieStateMachine &pie, const std::vector<std::size_t> &path, bool hover)
 {
     for (std::size_t i : path) {
@@ -157,9 +156,8 @@ void clicks(PieStateMachine &pie, const std::vector<std::size_t> &path, bool hov
             // (a click there goes back a level).
             const Point p = pointAt(g.center, g.slices[i].center, g.radius * (1.6 + 0.3 * double(depth)));
             pie.pointerMoved(p);
-            if (pie.levels().size() > depth) {
-                continue; // a submenu opened on its own
-            }
+            QCOMPARE(pie.levels().size(), depth); // hovering only aims
+            QCOMPARE(pie.aimed().value_or(99), i);
             pie.pointerPressed(p);
             pie.pointerReleased(p);
         } else {
