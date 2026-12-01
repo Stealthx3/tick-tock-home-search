@@ -420,6 +420,34 @@ echo "z_keyed_empty=$(prop Zoom)" >>"$r"
 echo "z_keyed_bad=$(call SummonAnchoredKeyed int32:640 int32:790 string:up string: string:timepiece/home; prop IsOpen)" >>"$r"
 cp "$h/ticktockrc.before" "$XDG_CONFIG_HOME/ticktockrc"
 
+# 12c. One pie at a time (tick-tock-pie-engine docs/one-pie.md): an open
+# home pie owns org.ticktock.ActivePie, and when another pie opens anywhere in
+# the session, it takes that name and the home pie closes as dismissed: the
+# surface hides (and with it the keyboard), the global shortcuts are no longer
+# blocked, nothing runs, and it does not come back. Another process taking the
+# name stands in for that pie, with the pie open and with the search overlay
+# up. Meta opens it again after.
+take_pie() {
+    dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus \
+        org.freedesktop.DBus.RequestName string:org.ticktock.ActivePie uint32:2 >/dev/null 2>&1
+    sleep 0.6
+}
+last=$(prop LastAction)
+meta_at 500 400
+echo "q_open=$(prop IsOpen),$(prop WindowVisible),$(prop ShortcutsBlocked),$(dbus-send --session --print-reply=literal --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner string:org.ticktock.ActivePie 2>/dev/null | tr -d ' ')" >>"$r"
+take_pie
+echo "q_taken=$(prop IsOpen),$(prop WindowVisible),$(prop ShortcutsBlocked)" >>"$r"
+sleep 1
+echo "q_stays=$(prop IsOpen),$(prop WindowVisible),$([ "$(prop LastAction)" = "$last" ] && echo nothing-ran)" >>"$r"
+meta_at 500 400
+"$TT_FAKE" type harb sleep 1500
+echo "q_search=$(prop IsOpen),$(prop SearchActive)" >>"$r"
+take_pie
+echo "q_search_taken=$(prop IsOpen),$(prop WindowVisible),$(prop SearchActive),$(prop ShortcutsBlocked),$([ "$(prop LastAction)" = "$last" ] && echo nothing-ran)" >>"$r"
+meta_at 500 400
+echo "q_again=$(prop IsOpen),$(prop WindowVisible),$(prop SearchActive)" >>"$r"
+"$TT_FAKE" key 1 sleep 600
+
 # 13. Giving back: on SIGTERM (logout) tick-tock-home gives Meta back to the
 # launcher and Meta+T to Edit Tiles, and leaves its own shortcut empty. After
 # a crash (SIGKILL), its record stays; --give-back-shortcuts does nothing in
@@ -484,6 +512,12 @@ check 'a_summon=500,400$' "Meta did not open the home pie at the pointer (500,40
 check 'a_open=.*true' "Meta did not open the home pie"
 check 'a_shape=full [0-9.]* 500,400 hub' "the first home pie was not drawn whole at the pointer (500,400)"
 check 'o_moved=,renamed,FavoriteApps=org.ticktock.Harbormaster,org.ticktock.Tidewatch$' "the old tick-tock-homerc was not moved into ticktockrc [Home]"
+check 'q_open=boolean true,boolean true,boolean true,booleantrue$' "an open home pie does not own org.ticktock.ActivePie"
+check 'q_taken=boolean false,boolean false,boolean false$' "the home pie did not close and let go when another pie opened"
+check 'q_stays=boolean false,boolean false,nothing-ran$' "the home pie ran something or came back after another pie opened"
+check 'q_search=boolean true,boolean true$' "typing did not bring up the search overlay"
+check 'q_search_taken=boolean false,boolean false,boolean false,boolean false,nothing-ran$' "the search overlay did not close when another pie opened"
+check 'q_again=boolean true,boolean true,boolean false$' "Meta did not open the home pie again after another pie had opened"
 check 'a_slices=Apps|Windows (dimmed)|Context (dimmed)|Table|Power actions|Settings|Music (dimmed)|Favorites$' "the home pie's eight slices are not in order"
 check 'b_search=.*true' "typing did not open the search overlay"
 check 'b_query=harb$' "the query is not what was typed"

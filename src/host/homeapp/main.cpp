@@ -153,6 +153,7 @@ class HomeHost : public QObject, protected QDBusContext
     Q_PROPERTY(QString LastSummon READ lastSummon)
     Q_PROPERTY(QString LastAction READ lastAction)
     Q_PROPERTY(bool IsOpen READ isOpen)
+    Q_PROPERTY(bool WindowVisible READ windowVisible)
     Q_PROPERTY(bool SearchActive READ searchActive)
     Q_PROPERTY(QString Query READ query)
     Q_PROPERTY(QString BestMatch READ bestMatch)
@@ -193,6 +194,11 @@ public:
     bool isOpen() const
     {
         return m_controller->property("open").toBool();
+    }
+    // Test hook: the layer surface is shown (it holds the keyboard while it is).
+    bool windowVisible() const
+    {
+        return m_window->isVisible();
     }
     bool searchActive() const
     {
@@ -500,6 +506,11 @@ private Q_SLOTS:
         qInfo("tick-tock-home: %s", qPrintable(m_lastAction));
     }
 
+    // Every close, also another pie taking over (tick-tock-pie-engine
+    // docs/one-pie.md: closed(Dismissed), nothing run): the surface goes, and
+    // with it the exclusive keyboard; the pie's open going false unblocks the
+    // global shortcuts (shortcutowner.h) and resets the search (Home.qml). It
+    // never reopens on its own.
     void onClosed()
     {
         m_window->hide();
