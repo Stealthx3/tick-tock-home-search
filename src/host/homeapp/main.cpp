@@ -64,7 +64,10 @@
 #include <QSocketNotifier>
 #include <QThread>
 #include <QTimer>
+#include <QtMath>
 
+#include <algorithm>
+#include <cmath>
 #include <csignal>
 #include <cstdio>
 #include <sys/socket.h>
@@ -353,6 +356,31 @@ public Q_SLOTS:
             }
         }
         return -1;
+    }
+
+    /// Test hook: a point in the middle of the newest level's slice `label`,
+    /// halfway between its inner edge and its rim, in global compositor
+    /// coordinates ("x y"); empty when there is no such slice. For taps.
+    QString SlicePoint(const QString &label)
+    {
+        const QVariantList levels = m_controller->property("levels").toList();
+        if (levels.isEmpty()) {
+            return {};
+        }
+        const QVariantMap level = levels.last().toMap();
+        const QRect screen = m_window->screen() ? m_window->screen()->geometry() : QRect();
+        for (const QVariant &v : level.value(u"slices"_s).toList()) {
+            const QVariantMap slice = v.toMap();
+            if (slice.value(u"label"_s).toString() != label) {
+                continue;
+            }
+            const double inner = std::max(level.value(u"innerRadius"_s).toDouble(), level.value(u"hubRadius"_s).toDouble());
+            const double r = (inner + level.value(u"radius"_s).toDouble()) / 2;
+            const double a = qDegreesToRadians(slice.value(u"center"_s).toDouble());
+            return u"%1 %2"_s.arg(qRound(screen.x() + level.value(u"x"_s).toDouble() + r * std::sin(a)))
+                .arg(qRound(screen.y() + level.value(u"y"_s).toDouble() - r * std::cos(a)));
+        }
+        return {};
     }
 
     /// Test hook: the slice labels of the newest level, in order, one per line,
