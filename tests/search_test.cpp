@@ -146,6 +146,32 @@ private Q_SLOTS:
         QCOMPARE(a.best()->source, Source::Answers);
     }
 
+    // The plan's "inline answers for arithmetic and units" (rule 2.47): the
+    // unit converter, Qalculate and the date and time runner answer as the
+    // calculator does. A conversion is the best match over an app KRunner
+    // ranks higher, and Enter copies it and closes.
+    void unitsAnswerToo()
+    {
+        QCOMPARE(sourceOfRunner("unitconverter", "Unit Conversion"), Source::Answers);
+        QCOMPARE(sourceOfRunner("krunner_unitconverter", "Unit Conversion"), Source::Answers);
+        QCOMPARE(sourceOfRunner("org.kde.qalculate", "Calculator"), Source::Answers);
+        QCOMPARE(sourceOfRunner("org.kde.datetime", "Date and Time"), Source::Answers);
+
+        const Arrangement a = arrange({app("Kilometers", "org.example.Kilometers", 100, 0),
+                                       krunner("unitconverter", "Unit Conversion", "1,000 m", 60, 0.9, 1),
+                                       krunner("unitconverter", "Unit Conversion", "0.621 mi", 60, 0.8, 2)});
+        QCOMPARE(a.best()->text, std::string("1,000 m"));
+        QCOMPARE(a.best()->source, Source::Answers);
+        QCOMPARE(groups(a).front(), Source::Answers); // the best match's group first
+
+        SearchSession s;
+        s.start("1");
+        s.setArrangement(a);
+        const Outcome o = s.key({Key::Enter, {}});
+        QCOMPARE(o.kind, Outcome::CopyAnswer);
+        QCOMPARE(o.result->text, std::string("1,000 m"));
+    }
+
     // Plate p. 58: typing T finds the home pie's own Table slice, with its
     // quick-select; the home pie's apps are left to KRunner.
     void shellSlicesAreFound()
