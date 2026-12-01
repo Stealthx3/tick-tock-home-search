@@ -52,7 +52,7 @@ if(NOT TARGET TickTock::PieEngineCore)
     # FETCHCONTENT_SOURCE_DIR_TICKTOCKPIEENGINE at a checkout to use that.
     FetchContent_Declare(TickTockPieEngine
         GIT_REPOSITORY https://github.com/Stealthx3/tick-tock-pie-engine.git
-        GIT_TAG 5e0fb05772f34cc8de04125518f10284f233cf3f)
+        GIT_TAG f31d5bb0aa3f3266a7aa9f5de7b5308c6dff119b)
     set(_ticktock_testing ${BUILD_TESTING})
     set(BUILD_TESTING OFF) # the engine's own tests are its project's
     FetchContent_MakeAvailable(TickTockPieEngine)
