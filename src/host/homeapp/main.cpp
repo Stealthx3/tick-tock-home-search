@@ -287,50 +287,19 @@ public Q_SLOTS:
     /// `screen` is the output's name (QScreen::name, as KWin names it), or
     /// empty for the one under the point. Whatever is chosen runs here, as
     /// after Meta. An unknown anchor or screen is an error reply and opens
-    /// nothing.
+    /// nothing. It opens at the home pie's remembered zoom ("home").
     void SummonAnchored(int x, int y, const QString &anchor, const QString &screen)
     {
-        const std::optional<ticktock::pieengine::Anchor> fan = fanToward(anchor.toStdString());
-        if (!fan) {
-            sendErrorReply(QDBusError::InvalidArgs, u"unknown anchor \"%1\" (top, bottom, left, right, top-left, top-right, bottom-left, bottom-right)"_s.arg(anchor));
-            return;
-        }
-        QScreen *target = nullptr;
-        if (screen.isEmpty()) {
-            target = QGuiApplication::screenAt(QPoint(x, y));
-        } else {
-            for (QScreen *s : QGuiApplication::screens()) {
-                if (s->name() == screen) {
-                    target = s;
-                }
-            }
-            if (!target) {
-                sendErrorReply(QDBusError::InvalidArgs, u"no screen \"%1\""_s.arg(screen));
-                return;
-            }
-        }
-        if (isOpen()) {
-            QMetaObject::invokeMethod(m_controller, "dismiss");
-        }
-        m_clock.start();
-        moveTo(target);
-        m_window->show();
-        m_window->requestActivate();
-        const QRect geometry = m_window->screen() ? m_window->screen()->geometry() : QRect();
-        const qreal lx = x - geometry.x();
-        const qreal ly = y - geometry.y();
-        m_lastSummon = u"%1,%2 %3"_s.arg(qRound(lx)).arg(qRound(ly)).arg(anchor);
+        summonAnchored(x, y, anchor, screen, u"home"_s);
+    }
 
-        const QString json = QString::fromStdString(ticktock::pieengine::writeMenu(homeMenu(environment()), false));
-        QVariant ok;
-        QMetaObject::invokeMethod(m_root, "summonHomeFan", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, json), Q_ARG(QVariant, lx), Q_ARG(QVariant, ly),
-                                  Q_ARG(QVariant, int(fan->form)), Q_ARG(QVariant, fan->spanStart), Q_ARG(QVariant, fan->deadRadius));
-        if (!ok.toBool()) {
-            qWarning("tick-tock-home: the home menu was refused: %s", qPrintable(m_controller->property("lastError").toString()));
-            m_window->hide();
-            return;
-        }
-        qInfo("tick-tock-home: home fan toward %s at %d,%d", qPrintable(anchor), qRound(lx), qRound(ly));
+    /// As SummonAnchored, for a fan that is its own element with its own
+    /// remembered zoom (tick-tock-pie-engine docs/zoom.md): `zoomKey` names
+    /// it, such as "timepiece/home" for the home fan opened from The
+    /// Timepiece. Empty: "home", as SummonAnchored.
+    void SummonAnchoredKeyed(int x, int y, const QString &anchor, const QString &screen, const QString &zoomKey)
+    {
+        summonAnchored(x, y, anchor, screen, zoomKey.isEmpty() ? u"home"_s : zoomKey);
     }
 
     /// The home menu as this app would open it now (installed apps,
@@ -511,6 +480,53 @@ private Q_SLOTS:
     }
 
 private:
+    /// SummonAnchored and SummonAnchoredKeyed (D-Bus slots above).
+    void summonAnchored(int x, int y, const QString &anchor, const QString &screen, const QString &zoomKey)
+    {
+        const std::optional<ticktock::pieengine::Anchor> fan = fanToward(anchor.toStdString());
+        if (!fan) {
+            sendErrorReply(QDBusError::InvalidArgs, u"unknown anchor \"%1\" (top, bottom, left, right, top-left, top-right, bottom-left, bottom-right)"_s.arg(anchor));
+            return;
+        }
+        QScreen *target = nullptr;
+        if (screen.isEmpty()) {
+            target = QGuiApplication::screenAt(QPoint(x, y));
+        } else {
+            for (QScreen *s : QGuiApplication::screens()) {
+                if (s->name() == screen) {
+                    target = s;
+                }
+            }
+            if (!target) {
+                sendErrorReply(QDBusError::InvalidArgs, u"no screen \"%1\""_s.arg(screen));
+                return;
+            }
+        }
+        if (isOpen()) {
+            QMetaObject::invokeMethod(m_controller, "dismiss");
+        }
+        m_clock.start();
+        moveTo(target);
+        m_window->show();
+        m_window->requestActivate();
+        const QRect geometry = m_window->screen() ? m_window->screen()->geometry() : QRect();
+        const qreal lx = x - geometry.x();
+        const qreal ly = y - geometry.y();
+        m_lastSummon = u"%1,%2 %3"_s.arg(qRound(lx)).arg(qRound(ly)).arg(anchor);
+
+        const QString json = QString::fromStdString(ticktock::pieengine::writeMenu(homeMenu(environment()), false));
+        QVariant ok;
+        QMetaObject::invokeMethod(m_root, "summonHomeFan", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, json), Q_ARG(QVariant, lx), Q_ARG(QVariant, ly),
+                                  Q_ARG(QVariant, int(fan->form)), Q_ARG(QVariant, fan->spanStart), Q_ARG(QVariant, fan->deadRadius),
+                                  Q_ARG(QVariant, zoomKey));
+        if (!ok.toBool()) {
+            qWarning("tick-tock-home: the home menu was refused: %s", qPrintable(m_controller->property("lastError").toString()));
+            m_window->hide();
+            return;
+        }
+        qInfo("tick-tock-home: home fan toward %s at %d,%d (zoom key %s)", qPrintable(anchor), qRound(lx), qRound(ly), qPrintable(zoomKey));
+    }
+
     /// Puts the hidden window on `screen` (none: where it is).
     void moveTo(QScreen *screen)
     {

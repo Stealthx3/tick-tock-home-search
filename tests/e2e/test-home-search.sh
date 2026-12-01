@@ -378,6 +378,21 @@ call SummonAnchored int32:640 int32:790 string:top string: >/dev/null
 sleep 0.6
 echo "z_anchored=$(prop Zoom)" >>"$r"
 "$TT_FAKE" key 1 sleep 600
+# A fan that is its own element (the home fan opened from The Timepiece)
+# names its key with SummonAnchoredKeyed: it opens at that key's zoom, and
+# zooming it stores there, never under "home". An empty key is "home".
+printf 'timepiece/home=0.8\n' >>"$XDG_CONFIG_HOME/ticktockrc"
+call SummonAnchoredKeyed int32:640 int32:790 string:top string: string:timepiece/home >/dev/null
+sleep 0.6
+echo "z_keyed=$(prop Zoom)" >>"$r"
+"$TT_FAKE" keydown 29 sleep 100 key 13 sleep 100 keyup 29 sleep 600
+echo "z_keyed_grown=$(prop Zoom),$(grep '^timepiece/home=' "$XDG_CONFIG_HOME/ticktockrc"),$(grep '^home=' "$XDG_CONFIG_HOME/ticktockrc")" >>"$r"
+"$TT_FAKE" key 1 sleep 600
+call SummonAnchoredKeyed int32:640 int32:790 string:top string: string: >/dev/null
+sleep 0.6
+echo "z_keyed_empty=$(prop Zoom)" >>"$r"
+"$TT_FAKE" key 1 sleep 600
+echo "z_keyed_bad=$(call SummonAnchoredKeyed int32:640 int32:790 string:up string: string:timepiece/home; prop IsOpen)" >>"$r"
 rm -f "$XDG_CONFIG_HOME/ticktockrc"
 
 # 13. Giving back: on SIGTERM (logout) tick-tock-home gives Meta back to the
@@ -504,6 +519,10 @@ check 'p_overview=ShowOverview home|$' "Windows did not call org.ticktock.Window
 check 'z_meta=home 1\.25$' "Meta did not open the home pie at the zoom remembered under \"home\""
 check 'z_grown=home 1\.\(4\|39\)[0-9]*,home=1\.\(4\|39\)[0-9]*$' "Ctrl+= did not grow the home pie and store it under \"home\" at once"
 check 'z_anchored=home 1\.\(4\|39\)[0-9]*$' "SummonAnchored did not open at the home pie's remembered zoom"
+check 'z_keyed=timepiece/home 0\.8$' "SummonAnchoredKeyed did not open at the zoom remembered under its key"
+check 'z_keyed_grown=timepiece/home 0\.89[0-9]*,timepiece/home=0\.89[0-9]*,home=1\.\(4\|39\)[0-9]*$' "zooming the keyed fan did not store under its own key alone"
+check 'z_keyed_empty=home 1\.\(4\|39\)[0-9]*$' "SummonAnchoredKeyed with an empty key did not open as the home pie"
+check 'z_keyed_bad=boolean false$' "SummonAnchoredKeyed opened with an unknown anchor"
 # Either order of the launcher's keys is its own (KWin 6.6 gives them back as
 # Alt+F1, Meta).
 given='plasmashell/activate application launcher=\(Meta,Alt+F1\|Alt+F1,Meta\)|kwin/Edit Tiles=Meta+T|'

@@ -33,12 +33,13 @@ Window {
     // Opened from another component's widget (The Timepiece's clock): the
     // engine's anchored, hubless fan, apex at (x, y) (rules 4.2, 4.13 to 4.15).
     // Opened by a click on that widget, so in the pointer row's node chain.
-    function summonHomeFan(json, x, y, form, spanStart, deadRadius) {
+    // `zoomKey` is the fan's remembered-zoom key (empty: "home", below).
+    function summonHomeFan(json, x, y, form, spanStart, deadRadius, zoomKey) {
         search.reset()
         homeMenu = json
         area.forceActiveFocus()
         pieInput.summonedAt(PieController.NodeChain)
-        return pie.summonFanJson(json, x, y, form, spanStart, true, deadRadius, PieController.NodeChain, true, false)
+        return pie.summonFanJson(json, x, y, form, spanStart, true, deadRadius, PieController.NodeChain, true, false, zoomKey)
     }
 
     // The newest level's hub: where the field goes.
@@ -47,8 +48,9 @@ Window {
     PieController {
         id: pie
         // Its remembered zoom, an accessibility setting kept per device
-        // (tick-tock-pie-engine docs/zoom.md): every summon here, from Meta
-        // and anchored from another component's widget, is the home pie.
+        // (tick-tock-pie-engine docs/zoom.md): every summon here is the home
+        // pie, unless SummonAnchoredKeyed names another element (the
+        // Timepiece's fan, "timepiece/home").
         zoomKey: "home"
         // The output's size, not the window's: the layer surface covers the
         // whole output, but until the compositor's first configure after
