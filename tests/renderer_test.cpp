@@ -9,13 +9,21 @@
 #include <homemenu.h>
 #include <menuformat.h>
 
+#ifdef TICKTOCK_HOMESEARCH_HAS_KSERVICE
+#include <KSycoca>
+#endif
+
+#include <QDir>
+#include <QFile>
 #include <QQmlComponent>
+#include <QStandardPaths>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QSignalSpy>
 #include <QTest>
 
 using namespace ticktock::homesearch;
+using namespace Qt::StringLiterals;
 
 class RendererTest : public QObject
 {
@@ -35,6 +43,8 @@ class RendererTest : public QObject
 private Q_SLOTS:
     void initTestCase()
     {
+        // A test app for plain text in the test's own data folder (Open with).
+        QStandardPaths::setTestModeEnabled(true);
         m_engine.addImportPath(QStringLiteral(QML_IMPORT_DIR));
         QQmlComponent c(&m_engine);
         c.setData(R"(
@@ -171,6 +181,71 @@ private Q_SLOTS:
         key(Qt::Key_S, QStringLiteral("s"));
         QTRY_VERIFY(m_search->property("bestText").toString() != QStringLiteral("Share")); // the whole system now
         QMetaObject::invokeMethod(m_search, "reset");
+    }
+
+    // Typed into a context pie over a file: the apps that open it, after
+    // its own actions, as "Open with"; Enter asks the host to open the file
+    // with the chosen app (rule 2.48; the integration session's call of
+    // 2026-12-01).
+    void openWith()
+    {
+#ifndef TICKTOCK_HOMESEARCH_HAS_KSERVICE
+        QSKIP("built without KService: no Open with group");
+#else
+        const QString apps = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/applications"_s;
+        QVERIFY(QDir().mkpath(apps));
+        QFile desktop(apps + u"/org.ticktock.Quillwort.desktop"_s);
+        QVERIFY(desktop.open(QIODevice::WriteOnly));
+        desktop.write("[Desktop Entry]\nType=Application\nName=Quillwort\nGenericName=Tidemark Editor\nExec=true %F\nMimeType=text/plain;\n");
+        desktop.close();
+        // KService builds its cache from the XDG menu; a container may have
+        // none (a Plasma system always does), so the test brings its own.
+        const QString menus = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + u"/menus"_s;
+        QVERIFY(QDir().mkpath(menus));
+        const QByteArray xdgMenu =
+            "<!DOCTYPE Menu PUBLIC \"-//freedesktop//DTD Menu 1.0//EN\" \"http://www.freedesktop.org/standards/menu-spec/menu-1.0.dtd\">\n"
+            "<Menu><Name>Applications</Name><DefaultAppDirs/><DefaultDirectoryDirs/><Include><All/></Include></Menu>\n";
+        const QStringList names = {QString(qEnvironmentVariable("XDG_MENU_PREFIX") + u"applications.menu"_s), u"applications.menu"_s};
+        for (const QString &name : names) {
+            QFile m(menus + u'/' + name);
+            QVERIFY(m.open(QIODevice::WriteOnly));
+            m.write(xdgMenu);
+        }
+        KSycoca::self()->ensureCacheValid();
+
+        const QString file = QDir::temp().filePath(u"tide-notes.txt"_s);
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("high water 06:12\n");
+        f.close();
+        const QString url = QUrl::fromLocalFile(file).toString();
+        const char *menu = R"({"format":"org.ticktock.menu","version":1,"menu":{"id":"file","label":"tide-notes.txt","items":[
+            {"id":"share","label":"Share","action":{"type":"file.share","args":{}}}]}})";
+        QSignalSpy spy(m_search, SIGNAL(openWithRequested(QString, QStringList)));
+        QMetaObject::invokeMethod(m_search, "start", Q_ARG(QString, u"q"_s), Q_ARG(QString, u"tide-notes.txt"_s),
+                                  Q_ARG(QString, QString::fromLatin1(menu)), Q_ARG(QStringList, QStringList{url}));
+        QTRY_COMPARE(m_search->property("bestText").toString(), u"Quillwort"_s);
+        QCOMPARE(m_search->property("groups").toList().first().toMap().value(u"title"_s).toString(), u"Open with"_s);
+        // The generic name finds it too.
+        key(Qt::Key_Backspace);
+        for (const QChar c : u"tidem"_s) {
+            key(Qt::Key(c.toUpper().unicode()), QString(c));
+        }
+        QTRY_COMPARE(m_search->property("bestText").toString(), u"Quillwort"_s);
+        key(Qt::Key_Return);
+        QCOMPARE(spy.size(), 1);
+        QCOMPARE(spy.first().at(0).toString(), u"org.ticktock.Quillwort"_s);
+        QCOMPARE(spy.first().at(1).toStringList(), QStringList{url});
+        QVERIFY(!m_search->property("active").toBool());
+
+        // Without the chip (no target), no Open with group.
+        QMetaObject::invokeMethod(m_search, "start", Q_ARG(QString, u"q"_s), Q_ARG(QString, QString()), Q_ARG(QString, QString()),
+                                  Q_ARG(QStringList, QStringList{url}));
+        QTest::qWait(100);
+        QVERIFY(m_search->property("bestText").toString() != u"Quillwort"_s);
+        QMetaObject::invokeMethod(m_search, "reset");
+        QFile::remove(file);
+#endif
     }
 
     // The search plates are drawn at 1080p: on a lower screen they shrink

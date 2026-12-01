@@ -159,6 +159,11 @@ Arrangement arrange(std::vector<Result> ranked)
     });
     if (!best) {
         best = firstEnabled([](const Result &r) {
+            return r.source == Source::OpenWith;
+        });
+    }
+    if (!best) {
+        best = firstEnabled([](const Result &r) {
             return r.source == Source::Answers;
         });
     }
@@ -487,6 +492,60 @@ Outcome SearchSession::key(const Key &key)
         return {Outcome::Moved, std::nullopt, -1};
     }
     return {};
+}
+
+std::vector<Result> searchOpenWith(const std::vector<OpenWithApp> &apps, const std::string &query)
+{
+    const std::string q = lower(query);
+    if (q.empty()) {
+        return {};
+    }
+    auto score = [&q](const std::string &text) {
+        const std::string t = lower(text);
+        if (startsWith(t, q)) {
+            return 0;
+        }
+        if (t.find(" " + q) != std::string::npos) {
+            return 1;
+        }
+        if (t.find(q) != std::string::npos) {
+            return 2;
+        }
+        return -1;
+    };
+    struct Found {
+        int score;
+        Result result;
+    };
+    std::vector<Found> found;
+    for (const OpenWithApp &app : apps) {
+        int sc = score(app.name);
+        if (sc < 0) {
+            sc = score(app.genericName);
+            if (sc >= 0) {
+                sc += 3; // the generic name after every name
+            }
+        }
+        if (sc < 0) {
+            continue;
+        }
+        Result r;
+        r.source = Source::OpenWith;
+        r.text = app.name;
+        r.subtext = app.genericName;
+        r.icon = app.icon;
+        r.appId = app.id;
+        found.push_back({sc, std::move(r)});
+    }
+    std::stable_sort(found.begin(), found.end(), [](const Found &a, const Found &b) {
+        return a.score < b.score;
+    });
+    std::vector<Result> out;
+    for (std::size_t i = 0; i < found.size(); ++i) {
+        found[i].result.sourceRow = int(i);
+        out.push_back(std::move(found[i].result));
+    }
+    return out;
 }
 
 } // namespace ticktock::homesearch

@@ -62,8 +62,11 @@ public:
     Q_INVOKABLE QString combination(int key, int modifiers) const;
 
     /// Opens the field with the typed character. A context pie passes its
-    /// target's name and its own menu document (rule 2.48).
-    Q_INVOKABLE void start(const QString &text, const QString &targetLabel = QString(), const QString &targetMenu = QString());
+    /// target's name and its own menu document (rule 2.48), and for files
+    /// their URLs: the apps that open them make the "Open with" group (with
+    /// KService in the build; openWithRequested runs one).
+    Q_INVOKABLE void start(const QString &text, const QString &targetLabel = QString(), const QString &targetMenu = QString(),
+                           const QStringList &targetUrls = QStringList());
     /// The overlay's keys. Returns false for combinations with Ctrl, Alt or
     /// Meta, which still select the pie's slices (rule 2.44): the caller
     /// offers them to the pie.
@@ -100,6 +103,9 @@ Q_SIGNALS:
     /// A slice of the shell's pies or of the target was chosen: the host runs
     /// its action as if the slice had been chosen in the pie.
     void sliceRequested(const QStringList &path, const QString &actionType, const QVariantMap &actionArgs);
+    /// An "Open with" result was chosen: the host opens `urls` with the app
+    /// `app` (a desktop file id, without ".desktop").
+    void openWithRequested(const QString &app, const QStringList &urls);
     /// A KRunner result ran (for logs and tests).
     void ran(const QString &group, const QString &text);
     /// An answer was copied (rule 2.47).
@@ -118,6 +124,8 @@ private:
     QString m_shellJson;
     std::optional<ticktock::pieengine::Menu> m_shell;
     std::optional<ticktock::pieengine::Menu> m_target;
+    QStringList m_targetUrls;
+    std::vector<ticktock::homesearch::OpenWithApp> m_openWith;
     QPointer<QObject> m_windowInfo;
     QHash<QString, QString> m_windowApps;
     QTimer m_rebuild;

@@ -31,6 +31,11 @@ if(TICKTOCK_BUILD_RENDERER)
         TEST_NAME tick-tock-home-search.renderer.overlay
         LINK_LIBRARIES Qt6::Quick Qt6::Test TickTock::HomeSearchCore)
     target_compile_definitions(tick-tock-home-search.renderer.overlay PRIVATE QML_IMPORT_DIR="${CMAKE_BINARY_DIR}/bin")
+    find_package(KF6Service ${KF_MIN_VERSION} QUIET)
+    if(TARGET KF6::Service)
+        target_link_libraries(tick-tock-home-search.renderer.overlay KF6::Service)
+        target_compile_definitions(tick-tock-home-search.renderer.overlay PRIVATE TICKTOCK_HOMESEARCH_HAS_KSERVICE)
+    endif()
     set_tests_properties(tick-tock-home-search.renderer.overlay PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     add_dependencies(tick-tock-home-search.renderer.overlay TickTockHomeSearchQml)
 

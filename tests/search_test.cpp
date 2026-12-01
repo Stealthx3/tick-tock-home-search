@@ -237,6 +237,52 @@ private Q_SLOTS:
         QCOMPARE(groups(a), (std::vector<Source>{Source::Target, Source::Apps}));
     }
 
+    // Typed into a context pie over files: the apps that open them, as the
+    // "Open with" group, after the target's own actions and before the rest;
+    // the preferred app first among names that match alike.
+    void openWithAfterTheTarget()
+    {
+        const std::vector<OpenWithApp> apps = {
+            {"org.kde.okular", "Okular", "Document Viewer", "okular"},
+            {"org.kde.kate", "Kate", "Advanced Text Editor", "kate"},
+            {"org.kde.kwrite", "KWrite", "Text Editor", "kwrite"},
+            {"firefox", "Firefox", "Web Browser", "firefox"},
+        };
+        const std::vector<Result> k = searchOpenWith(apps, "k");
+        QCOMPARE(k.size(), 3u);
+        QCOMPARE(k[0].text, std::string("Kate")); // the system's order among equals
+        QCOMPARE(k[0].appId, std::string("org.kde.kate"));
+        QCOMPARE(k[1].text, std::string("KWrite"));
+        QCOMPARE(k[2].text, std::string("Okular")); // contains it: last
+        const std::vector<Result> text = searchOpenWith(apps, "text");
+        QCOMPARE(text.size(), 2u); // by generic name: one that starts with it first
+        QCOMPARE(text[0].text, std::string("KWrite"));
+        QCOMPARE(text[1].text, std::string("Kate"));
+        QCOMPARE(text[1].subtext, std::string("Advanced Text Editor"));
+        QVERIFY(searchOpenWith(apps, "").empty());
+        QVERIFY(searchOpenWith(apps, "zzz").empty());
+
+        // No action of the target matches "ka": Open with's Kate is the best
+        // match, over an app KRunner ranks higher.
+        std::vector<Result> ranked = {app("Kalzium", "org.kde.kalzium", 100, 0)};
+        const std::vector<Result> ka = searchOpenWith(apps, "ka");
+        ranked.insert(ranked.begin(), ka.begin(), ka.end());
+        const Arrangement a = arrange(ranked);
+        QCOMPARE(a.best()->text, std::string("Kate"));
+        QCOMPARE(groups(a), (std::vector<Source>{Source::OpenWith, Source::Apps}));
+        QCOMPARE(a.groups.front().title, std::string("Open with"));
+
+        // A matching action of the target still comes first.
+        Result share;
+        share.source = Source::Target;
+        share.text = "Kalimba share";
+        std::vector<Result> withTarget = {share};
+        withTarget.insert(withTarget.end(), ranked.begin(), ranked.end());
+        const Arrangement b = arrange(withTarget);
+        QCOMPARE(b.best()->text, std::string("Kalimba share"));
+        QCOMPARE(groups(b), (std::vector<Source>{Source::Target, Source::OpenWith, Source::Apps}));
+    }
+
     void disabledIsNeverBest()
     {
         Result off = app("Gone", "org.gone", 100, 0);
