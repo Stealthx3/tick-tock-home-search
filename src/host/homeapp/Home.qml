@@ -46,7 +46,11 @@ Window {
 
     PieController {
         id: pie
-        screen: Qt.rect(0, 0, win.width, win.height)
+        // The output's size, not the window's: the layer surface covers the
+        // whole output, but until the compositor's first configure after
+        // start the window is still 0 by 0, and the first pie was laid out
+        // into that (clamped to a corner).
+        screen: Qt.rect(0, 0, win.screen ? win.screen.width : win.width, win.screen ? win.screen.height : win.height)
         onClosed: search.reset()
     }
     PieView {

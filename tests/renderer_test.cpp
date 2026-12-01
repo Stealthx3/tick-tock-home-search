@@ -173,6 +173,45 @@ private Q_SLOTS:
         QMetaObject::invokeMethod(m_search, "reset");
     }
 
+    // The search plates are drawn at 1080p: on a lower screen they shrink
+    // with it, to 0.8 at least (PLACEHOLDER); the results stay on the screen,
+    // above the field when the pie was near the bottom.
+    void platesFitTheScreen()
+    {
+        auto *overlay = m_root->property("overlay").value<QQuickItem *>();
+        QCOMPARE(overlay->property("plateScale").toReal(), 0.8); // 800 high
+        QCOMPARE(overlay->property("fieldWidth").toReal(), 680 * 0.8);
+        m_root->setProperty("height", 1080);
+        QCOMPARE(overlay->property("plateScale").toReal(), 1.0);
+        QCOMPARE(overlay->property("fieldWidth").toReal(), 680.0);
+        m_root->setProperty("height", 1440);
+        QCOMPARE(overlay->property("plateScale").toReal(), 1.0);
+        m_root->setProperty("height", 800);
+
+        overlay->setProperty("hubY", 790);
+        QMetaObject::invokeMethod(m_search, "start", Q_ARG(QString, QStringLiteral("t")), Q_ARG(QString, QString()), Q_ARG(QString, QString()));
+        QTRY_COMPARE(m_search->property("bestText").toString(), QStringLiteral("Table"));
+        auto *field = overlay->findChild<QQuickItem *>(QStringLiteral("field"));
+        auto *results = overlay->findChild<QQuickItem *>(QStringLiteral("results"));
+        QVERIFY(field && results);
+        QCOMPARE(field->y() + field->height(), 800.0);
+        const QVariantMap layout = results->property("layout").toMap();
+        QVERIFY2(results->height() > 0,
+                 qPrintable(QStringLiteral("list %1, room above %2, below %3, field at %4, groups %5")
+                                .arg(layout.value(QStringLiteral("total")).toReal())
+                                .arg(results->property("roomAbove").toReal())
+                                .arg(results->property("roomBelow").toReal())
+                                .arg(field->y())
+                                .arg(m_search->property("groups").toList().size())));
+        QVERIFY(results->y() >= 0);
+        QVERIFY(results->y() + results->height() <= field->y());
+
+        overlay->setProperty("hubY", 400);
+        QVERIFY(results->y() >= field->y() + field->height());
+        QVERIFY(results->y() + results->height() <= 800);
+        QVERIFY(key(Qt::Key_Escape));
+    }
+
     void cleanupTestCase()
     {
         // KRunner starts its runners in threads; one of them (recent
