@@ -415,6 +415,16 @@ echo "p_aim=$(prop AimedLabel)" >>"$r"
 echo "p_action=$(prop LastAction),$(prop IsOpen)" >>"$r"
 echo "p_overview=$(cat "$h/overview.log" 2>/dev/null | tr '\n' '|')" >>"$r"
 
+# 12a. Context (rule 1.5) once the context pies run (the same stand-in owns
+# org.ticktock.ContextPies): a click on it closes the home pie and asks for
+# the context pie of what is where the home pie was, with the input in use
+# (context-pies' ShowContextAt).
+meta_at 500 400
+click_on "$(call SlicePoint string:Context)"
+echo "k_action=$(prop LastAction),$(prop IsOpen)" >>"$r"
+sleep 0.5
+echo "k_call=$(grep '^ShowContextAt' "$h/overview.log")" >>"$r"
+
 # 12b. The home pie remembers its own zoom, an accessibility setting kept per
 # device (tick-tock-pie-engine docs/zoom.md), under the key "home": a size
 # stored there is where the next summon starts, from Meta and from
@@ -567,6 +577,8 @@ check 'x_search=boolean true,boolean true,boolean true,tidewatch,640,300$' "Sear
 check 'x_best=Tide tables$' "Search over D-Bus did not find the open window"
 check 'x_esc=boolean false,boolean true$' "Esc after Search did not bring back the home pie"
 check 'x_empty=|boolean false$' "Search with empty text opened something"
+check 'k_action=home.context at=500,400 input=[a-z]*,boolean false$' "Context did not close the home pie and ask for the context pie at 500,400"
+check 'k_call=ShowContextAt 500 400 [a-z][a-z]*$' "Context did not call org.ticktock.ContextPies ShowContextAt(500, 400, input)"
 check 'a_slices=Apps|Windows (dimmed)|Context (dimmed)|Table|Power actions|Settings|Music (dimmed)|Favorites$' "the home pie's eight slices are not in order"
 check 'b_search=.*true' "typing did not open the search overlay"
 check 'b_query=harb$' "the query is not what was typed"
@@ -621,7 +633,7 @@ else
     echo "note: no input settings page is installed here; Settings > Input is dimmed"
     check 'o_input=.*false,' "Settings > Input ran while dimmed"
 fi
-check 'p_slices=Apps|Windows|Context (dimmed)|Table|Power actions|Settings|Music (dimmed)|Favorites$' "Windows is not enabled while tick-tock-windows runs"
+check 'p_slices=Apps|Windows|Context|Table|Power actions|Settings|Music (dimmed)|Favorites$' "Windows and Context are not enabled while tick-tock-windows and the context pies run"
 check 'p_aim=Windows$' "the arrow keys did not aim Windows"
 check 'p_action=windows.overview,.*false$' "choosing Windows did not run the window overview and close"
 check 'p_overview=ShowOverview home|$' "Windows did not call org.ticktock.Windows ShowOverview(home)"

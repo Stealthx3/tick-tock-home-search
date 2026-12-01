@@ -52,6 +52,8 @@
 #include <QDBusContext>
 #include <QDBusError>
 #include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QDBusReply>
 #include <QDBusServiceWatcher>
 #include <QDBusVariant>
@@ -288,6 +290,7 @@ public Q_SLOTS:
         const qreal lx = x - screen.x();
         const qreal ly = y - screen.y();
         m_lastSummon = u"%1,%2"_s.arg(qRound(lx)).arg(qRound(ly));
+        m_homePoint = QPoint(x, y);
         // Through the input layer, so the keyboard row's Meta binding decides
         // the pie mode (tick-tock-input, docs/matrix-data.md).
         QMetaObject::invokeMethod(m_input, "modifierTapped", Q_ARG(QString, u"Meta"_s), Q_ARG(qreal, lx), Q_ARG(qreal, ly));
@@ -496,6 +499,25 @@ private Q_SLOTS:
             QDBusMessage call = QDBusMessage::createMethodCall(u"org.ticktock.Windows"_s, u"/Windows"_s, u"org.ticktock.Windows"_s, u"ShowOverview"_s);
             call << u"home"_s;
             QDBusConnection::sessionBus().asyncCall(call);
+        } else if (type == QLatin1String(actions::ShowContext)) {
+            // tick-tock-context-pies' ShowContextAt (agreed 2026-12-01): the
+            // context pie of what is at the home pie's spot, opened there; for
+            // the keyboard, of the focused item. Its reply comes late (up to
+            // about 1.5 s), so it is not waited for. Interpretation: with
+            // nothing there that gives a menu, nothing opens.
+            const QString input = m_input->property("activeInput").toString();
+            m_lastAction += u" at=%1,%2 input=%3"_s.arg(m_homePoint.x()).arg(m_homePoint.y()).arg(input);
+            QDBusMessage call = QDBusMessage::createMethodCall(u"org.ticktock.ContextPies"_s, u"/ContextPies"_s, u"org.ticktock.ContextPies"_s,
+                                                               u"ShowContextAt"_s);
+            call << m_homePoint.x() << m_homePoint.y() << input;
+            auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call, 3000), this);
+            connect(watcher, &QDBusPendingCallWatcher::finished, this, [](QDBusPendingCallWatcher *w) {
+                const QDBusPendingReply<bool> reply = *w;
+                if (reply.isError() || !reply.value()) {
+                    qInfo("tick-tock-home: Context: no context pie there%s", reply.isError() ? qPrintable(u" ("_s + reply.error().message() + u')') : "");
+                }
+                w->deleteLater();
+            });
         } else if (type == QLatin1String(actions::ShowTable)) {
             // Interpretation: until tick-tock-table exists, the Table is
             // Plasma's desktop, and KWin shows it.
@@ -581,6 +603,7 @@ private:
         const qreal lx = x - geometry.x();
         const qreal ly = y - geometry.y();
         m_lastSummon = u"%1,%2 %3"_s.arg(qRound(lx)).arg(qRound(ly)).arg(anchor);
+        m_homePoint = QPoint(x, y);
 
         const QString json = QString::fromStdString(ticktock::pieengine::writeMenu(homeMenu(environment()), false));
         QVariant ok;
@@ -638,6 +661,8 @@ private:
         env.recentApps = recentApps(env.recentKnown);
         env.windowOverview = QDBusConnection::sessionBus().interface()
             && QDBusConnection::sessionBus().interface()->isServiceRegistered(u"org.ticktock.Windows"_s).value();
+        env.contextPies = QDBusConnection::sessionBus().interface()
+            && QDBusConnection::sessionBus().interface()->isServiceRegistered(u"org.ticktock.ContextPies"_s).value();
 
         if (const KService::Ptr fm = KApplicationTrader::preferredService(u"inode/directory"_s)) {
             env.fileManager = appIdOf(fm).toStdString();
@@ -680,6 +705,7 @@ private:
     SessionManagement m_session;
     QElapsedTimer m_clock;
     QString m_lastSummon;
+    QPoint m_homePoint; ///< Where the home pie was summoned, global compositor coordinates (Context).
     QString m_lastAction;
 };
 
