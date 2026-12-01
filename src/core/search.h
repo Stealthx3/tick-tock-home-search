@@ -31,8 +31,8 @@ namespace ticktock::homesearch
 /// web last. Other runners' results sit just before the web (interpretation).
 enum class Source { Target, OpenWith, Windows, Apps, Files, Settings, Shell, Answers, Other, Web };
 
-/// The group's heading. PLACEHOLDER wording; the plates name the groups but
-/// draw no headings' text.
+/// The group's heading. The plates name the groups but draw no headings'
+/// text; this wording is kept by the maintainer's decision of 2026-12-01.
 std::string sourceTitle(Source source);
 
 /// Which source a KRunner result belongs to, from its runner's id and its

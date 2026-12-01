@@ -12,9 +12,10 @@
 // 1080p: width 680; field 64 high with a 48 px inner part; corner radius 22;
 // rows 34 for a group heading, 58 normal, 92 big (the best match:
 // interpretation), 112 with its actions; icon tile 38 at radius 10; query
-// text 26, title 19 at weight 600, subtitle 14. PLACEHOLDER (proposal, for
-// the maintainer to refine): on a screen less than 1080 logical px high they
-// shrink with its height, to no less than 0.8 of the plates (plateScale);
+// text 26, title 19 at weight 600, subtitle 14. On a screen less than 1080
+// logical px high they shrink with its height, to no less than 0.8 of the
+// plates (plateScale): PLACEHOLDER kept by the maintainer's decision of
+// 2026-12-01 until the artbook draws a small-screen plate;
 // the results stay in the room beside the field and scroll with the
 // selection. Qt scales logical px on high-density screens.
 //
@@ -68,7 +69,7 @@ Item {
     }
 
     // The search plates (artbook 5.13), drawn at 1080p; smaller on a lower
-    // screen (PLACEHOLDER, see above).
+    // screen (PLACEHOLDER kept until a small-screen plate, see above).
     readonly property real plateScale: height > 0 ? Math.max(0.8, Math.min(1, height / 1080)) : 1
     readonly property real fieldWidth: 680 * plateScale
     readonly property real fieldHeight: 64 * plateScale
