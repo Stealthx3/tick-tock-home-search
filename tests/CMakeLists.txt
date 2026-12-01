@@ -17,6 +17,13 @@ foreach(_test homemenu search)
         LINK_LIBRARIES TickTock::HomeSearchCore TickTock::PieEngineCore Qt6::Test)
 endforeach()
 
+# The host's settings: ticktockrc [Home], and the move from tick-tock-homerc.
+if(TARGET tick-tock-home-settings)
+    ecm_add_test(settings_test.cpp
+        TEST_NAME tick-tock-home-search.host.settings
+        LINK_LIBRARIES tick-tock-home-settings Qt6::Test)
+endif()
+
 # The renderer: the search controller on KRunner, offscreen.
 if(TICKTOCK_BUILD_RENDERER)
     find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Quick)

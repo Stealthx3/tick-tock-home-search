@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: Tick-Tock contributors
+SPDX-License-Identifier: GPL-2.0-or-later
+
+tick-tock-home's settings: group [Home] of the shell's one settings file,
+~/.config/ticktockrc (the maintainer's decision 18 of 2026-12-01: KConfigXT
+classes, one file, one group per component). The taken-shortcuts record sits
+in [Home][TakenShortcuts], written by shortcutowner.cpp through this class's
+config, since its subgroups are named by the actions it took.
+-->
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+                          http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name="ticktockrc"/>
+  <group name="Home">
+    <entry name="FavoriteApps" type="StringList">
+      <label>The Favorites ring's apps, by desktop entry id, clockwise from the top.</label>
+      <!-- PLACEHOLDER: a new person's favorites, those of them installed
+           (docs/status.md, open point 6). -->
+      <default>org.kde.dolphin,org.kde.konsole,firefox,org.kde.kate,systemsettings</default>
+    </entry>
+  </group>
+</kcfg>

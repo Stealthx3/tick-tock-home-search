@@ -3,6 +3,8 @@
 
 #include "shortcutowner.h"
 
+#include "homesettings.h"
+
 #include <KConfigGroup>
 #include <KSharedConfig>
 
@@ -95,7 +97,9 @@ bool sameAction(const QStringList &a, const QStringList &b)
 
 KConfigGroup recordGroup()
 {
-    return KSharedConfig::openConfig(u"tick-tock-homerc"_s)->group(u"TakenShortcuts"_s);
+    // ticktockrc [Home][TakenShortcuts] (homesettings.kcfg), one subgroup per
+    // action, so written through the settings class's config.
+    return HomeSettings::self()->sharedConfig()->group(u"Home"_s).group(u"TakenShortcuts"_s);
 }
 
 QString recordName(const QStringList &actionId)
@@ -209,7 +213,7 @@ void ShortcutOwner::takeOver()
 bool ShortcutOwner::giveBack()
 {
     if (!available()) {
-        qWarning("tick-tock-home: kglobalaccel is not running; the taken shortcuts stay written down in tick-tock-homerc");
+        qWarning("tick-tock-home: kglobalaccel is not running; the taken shortcuts stay written down in ticktockrc [Home][TakenShortcuts]");
         return false;
     }
     KConfigGroup record = recordGroup();
