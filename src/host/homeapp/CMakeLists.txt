@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 # tick-tock-home: the home pie and its search overlay, opened by Meta (see
-# main.cpp). It loads the QML modules org.ticktock.pieengine, org.ticktock.input
-# and org.ticktock.homesearch at run time.
+# main.cpp). It loads the QML modules org.ticktock.pieengine, org.ticktock.input,
+# org.ticktock.controls (the A to Z reel), org.ticktock.themes and
+# org.ticktock.homesearch at run time.
 # Its settings: ticktockrc [Home] through a KConfigXT class (homesettings.kcfg),
 # and the one-time move of the old tick-tock-homerc (settingsmigration.h). A
 # library of its own so tests/settings_test.cpp can use it.

@@ -11,6 +11,7 @@ import org.ticktock.pieengine
 import org.ticktock.input
 import org.ticktock.homesearch
 import org.ticktock.themes
+import org.ticktock.controls
 
 Window {
     id: win
@@ -19,6 +20,7 @@ Window {
     visible: false
 
     property alias controller: pie
+    property alias controls: controls
     property alias input: area
     property alias search: search
     property string homeMenu: ""
@@ -59,14 +61,30 @@ Window {
         screen: Qt.rect(0, 0, win.screen ? win.screen.width : win.width, win.screen ? win.screen.height : win.height)
         onClosed: search.reset()
     }
+    // The controls in the pie's place (tick-tock-controls): a level of more
+    // than eight items, All apps and a long Apps group, opens as the A to Z
+    // reel instead of the engine's list (rules 2.15 and 2.21).
+    ControlHost {
+        id: controls
+        pie: pie
+    }
     PieView {
         anchors.fill: parent
         controller: pie
         look: ActiveTheme.look // Ember by default (tick-tock-themes)
         visible: !search.active
     }
-    // Stands between the input layer and the pie: while the overlay is up,
-    // the pie keeps its aim and mode (rule 2.49), so its input waits.
+    ControlLayer {
+        anchors.fill: parent
+        host: controls
+        motionScale: AnimationSpeed.motionScale
+        // Typing over a reel searches, as over the pie (rule 2.44;
+        // interpretation, docs/status.md): it waits under the overlay too.
+        visible: !search.active
+    }
+    // Stands between the input layer and the controls (which pass the pie's
+    // input on to it): while the overlay is up, the pie keeps its aim and
+    // mode (rule 2.49), so its input waits.
     QtObject {
         id: pieInput
         readonly property bool open: pie.open
@@ -75,7 +93,7 @@ Window {
         property int mode: PieController.NodeChain
         function settle() {
             if (pie.mode !== mode) {
-                pie.mode = mode
+                controls.mode = mode
             }
         }
         function summonedAt(summonMode: int) {
@@ -87,15 +105,22 @@ Window {
                 return
             }
             settle()
-            pie.pointerMoved(x, y)
+            controls.pointerMoved(x, y)
         }
-        function pointerPressed(x: real, y: real) { if (!held) { settle(); pie.pointerPressed(x, y) } }
-        function pointerReleased(x: real, y: real) { if (!held) { settle(); pie.pointerReleased(x, y) } }
-        function step(delta: int) { if (!held) { settle(); pie.step(delta) } }
-        function select() { if (!held) { settle(); pie.select() } }
-        function back() { if (!held) { settle(); pie.back() } }
-        function zoomBy(notches: int) { if (!held) { settle(); pie.zoomBy(notches) } }
-        function quickSelect(shortcut: string): bool { settle(); return pie.quickSelect(shortcut) }
+        function pointerPressed(x: real, y: real) { if (!held) { settle(); controls.pointerPressed(x, y) } }
+        function pointerReleased(x: real, y: real) { if (!held) { settle(); controls.pointerReleased(x, y) } }
+        function step(delta: int) { if (!held) { settle(); controls.step(delta) } }
+        function select() { if (!held) { settle(); controls.select() } }
+        function back() { if (!held) { settle(); controls.back() } }
+        function zoomBy(notches: int) { if (!held) { settle(); controls.zoomBy(notches) } }
+        function quickSelect(shortcut: string): bool { settle(); return controls.quickSelect(shortcut) }
+        // A control's own input (the reel's spin and letters).
+        function turn(notches: real) { if (!held) { controls.turn(notches) } }
+        function twist(degrees: real) { if (!held) { controls.twist(degrees) } }
+        function jump(delta: int) { if (!held) { controls.jump(delta) } }
+        function aim(angle: real, tilt: real) { if (!held) { controls.aim(angle, tilt) } }
+        function pull(amount: real) { if (!held) { controls.pull(amount) } }
+        function step2(delta: int) { if (!held) { controls.step2(delta) } }
     }
     PieInputArea {
         id: area
@@ -129,7 +154,7 @@ Window {
         // runs and the pie closes; a submenu opens, so the pie comes back
         // with it.
         onQuickSelect: (combination) => {
-            if (pie.quickSelect(combination) && pie.open) {
+            if (controls.quickSelect(combination) && pie.open) {
                 search.reset()
                 area.forceActiveFocus()
             }

@@ -52,6 +52,9 @@ endif()
 # below, with the input layer's matrix.
 set(TICKTOCK_PIEENGINE_QML_DIR "" CACHE PATH "Folder holding the org.ticktock.pieengine QML module, for the end-to-end test")
 set(TICKTOCK_INPUT_QML_DIR "" CACHE PATH "Folder holding the org.ticktock.input QML module, for the end-to-end test")
+# org.ticktock.controls (the A to Z reel in the home pie): in the integration
+# build it is in this build's bin folder; otherwise give its folder here.
+set(TICKTOCK_CONTROLS_QML_DIR "" CACHE PATH "Folder holding the org.ticktock.controls QML module, for the end-to-end test")
 set(TICKTOCK_INPUT_MATRIX "" CACHE FILEPATH "tick-tock-input's data/desktop-release1.json, for the end-to-end test")
 if(NOT TICKTOCK_INPUT_MATRIX AND ticktockinput_SOURCE_DIR)
     set(TICKTOCK_INPUT_MATRIX "${ticktockinput_SOURCE_DIR}/data/desktop-release1.json")
@@ -78,7 +81,7 @@ if(TICKTOCK_HOME_HAS_HOST AND KWIN_WAYLAND_EXECUTABLE AND TICKTOCK_INPUT_MATRIX
     target_link_libraries(ticktock-home-fake-windows PRIVATE Qt6::DBus)
 
     set(_qml_path "${CMAKE_BINARY_DIR}/bin")
-    foreach(_dir IN ITEMS ${TICKTOCK_PIEENGINE_QML_DIR} ${TICKTOCK_INPUT_QML_DIR})
+    foreach(_dir IN ITEMS ${TICKTOCK_PIEENGINE_QML_DIR} ${TICKTOCK_INPUT_QML_DIR} ${TICKTOCK_CONTROLS_QML_DIR})
         set(_qml_path "${_qml_path}:${_dir}")
     endforeach()
     add_test(NAME tick-tock-home-search.e2e.home-search

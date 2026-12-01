@@ -160,6 +160,7 @@ class HomeHost : public QObject, protected QDBusContext
     Q_PROPERTY(QString Results READ results)
     Q_PROPERTY(QString AimedLabel READ aimedLabel)
     Q_PROPERTY(int Depth READ depth)
+    Q_PROPERTY(QString Control READ control)
     Q_PROPERTY(QString PieShape READ pieShape)
     Q_PROPERTY(QString Zoom READ zoom)
     Q_PROPERTY(QString Shortcuts READ shortcuts)
@@ -190,6 +191,12 @@ public:
     QString lastAction() const
     {
         return m_lastAction;
+    }
+    // Test hook: the control open in the pie's place ("reel"), or empty.
+    QString control() const
+    {
+        QObject *controls = m_root->property("controls").value<QObject *>();
+        return controls ? controls->property("activeType").toString() : QString();
     }
     bool isOpen() const
     {
@@ -718,7 +725,7 @@ int main(int argc, char **argv)
     QQmlApplicationEngine engine;
     engine.load(QUrl(u"qrc:/qt/qml/org/ticktock/homeapp/Home.qml"_s));
     if (engine.rootObjects().isEmpty()) {
-        qCritical("tick-tock-home: could not load the pie window (are org.ticktock.pieengine, org.ticktock.input and org.ticktock.homesearch installed?)");
+        qCritical("tick-tock-home: could not load the pie window (are org.ticktock.pieengine, org.ticktock.input, org.ticktock.controls, org.ticktock.themes and org.ticktock.homesearch installed?)");
         return 1;
     }
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
