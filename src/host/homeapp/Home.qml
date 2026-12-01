@@ -46,6 +46,10 @@ Window {
 
     PieController {
         id: pie
+        // Its remembered zoom, an accessibility setting kept per device
+        // (tick-tock-pie-engine docs/zoom.md): every summon here, from Meta
+        // and anchored from another component's widget, is the home pie.
+        zoomKey: "home"
         // The output's size, not the window's: the layer surface covers the
         // whole output, but until the compositor's first configure after
         // start the window is still 0 by 0, and the first pie was laid out
