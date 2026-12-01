@@ -76,6 +76,12 @@ Categories=$cats
 StartupNotify=false
 DESKTOP
 done
+# Nine games, so Apps > Games (and All apps) hold more than eight and open as
+# the A to Z reel (step 8c). They never run here.
+for game in Ironwood Hazel Gum Fir Elm Dogwood Cedar Birch Ash; do
+    printf '[Desktop Entry]\nType=Application\nName=%s\nExec=true\nCategories=Game;\nStartupNotify=false\n' "$game" \
+        >"$home/data/applications/org.ticktock.game.$game.desktop"
+done
 XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache" kbuildsycoca6 >/dev/null 2>&1
 
 # The nested session's script: static text that reads its settings from the
@@ -302,6 +308,25 @@ tap "$(call SlicePoint 'string:Power actions')"
 tap "$(call SlicePoint string:Lock)"
 echo "t_lock=$(prop LastAction),$(prop IsOpen)" >>"$r"
 
+# 8c. A level of more than eight opens as the controls' A to Z reel in the
+# pie's place (rules 2.15 and 2.21; tick-tock-controls): Apps > Games, nine
+# games, by clicks; Enter picks the name at the marker, the first A to Z. All
+# apps too; Esc (Back) closes the reel and brings back the Apps ring.
+click_on() { "$TT_FAKE" move $1 sleep 200 click left sleep 800; }
+meta_at 500 400
+click_on "$(call SlicePoint string:Apps)"
+click_on "$(call SlicePoint string:Games)"
+echo "r_games=$(prop Control),$(prop IsOpen)" >>"$r"
+"$TT_FAKE" key 28 sleep 900
+echo "r_pick=$(prop LastAction),$(prop Control),$(prop IsOpen)" >>"$r"
+meta_at 500 400
+click_on "$(call SlicePoint string:Apps)"
+click_on "$(call SlicePoint 'string:All apps')"
+echo "r_all=$(prop Control)" >>"$r"
+"$TT_FAKE" key 1 sleep 900
+echo "r_back=$(prop Control),$(prop Depth),$(prop IsOpen)" >>"$r"
+"$TT_FAKE" key 1 sleep 400 key 1 sleep 600
+
 # 9. Opened from another component's widget (The Timepiece's clock, rule
 # 4.2): SummonAnchored over D-Bus opens the home pie as the engine's anchored,
 # hubless fan, apex exactly at the point and opening toward the named side;
@@ -522,6 +547,10 @@ check 'q_stays=boolean false,boolean false,nothing-ran$' "the home pie ran somet
 check 'q_search=boolean true,boolean true$' "typing did not bring up the search overlay"
 check 'q_search_taken=boolean false,boolean false,boolean false,boolean false,nothing-ran$' "the search overlay did not close when another pie opened"
 check 'q_again=boolean true,boolean true,boolean false$' "Meta did not open the home pie again after another pie had opened"
+check 'r_games=reel,boolean true$' "Apps > Games (nine) did not open as the A to Z reel"
+check 'r_pick=app.launch app=org.ticktock.game.Ash,,boolean false$' "Enter on the reel did not launch the first game A to Z"
+check 'r_all=reel$' "All apps did not open as the A to Z reel"
+check 'r_back=,int32 2,boolean true$' "Esc did not close the reel back to the Apps ring"
 check 'a_slices=Apps|Windows (dimmed)|Context (dimmed)|Table|Power actions|Settings|Music (dimmed)|Favorites$' "the home pie's eight slices are not in order"
 check 'b_search=.*true' "typing did not open the search overlay"
 check 'b_query=harb$' "the query is not what was typed"
