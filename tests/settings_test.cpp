@@ -95,6 +95,14 @@ Removed=16777250
         QVERIFY(!HomeSettings::self()->findItem(u"FavoriteApps"_s)->isDefault());
     }
 
+    void defaultsAreNotWritten()
+    {
+        writeOld(u"[Favorites]\nApps=org.kde.dolphin,org.kde.konsole,firefox,org.kde.kate,systemsettings\n"_s);
+        QVERIFY(TickTockHome::migrateOldSettings());
+        QVERIFY(HomeSettings::self()->findItem(u"FavoriteApps"_s)->isDefault());
+        QVERIFY(!home().hasKey("FavoriteApps"));
+    }
+
     void ticktockrcWins()
     {
         {

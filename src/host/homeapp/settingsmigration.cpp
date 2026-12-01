@@ -25,9 +25,13 @@ bool TickTockHome::migrateOldSettings()
     KSharedConfig::Ptr config = HomeSettings::self()->sharedConfig();
     KConfigGroup home = config->group(u"Home"_s);
 
+    // Through the class, so a list equal to the default is not written
+    // (KConfigXT's own behaviour; tick-tock-themes docs/settings-conventions.md).
     const KConfigGroup favorites = old.group(u"Favorites"_s);
     if (favorites.hasKey("Apps") && !home.hasKey("FavoriteApps")) {
-        home.writeEntry("FavoriteApps", favorites.readEntry("Apps", QStringList()));
+        HomeSettings::self()->load();
+        HomeSettings::self()->setFavoriteApps(favorites.readEntry("Apps", QStringList()));
+        HomeSettings::self()->save();
     }
 
     const KConfigGroup taken = old.group(u"TakenShortcuts"_s);
