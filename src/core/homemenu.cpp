@@ -296,8 +296,10 @@ Menu homeMenu(const HomeEnvironment &env)
     root.items.push_back(std::move(windows));
 
     // Context swaps the home pie for the context pie of what is under the
-    // pointer (rule 1.5), which tick-tock-context-pies builds.
-    MenuItem context = dimmed("context", "Context", "view-more-symbolic", "PLACEHOLDER: the context pie comes with tick-tock-context-pies");
+    // pointer (rule 1.5), which tick-tock-context-pies opens; dimmed in its
+    // slot while it is not running.
+    MenuItem context = env.contextPies ? leaf("context", "Context", "view-more-symbolic", actions::ShowContext)
+                                       : dimmed("context", "Context", "view-more-symbolic", "The context pies (tick-tock-context-pies) are not running");
     context.shortcut = "Meta+C"; // GUESS (see Apps)
     root.items.push_back(std::move(context));
 

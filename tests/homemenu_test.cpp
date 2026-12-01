@@ -576,6 +576,32 @@ private Q_SLOTS:
         QCOMPARE(rec.path, std::vector<std::string>{"windows"});
     }
 
+    // Context (rule 1.5) opens the context pie of what is under the pointer
+    // once tick-tock-context-pies runs; dimmed in its slot until then.
+    void contextOpensTheContextPie()
+    {
+        HomeEnvironment env = sampleEnvironment();
+        const Menu without = homeMenu(env);
+        QVERIFY(!child(without.root, "context")->enabled);
+        QVERIFY(!child(without.root, "context")->description.empty());
+
+        env.contextPies = true;
+        const Menu with = homeMenu(env);
+        const MenuItem *context = child(with.root, "context");
+        QVERIFY(context->enabled);
+        QVERIFY(!context->isSubmenu());
+        QCOMPARE(context->action.type, std::string(actions::ShowContext));
+        QCOMPARE(context->shortcut, std::string("Meta+C"));
+        QCOMPARE(ids(with.root), ids(without.root));
+        QVERIFY(validate(with).empty());
+
+        Recorder rec;
+        PieStateMachine pie({}, rec.callbacks());
+        pie.summon(with, {960, 540}, screen, Mode::NodeChain, true);
+        stroke(pie, {2});
+        QCOMPARE(rec.path, std::vector<std::string>{"context"});
+    }
+
     void unknownSidesOpenNothing()
     {
         for (const char *side : {"", "up", "Top", "center", "top left"}) {

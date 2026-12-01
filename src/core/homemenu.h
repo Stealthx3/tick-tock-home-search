@@ -56,6 +56,9 @@ struct HomeEnvironment {
     /// The window overview is available (tick-tock-windows' org.ticktock.Windows
     /// is on the bus); otherwise Windows is dimmed in its slot.
     bool windowOverview = false;
+    /// The context pies are available (tick-tock-context-pies'
+    /// org.ticktock.ContextPies is on the bus); otherwise Context is dimmed.
+    bool contextPies = false;
     std::string fileManager; ///< App id of the default file manager; empty: Files is dimmed.
     PowerCapabilities power;
     std::set<std::string> settingsModules; ///< Installed System Settings modules (KCM ids).
@@ -69,6 +72,10 @@ inline constexpr const char *LaunchApp = "app.launch"; ///< args.app: desktop fi
 inline constexpr const char *ShowTable = "home.table"; ///< Back to the Table (rule 1.5).
 /// The window overview (rule 5.15): tick-tock-windows' ShowOverview("home").
 inline constexpr const char *ShowWindowOverview = "windows.overview";
+/// Context (rule 1.5): the context pie of what is under the pointer, focus or
+/// finger where the home pie was, in its place: tick-tock-context-pies'
+/// ShowContextAt(x, y, input).
+inline constexpr const char *ShowContext = "home.context";
 inline constexpr const char *OpenSettings = "settings.open"; ///< args.module: a KCM id, or empty for System Settings.
 /// Settings ▸ Input: the System Settings page for the input in use, decided
 /// when it runs (inputSettingsModule).
