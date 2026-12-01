@@ -93,7 +93,8 @@ struct Arrangement {
 /// 2. The best match is the first enabled result in that ranking, except that
 ///    a calculator or unit answer is the best match whenever there is one
 ///    (rule 2.47), the target's own actions come before everything (rule
-///    2.48), and the web is the best match only when nothing else answered
+///    2.48), then its Open with apps (interpretation: they are the target's
+///    actions too, the context pie's Open slice), and the web is the best match only when nothing else answered
 ///    (rule 2.45: the web last).
 /// 3. The best match's group comes first, then the others in Source order
 ///    (interpretation: the plates show the best match on top and the groups
@@ -106,6 +107,22 @@ Arrangement arrange(std::vector<Result> ranked);
 /// Leaves whose action type is in `skipTypes` are left out (the home pie's
 /// apps, which KRunner already finds). Dimmed leaves are left out.
 std::vector<Result> searchMenu(const pieengine::Menu &menu, const std::string &query, Source source, const std::vector<std::string> &skipTypes = {});
+
+/// An app that opens a context pie's target files, for the overlay's "Open
+/// with" group (rule 2.48; the integration session's call of 2026-12-01).
+struct OpenWithApp {
+    std::string id; ///< Desktop file id, without ".desktop".
+    std::string name;
+    std::string genericName;
+    std::string icon;
+};
+
+/// The apps in `apps` (in the system's preference order, the preferred one
+/// first) whose name or generic name matches `query`, as OpenWith results,
+/// best first: a name that starts with the query, then one with a word that
+/// does, then one that contains it, then a generic name that does any of
+/// these; case-insensitive (ASCII). Each result's `appId` is the app's id.
+std::vector<Result> searchOpenWith(const std::vector<OpenWithApp> &apps, const std::string &query);
 
 /// A key the overlay handles.
 struct Key {

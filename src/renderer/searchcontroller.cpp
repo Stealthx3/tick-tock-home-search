@@ -12,7 +12,16 @@
 #include <KRunner/ResultsModel>
 #include <KRunner/RunnerManager>
 
+#ifdef TICKTOCK_HOMESEARCH_HAS_KSERVICE
+#include <KApplicationTrader>
+#include <QMimeDatabase>
+#include <QSet>
+#include <QUrl>
+#endif
+
 #include <QClipboard>
+
+#include <algorithm>
 #include <QGuiApplication>
 #include <QKeySequence>
 #include <QLoggingCategory>
@@ -34,6 +43,52 @@ std::string s(const QString &q)
     return q.toStdString();
 }
 constexpr Qt::KeyboardModifiers quickSelectModifiers = Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier;
+
+/// The apps that open every one of `urls`, in the system's preference order
+/// for the first one's type (the preferred app first). Empty without KService.
+std::vector<OpenWithApp> appsForUrls(const QStringList &urls)
+{
+    std::vector<OpenWithApp> out;
+#ifdef TICKTOCK_HOMESEARCH_HAS_KSERVICE
+    QMimeDatabase db;
+    QStringList types;
+    for (const QString &text : urls) {
+        const QUrl url = QUrl::fromUserInput(text);
+        const QMimeType type = url.isLocalFile() ? db.mimeTypeForFile(url.toLocalFile()) : db.mimeTypeForUrl(url);
+        if (type.isValid() && !types.contains(type.name())) {
+            types << type.name();
+        }
+    }
+    if (types.isEmpty()) {
+        return out;
+    }
+    const KService::List first = KApplicationTrader::queryByMimeType(types.first());
+    QList<QSet<QString>> others;
+    for (qsizetype i = 1; i < types.size(); ++i) {
+        QSet<QString> ids;
+        for (const KService::Ptr &service : KApplicationTrader::queryByMimeType(types.at(i))) {
+            ids.insert(service->storageId());
+        }
+        others << ids;
+    }
+    for (const KService::Ptr &service : first) {
+        const QString storageId = service->storageId();
+        if (std::any_of(others.cbegin(), others.cend(), [&](const QSet<QString> &ids) {
+                return !ids.contains(storageId);
+            })) {
+            continue;
+        }
+        QString id = storageId;
+        if (id.endsWith(u".desktop"_s)) {
+            id.chop(8);
+        }
+        out.push_back({s(id), s(service->name()), s(service->genericName()), s(service->icon())});
+    }
+#else
+    Q_UNUSED(urls)
+#endif
+    return out;
+}
 } // namespace
 
 SearchController::SearchController(QObject *parent)
@@ -77,9 +132,11 @@ QString SearchController::combination(int key, int modifiers) const
     return out;
 }
 
-void SearchController::start(const QString &text, const QString &targetLabel, const QString &targetMenu)
+void SearchController::start(const QString &text, const QString &targetLabel, const QString &targetMenu, const QStringList &targetUrls)
 {
     m_target.reset();
+    m_targetUrls = targetUrls;
+    m_openWith = targetLabel.isEmpty() ? std::vector<OpenWithApp>() : appsForUrls(targetUrls);
     if (!targetMenu.isEmpty()) {
         const auto r = ticktock::pieengine::readMenu(s(targetMenu));
         if (r.menu) {
@@ -98,6 +155,8 @@ void SearchController::reset()
     // time the overlay resets, and QML must still see it go.
     m_session.reset();
     m_target.reset();
+    m_targetUrls.clear();
+    m_openWith.clear();
     m_groups.clear();
     m_rebuild.stop();
     if (m_model) {
@@ -145,6 +204,12 @@ void SearchController::rebuild()
     // A context pie's own actions first (rule 2.48), while the chip is there.
     if (m_target && m_session.hasChip()) {
         for (Result &r : searchMenu(*m_target, query, Source::Target)) {
+            ranked.push_back(std::move(r));
+        }
+    }
+    // Then the apps that open its files (rule 2.48's chip; "Open with").
+    if (m_session.hasChip()) {
+        for (Result &r : searchOpenWith(m_openWith, query)) {
             ranked.push_back(std::move(r));
         }
     }
@@ -322,6 +387,15 @@ void SearchController::apply(const Outcome &o)
         }
         reset();
         Q_EMIT sliceRequested(path, q(r.actionType), args);
+        Q_EMIT closeRequested();
+        return;
+    }
+    if (r.source == Source::OpenWith) {
+        const QString app = q(r.appId);
+        const QStringList urls = m_targetUrls;
+        qCDebug(lcSearch) << "open with" << app << urls;
+        reset();
+        Q_EMIT openWithRequested(app, urls);
         Q_EMIT closeRequested();
         return;
     }
