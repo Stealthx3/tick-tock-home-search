@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: Tick-Tock contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
+File=homesettings.kcfg
+ClassName=HomeSettings
+Singleton=true
+Mutators=true

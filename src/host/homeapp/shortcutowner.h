@@ -12,7 +12,7 @@
 // So tick-tock-home takes them over kglobalaccel's D-Bus API when it starts:
 // it removes Meta and Meta+T from whatever action holds them, gives Meta to
 // its own KWin script's shortcut, and writes down what it took in
-// tick-tock-homerc [TakenShortcuts]. On exit it gives everything back and
+// ticktockrc [Home][TakenShortcuts]. On exit it gives everything back and
 // leaves its own shortcut empty, so a plain Plasma session on the same account
 // finds Meta on its launcher again. If it could not give them back (a crash,
 // or KWin gone first at logout), `tick-tock-home --give-back-shortcuts`, run

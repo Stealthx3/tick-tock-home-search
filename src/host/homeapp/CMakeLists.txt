@@ -4,6 +4,15 @@
 # tick-tock-home: the home pie and its search overlay, opened by Meta (see
 # main.cpp). It loads the QML modules org.ticktock.pieengine, org.ticktock.input
 # and org.ticktock.homesearch at run time.
+# Its settings: ticktockrc [Home] through a KConfigXT class (homesettings.kcfg),
+# and the one-time move of the old tick-tock-homerc (settingsmigration.h). A
+# library of its own so tests/settings_test.cpp can use it.
+add_library(tick-tock-home-settings STATIC settingsmigration.cpp)
+kconfig_add_kcfg_files(tick-tock-home-settings homesettings.kcfgc)
+target_include_directories(tick-tock-home-settings PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
+target_link_libraries(tick-tock-home-settings PUBLIC KF6::ConfigCore KF6::ConfigGui)
+
 add_executable(tick-tock-home main.cpp shortcutowner.cpp)
 qt_add_resources(tick-tock-home home_qml
     PREFIX "/qt/qml/org/ticktock/homeapp"
@@ -12,7 +21,7 @@ target_link_libraries(tick-tock-home PRIVATE
     Qt6::Widgets Qt6::Quick Qt6::Qml Qt6::DBus
     KF6::ConfigCore KF6::Service KF6::KIOGui
     PW::KWorkspace LayerShellQt::Interface
-    TickTock::HomeSearchCore)
+    TickTock::HomeSearchCore tick-tock-home-settings)
 if(TARGET KF6::Crash)
     target_link_libraries(tick-tock-home PRIVATE KF6::Crash)
     target_compile_definitions(tick-tock-home PRIVATE TICKTOCK_HOME_HAS_KCRASH)

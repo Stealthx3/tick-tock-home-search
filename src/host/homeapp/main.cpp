@@ -23,18 +23,18 @@
 // (one process for every pie, or one per component) is open
 // (tick-tock-pie-engine, open point 10).
 
+#include "homesettings.h"
+#include "settingsmigration.h"
 #include "shortcutowner.h"
 
 #include <homemenu.h>
 #include <menuformat.h>
 
 #include <KApplicationTrader>
-#include <KConfigGroup>
 #include <KIO/ApplicationLauncherJob>
 #include <KIO/CommandLauncherJob>
 #include <KPluginMetaData>
 #include <KService>
-#include <KSharedConfig>
 #include <LayerShellQt/Window>
 #include <sessionmanagement.h>
 
@@ -81,8 +81,6 @@ namespace
 // PLACEHOLDER: the favorites a new person starts with, until tick-tock-themes
 // edits Favorites (case study p. 38) and the settings storage is chosen (plan
 // section 10). Only the installed ones are used.
-const QStringList defaultFavorites = {u"org.kde.dolphin"_s, u"org.kde.konsole"_s, u"firefox"_s, u"org.kde.kate"_s, u"systemsettings"_s};
-
 QString appIdOf(const KService::Ptr &service)
 {
     QString id = service->storageId();
@@ -584,16 +582,14 @@ private:
             env.apps.push_back(std::move(app));
         }
 
-        const KConfigGroup favorites = KSharedConfig::openConfig(u"tick-tock-homerc"_s)->group(u"Favorites"_s);
-        if (favorites.hasKey("Apps")) {
-            for (const QString &id : favorites.readEntry("Apps", QStringList())) {
+        // ticktockrc [Home] FavoriteApps (homesettings.kcfg). Unset, it is the
+        // placeholder list, without the apps that are not installed.
+        HomeSettings *settings = HomeSettings::self();
+        settings->load();
+        const bool chosen = !settings->findItem(u"FavoriteApps"_s)->isDefault();
+        for (const QString &id : settings->favoriteApps()) {
+            if (chosen || installed.contains(id)) {
                 env.favorites.push_back(id.toStdString());
-            }
-        } else {
-            for (const QString &id : defaultFavorites) {
-                if (installed.contains(id)) {
-                    env.favorites.push_back(id.toStdString());
-                }
             }
         }
 
@@ -678,6 +674,8 @@ int giveBackShortcuts(int argc, char **argv)
 
 int main(int argc, char **argv)
 {
+    // Every mode reads ticktockrc [Home], so the old file moves first.
+    TickTockHome::migrateOldSettings();
     for (int i = 1; i < argc; ++i) {
         if (qstrcmp(argv[i], "--give-back-shortcuts") == 0) {
             return giveBackShortcuts(argc, argv);

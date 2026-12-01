@@ -53,6 +53,9 @@ CONF
 # p. 58). tick-tock-home must take both and give them back on exit
 # (src/host/homeapp/shortcutowner.h).
 printf '[plasmashell]\nactivate application launcher=Meta\\tAlt+F1,Meta\\tAlt+F1,Activate Application Launcher\n' >"$home/config/kglobalshortcutsrc"
+# Favorites in the old file, as an existing person has them: the first run
+# moves it into ticktockrc [Home] (src/host/homeapp/settingsmigration.h), and
+# the steps below find them in the pie (Favorites' first app is Harbormaster).
 cat >"$home/config/tick-tock-homerc" <<CONF
 [Favorites]
 Apps=org.ticktock.Harbormaster,org.ticktock.Tidewatch
@@ -128,6 +131,8 @@ sed -i 's/tick-tock-homeEnabled=false/tick-tock-homeEnabled=true/' "$XDG_CONFIG_
 dbus-send --session --print-reply --dest=org.kde.KWin /KWin org.kde.KWin.reconfigure >/dev/null 2>&1
 sleep 1.5
 echo "s_before=$("$TT_APP" --describe-shortcuts 2>/dev/null | tr '\n' '|')" >>"$r"
+# That first run moved the old tick-tock-homerc into ticktockrc [Home], once.
+echo "o_moved=$([ -e "$XDG_CONFIG_HOME/tick-tock-homerc" ] && echo old-left),$([ -e "$XDG_CONFIG_HOME/tick-tock-homerc.migrated" ] && echo renamed),$(sed -n '/^\[Home\]$/,/^\[/p' "$XDG_CONFIG_HOME/ticktockrc" 2>/dev/null | grep '^FavoriteApps=')" >>"$r"
 QML_IMPORT_PATH="$TT_QMLPATH" TICKTOCK_INPUT_MATRIX="$TT_MATRIX" TICKTOCK_HOME_DRY_RUN=1 QT_FORCE_STDERR_LOGGING=1 \
     QT_LOGGING_RULES="org.ticktock.input.debug=true;org.ticktock.homesearch.debug=true" WAYLAND_DEBUG="${TT_WAYLAND_DEBUG:-0}" ${TT_GDB:+gdb -q -batch -ex "set pagination off" -ex "set breakpoint pending on" -ex "break QSocketNotifier::setEnabled if \$_thread != 1" -ex run -ex "thread apply all bt 25" --args} "$TT_APP" >"$h/app.log" 2>&1 &
 app_pid=$!
@@ -385,9 +390,10 @@ echo "p_overview=$(cat "$h/overview.log" 2>/dev/null | tr '\n' '|')" >>"$r"
 # device (tick-tock-pie-engine docs/zoom.md), under the key "home": a size
 # stored there is where the next summon starts, from Meta and from
 # SummonAnchored, and Ctrl and = grows the open pie and stores its new size
-# under "home" at once. The file goes again after, so the steps below start
-# at the theme's size.
-printf '[Pie][Zoom]\nhome=1.25\n' >"$XDG_CONFIG_HOME/ticktockrc"
+# under "home" at once. The zoom goes again after (the file as it was, with
+# [Home]), so the steps below start at the theme's size.
+cp "$XDG_CONFIG_HOME/ticktockrc" "$h/ticktockrc.before"
+printf '\n[Pie][Zoom]\nhome=1.25\n' >>"$XDG_CONFIG_HOME/ticktockrc"
 meta_at 500 400
 echo "z_meta=$(prop Zoom)" >>"$r"
 "$TT_FAKE" keydown 29 sleep 100 key 13 sleep 100 keyup 29 sleep 600
@@ -400,7 +406,7 @@ echo "z_anchored=$(prop Zoom)" >>"$r"
 # A fan that is its own element (the home fan opened from The Timepiece)
 # names its key with SummonAnchoredKeyed: it opens at that key's zoom, and
 # zooming it stores there, never under "home". An empty key is "home".
-printf 'timepiece/home=0.8\n' >>"$XDG_CONFIG_HOME/ticktockrc"
+printf '\n[Pie][Zoom]\ntimepiece/home=0.8\n' >>"$XDG_CONFIG_HOME/ticktockrc"
 call SummonAnchoredKeyed int32:640 int32:790 string:top string: string:timepiece/home >/dev/null
 sleep 0.6
 echo "z_keyed=$(prop Zoom)" >>"$r"
@@ -412,7 +418,7 @@ sleep 0.6
 echo "z_keyed_empty=$(prop Zoom)" >>"$r"
 "$TT_FAKE" key 1 sleep 600
 echo "z_keyed_bad=$(call SummonAnchoredKeyed int32:640 int32:790 string:up string: string:timepiece/home; prop IsOpen)" >>"$r"
-rm -f "$XDG_CONFIG_HOME/ticktockrc"
+cp "$h/ticktockrc.before" "$XDG_CONFIG_HOME/ticktockrc"
 
 # 13. Giving back: on SIGTERM (logout) tick-tock-home gives Meta back to the
 # launcher and Meta+T to Edit Tiles, and leaves its own shortcut empty. After
@@ -477,6 +483,7 @@ check() { grep -q "^$1" "$home/result" 2>/dev/null || { echo "FAIL: $2"; ok=0; }
 check 'a_summon=500,400$' "Meta did not open the home pie at the pointer (500,400)"
 check 'a_open=.*true' "Meta did not open the home pie"
 check 'a_shape=full [0-9.]* 500,400 hub' "the first home pie was not drawn whole at the pointer (500,400)"
+check 'o_moved=,renamed,FavoriteApps=org.ticktock.Harbormaster,org.ticktock.Tidewatch$' "the old tick-tock-homerc was not moved into ticktockrc [Home]"
 check 'a_slices=Apps|Windows (dimmed)|Context (dimmed)|Table|Power actions|Settings|Music (dimmed)|Favorites$' "the home pie's eight slices are not in order"
 check 'b_search=.*true' "typing did not open the search overlay"
 check 'b_query=harb$' "the query is not what was typed"
