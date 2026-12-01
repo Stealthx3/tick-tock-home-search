@@ -293,6 +293,30 @@ public Q_SLOTS:
         QMetaObject::invokeMethod(m_input, "modifierTapped", Q_ARG(QString, u"Meta"_s), Q_ARG(qreal, lx), Q_ARG(qreal, ly));
     }
 
+    /// The search overlay at (x, y), global compositor coordinates, with
+    /// `text` already typed in, as if typed into the home pie opened there
+    /// (rule 2.44): the home pie opens at (x, y) as after Meta and the
+    /// overlay takes its place, so Esc or Backspace past the text brings the
+    /// pie back (rule 2.49). For tick-tock-context-pies' text-selection pie
+    /// (Look up: Search, its #43). Returns whether it opened; empty text is
+    /// an error reply.
+    bool Search(const QString &text, int x, int y)
+    {
+        if (text.isEmpty()) {
+            sendErrorReply(QDBusError::InvalidArgs, u"no text to search for"_s);
+            return false;
+        }
+        SummonAt(x, y);
+        QVariant ok;
+        QMetaObject::invokeMethod(m_root, "startSearch", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, text));
+        if (!ok.toBool()) {
+            qWarning("tick-tock-home: Search: the home pie did not open at %d,%d", x, y);
+            return false;
+        }
+        qInfo("tick-tock-home: search at %d,%d for \"%s\"", x, y, qPrintable(text));
+        return true;
+    }
+
     /// The home pie opened from another component's widget, such as The
     /// Timepiece's clock (rules 4.2, 4.13 to 4.15): the engine's anchored,
     /// hubless fan with its apex at (x, y), in global compositor coordinates,
