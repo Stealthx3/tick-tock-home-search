@@ -44,6 +44,17 @@ Window {
         return pie.summonFanJson(json, x, y, form, spanStart, true, deadRadius, PieController.NodeChain, true, false, zoomKey)
     }
 
+    // The overlay with `text` typed in, over the open home pie (the host's
+    // Search(text, x, y) over D-Bus).
+    function startSearch(text) {
+        if (!pie.open) {
+            return false
+        }
+        search.start(text)
+        overlay.forceActiveFocus()
+        return true
+    }
+
     // The newest level's hub: where the field goes.
     readonly property var hub: pie.levels.length > 0 ? pie.levels[pie.levels.length - 1] : null
 

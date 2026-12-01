@@ -477,6 +477,18 @@ meta_at 500 400
 echo "q_again=$(prop IsOpen),$(prop WindowVisible),$(prop SearchActive)" >>"$r"
 "$TT_FAKE" key 1 sleep 600
 
+# 12d. Search(text, x, y) over D-Bus (tick-tock-context-pies' text-selection
+# pie, Look up: Search): the home pie opens at (x, y) and the overlay takes its
+# place with the text typed in; Esc brings back the pie (rule 2.49); empty
+# text is refused and opens nothing.
+echo "x_search=$(call Search string:tidewatch int32:640 int32:300),$(prop IsOpen),$(prop SearchActive),$(prop Query),$(prop LastSummon)" >>"$r"
+for i in $(seq 1 24); do [ "$(prop BestMatch)" = "Tide tables" ] && break; sleep 0.25; done
+echo "x_best=$(prop BestMatch)" >>"$r"
+"$TT_FAKE" key 1 sleep 600
+echo "x_esc=$(prop SearchActive),$(prop IsOpen)" >>"$r"
+"$TT_FAKE" key 1 sleep 600
+echo "x_empty=$(call Search string: int32:640 int32:300)|$(prop IsOpen)" >>"$r"
+
 # 13. Giving back: on SIGTERM (logout) tick-tock-home gives Meta back to the
 # launcher and Meta+T to Edit Tiles, and leaves its own shortcut empty. After
 # a crash (SIGKILL), its record stays; --give-back-shortcuts does nothing in
@@ -551,6 +563,10 @@ check 'r_games=reel,boolean true$' "Apps > Games (nine) did not open as the A to
 check 'r_pick=app.launch app=org.ticktock.game.Ash,,boolean false$' "Enter on the reel did not launch the first game A to Z"
 check 'r_all=reel$' "All apps did not open as the A to Z reel"
 check 'r_back=,int32 2,boolean true$' "Esc did not close the reel back to the Apps ring"
+check 'x_search=boolean true,boolean true,boolean true,tidewatch,640,300$' "Search over D-Bus did not open the overlay with the text at 640,300"
+check 'x_best=Tide tables$' "Search over D-Bus did not find the open window"
+check 'x_esc=boolean false,boolean true$' "Esc after Search did not bring back the home pie"
+check 'x_empty=|boolean false$' "Search with empty text opened something"
 check 'a_slices=Apps|Windows (dimmed)|Context (dimmed)|Table|Power actions|Settings|Music (dimmed)|Favorites$' "the home pie's eight slices are not in order"
 check 'b_search=.*true' "typing did not open the search overlay"
 check 'b_query=harb$' "the query is not what was typed"
