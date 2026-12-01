@@ -181,6 +181,9 @@ echo "b_started=$(grep -c '^Harbor charts started' "$h/windows.log")" >>"$r"
 # switches to its open window.
 meta_at 600 400
 "$TT_FAKE" type tidewatch sleep 2000
+# On the Dell, KRunner can still be answering an earlier, shorter query after
+# 2 s: wait for it, up to 4 s more (a wrong ranking still fails below).
+for i in $(seq 1 16); do [ "$(prop BestMatch)" = "Tide tables" ] && break; sleep 0.25; done
 echo "c_best=$(prop BestMatch)" >>"$r"
 dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.freedesktop.DBus.Properties.Get \
     string:org.ticktock.Home string:Results 2>/dev/null | sed 's/^ *variant *//; s/^ *//' >"$h/results-tidewatch.txt"
@@ -203,6 +206,9 @@ echo "d_after_one=$(prop SearchActive),$(prop Query)" >>"$r"
 "$TT_FAKE" key 14 sleep 600
 echo "d_restored=$(prop SearchActive),$(prop IsOpen),$(prop AimedLabel)" >>"$r"
 "$TT_FAKE" type s sleep 600 key 1 sleep 600
+# On the Dell, KRunner's answer for "s" can keep the app busy past 600 ms, so
+# Esc lands later: wait for the field to close, up to 3 s more.
+for i in $(seq 1 12); do [ "$(prop SearchActive)" = "boolean false" ] && break; sleep 0.25; done
 echo "d_esc=$(prop SearchActive),$(prop IsOpen),$(prop AimedLabel)" >>"$r"
 "$TT_FAKE" key 1 sleep 600
 echo "d_second_esc=$(prop IsOpen)" >>"$r"
@@ -356,6 +362,24 @@ echo "p_aim=$(prop AimedLabel)" >>"$r"
 echo "p_action=$(prop LastAction),$(prop IsOpen)" >>"$r"
 echo "p_overview=$(cat "$h/overview.log" 2>/dev/null | tr '\n' '|')" >>"$r"
 
+# 12b. The home pie remembers its own zoom, an accessibility setting kept per
+# device (tick-tock-pie-engine docs/zoom.md), under the key "home": a size
+# stored there is where the next summon starts, from Meta and from
+# SummonAnchored, and Ctrl and = grows the open pie and stores its new size
+# under "home" at once. The file goes again after, so the steps below start
+# at the theme's size.
+printf '[Pie][Zoom]\nhome=1.25\n' >"$XDG_CONFIG_HOME/ticktockrc"
+meta_at 500 400
+echo "z_meta=$(prop Zoom)" >>"$r"
+"$TT_FAKE" keydown 29 sleep 100 key 13 sleep 100 keyup 29 sleep 600
+echo "z_grown=$(prop Zoom),$(grep '^home=' "$XDG_CONFIG_HOME/ticktockrc")" >>"$r"
+"$TT_FAKE" key 1 sleep 600
+call SummonAnchored int32:640 int32:790 string:top string: >/dev/null
+sleep 0.6
+echo "z_anchored=$(prop Zoom)" >>"$r"
+"$TT_FAKE" key 1 sleep 600
+rm -f "$XDG_CONFIG_HOME/ticktockrc"
+
 # 13. Giving back: on SIGTERM (logout) tick-tock-home gives Meta back to the
 # launcher and Meta+T to Edit Tiles, and leaves its own shortcut empty. After
 # a crash (SIGKILL), its record stays; --give-back-shortcuts does nothing in
@@ -477,6 +501,9 @@ check 'p_slices=Apps|Windows|Context (dimmed)|Table|Power actions|Settings|Music
 check 'p_aim=Windows$' "the arrow keys did not aim Windows"
 check 'p_action=windows.overview,.*false$' "choosing Windows did not run the window overview and close"
 check 'p_overview=ShowOverview home|$' "Windows did not call org.ticktock.Windows ShowOverview(home)"
+check 'z_meta=home 1\.25$' "Meta did not open the home pie at the zoom remembered under \"home\""
+check 'z_grown=home 1\.\(4\|39\)[0-9]*,home=1\.\(4\|39\)[0-9]*$' "Ctrl+= did not grow the home pie and store it under \"home\" at once"
+check 'z_anchored=home 1\.\(4\|39\)[0-9]*$' "SummonAnchored did not open at the home pie's remembered zoom"
 # Either order of the launcher's keys is its own (KWin 6.6 gives them back as
 # Alt+F1, Meta).
 given='plasmashell/activate application launcher=\(Meta,Alt+F1\|Alt+F1,Meta\)|kwin/Edit Tiles=Meta+T|'

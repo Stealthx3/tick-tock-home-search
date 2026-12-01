@@ -159,6 +159,7 @@ class HomeHost : public QObject, protected QDBusContext
     Q_PROPERTY(QString AimedLabel READ aimedLabel)
     Q_PROPERTY(int Depth READ depth)
     Q_PROPERTY(QString PieShape READ pieShape)
+    Q_PROPERTY(QString Zoom READ zoom)
     Q_PROPERTY(QString Shortcuts READ shortcuts)
     Q_PROPERTY(bool ShortcutsBlocked READ shortcutsBlocked)
 
@@ -235,6 +236,11 @@ public:
     void setShortcutOwner(ShortcutOwner *owner)
     {
         m_shortcutOwner = owner;
+    }
+    /// Test hook: the open pie's remembered-zoom key and its zoom ("home 1.25").
+    QString zoom() const
+    {
+        return u"%1 %2"_s.arg(m_controller->property("activeZoomKey").toString()).arg(m_controller->property("zoom").toReal());
     }
     QString pieShape() const
     {
