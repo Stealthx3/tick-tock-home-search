@@ -9,11 +9,14 @@
 // inside delegates.
 //
 // Sizes are the search plates' (artbook 5.13, approved 2026-11-30), in px at
-// 1080p, taken as logical pixels (Qt scales them on high-density screens):
-// width 680; field 64 high with a 48 px inner part; corner radius 22; rows 34
-// for a group heading, 58 normal, 92 big (the best match: interpretation),
-// 112 with its actions; icon tile 38 at radius 10; query text 26, title 19 at
-// weight 600, subtitle 14.
+// 1080p: width 680; field 64 high with a 48 px inner part; corner radius 22;
+// rows 34 for a group heading, 58 normal, 92 big (the best match:
+// interpretation), 112 with its actions; icon tile 38 at radius 10; query
+// text 26, title 19 at weight 600, subtitle 14. PLACEHOLDER (proposal, for
+// the maintainer to refine): on a screen less than 1080 logical px high they
+// shrink with its height, to no less than 0.8 of the plates (plateScale);
+// the results stay in the room beside the field and scroll with the
+// selection. Qt scales logical px on high-density screens.
 //
 // What the artbook fixes (rules 2.44 to 2.49, plates pp. 58 to 62): the field
 // sits where the hub was; a context pie's target is a chip after the query;
@@ -64,24 +67,32 @@ Item {
         acceptedButtons: Qt.AllButtons
     }
 
-    // The search plates (artbook 5.13).
-    readonly property real fieldWidth: 680
-    readonly property real fieldHeight: 64
-    readonly property real fieldInner: 48
-    readonly property real cornerRadius: 22
-    readonly property real headerHeight: 34
-    readonly property real rowHeight: 58
-    readonly property real bigRowHeight: 92
-    readonly property real actionsRowHeight: 112
-    readonly property real iconTile: 38
-    readonly property real iconTileRadius: 10
-    readonly property real queryTextSize: 26
-    readonly property real titleSize: 19
-    readonly property real subtitleSize: 14
+    // The search plates (artbook 5.13), drawn at 1080p; smaller on a lower
+    // screen (PLACEHOLDER, see above).
+    readonly property real plateScale: height > 0 ? Math.max(0.8, Math.min(1, height / 1080)) : 1
+    readonly property real fieldWidth: 680 * plateScale
+    readonly property real fieldHeight: 64 * plateScale
+    readonly property real fieldInner: 48 * plateScale
+    readonly property real cornerRadius: 22 * plateScale
+    readonly property real headerHeight: 34 * plateScale
+    readonly property real rowHeight: 58 * plateScale
+    readonly property real bigRowHeight: 92 * plateScale
+    readonly property real actionsRowHeight: 112 * plateScale
+    readonly property real iconTile: 38 * plateScale
+    readonly property real iconTileRadius: 10 * plateScale
+    readonly property real queryTextSize: 26 * plateScale
+    readonly property real titleSize: 19 * plateScale
+    readonly property real subtitleSize: 14 * plateScale
+    // Not on the plates (PLACEHOLDER): buttons and the chip, the gap between
+    // field and results, and the inner margins.
+    readonly property real buttonHeight: 32 * plateScale
+    readonly property real gap: 8 * plateScale
+    readonly property real margin: 12 * plateScale
 
     // The field, where the hub was (rule 2.44).
     Rectangle {
         id: field
+        objectName: "field"
         width: overlay.fieldWidth
         height: overlay.fieldHeight
         x: Math.max(0, Math.min(overlay.width - width, overlay.hubX - width / 2))
@@ -93,7 +104,7 @@ Item {
 
         Row {
             anchors.left: parent.left
-            anchors.leftMargin: (overlay.fieldHeight - overlay.fieldInner) / 2 + 12
+            anchors.leftMargin: (overlay.fieldHeight - overlay.fieldInner) / 2 + overlay.margin
             anchors.verticalCenter: parent.verticalCenter
             height: overlay.fieldInner
             spacing: 6
@@ -117,8 +128,8 @@ Item {
             }
             Rectangle { // the target's chip (rule 2.48); its size is not on the plates (PLACEHOLDER)
                 visible: overlay.controller.chip.length > 0
-                height: 32
-                width: chipText.implicitWidth + 20
+                height: overlay.buttonHeight
+                width: chipText.implicitWidth + 20 * overlay.plateScale
                 radius: height / 2
                 color: themePalette.button
                 border.color: themePalette.mid
@@ -151,125 +162,176 @@ Item {
         }
     }
 
-    // Results, grouped by source, below the field.
-    Column {
-        id: results
+    // Results, grouped by source, below the field, or above it when there is
+    // more room there (the pie near the screen's bottom). Never taller than
+    // that room: they scroll, and the selected row stays in view.
+    Flickable {
+        id: resultsView
+        objectName: "results"
+        readonly property real roomBelow: overlay.height - (field.y + field.height) - 2 * overlay.gap
+        readonly property real roomAbove: field.y - 2 * overlay.gap
+        readonly property bool below: roomBelow >= Math.min(layout.total, roomAbove)
         width: overlay.fieldWidth
-        x: Math.max(0, Math.min(overlay.width - width, overlay.hubX - width / 2))
-        y: Math.min(field.y + field.height + 8, Math.max(0, overlay.height - height))
-        spacing: 0
+        height: Math.max(0, Math.min(layout.total, below ? roomBelow : roomAbove))
+        x: field.x
+        y: below ? field.y + field.height + overlay.gap : field.y - overlay.gap - height
+        contentWidth: width
+        contentHeight: layout.total
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
 
-        Repeater {
-            model: overlay.controller.groups
-            delegate: Column {
-                id: group
-                required property var modelData
-                required property int index
-                width: results.width
-                spacing: 0
-
-                Text {
-                    width: results.width
-                    height: overlay.headerHeight
-                    verticalAlignment: Text.AlignVCenter
-                    text: group.modelData.title
-                    color: themePalette.placeholderText
-                    font.pixelSize: overlay.subtitleSize
-                    font.bold: true
-                    leftPadding: 16
+        // The list's height and the selected row's top and height, from the
+        // model (the same sizes as the delegates; no layout or delegate
+        // timing): the selected row is scrolled into view when it changes.
+        readonly property var layout: {
+            // Indexed: for-of over the controller's lists gives nothing in
+            // Qt 6.10.
+            let top = 0, selTop = 0, selHeight = 0
+            const groups = overlay.controller.groups
+            for (let g = 0; g < groups.length; ++g) {
+                top += overlay.headerHeight
+                const rows = groups[g].rows
+                for (let i = 0; i < rows.length; ++i) {
+                    const r = rows[i]
+                    const base = r.best ? overlay.bigRowHeight : overlay.rowHeight
+                    const h = r.actionsShown ? Math.max(base, overlay.actionsRowHeight) : base
+                    if (r.selected) {
+                        selTop = top
+                        selHeight = h
+                    }
+                    top += h
                 }
-                Repeater {
-                    model: group.modelData.rows
-                    delegate: Rectangle {
-                        id: row
-                        required property var modelData
-                        required property int index
-                        width: results.width
-                        readonly property real baseHeight: modelData.best ? overlay.bigRowHeight : overlay.rowHeight
-                        height: modelData.actionsShown ? Math.max(baseHeight, overlay.actionsRowHeight) : baseHeight
-                        radius: overlay.cornerRadius
-                        // The best match in the accent color, like an aimed slice (rule 2.46).
-                        color: modelData.best ? themePalette.highlight : themePalette.window
-                        border.color: modelData.selected ? themePalette.text : themePalette.mid
-                        border.width: modelData.selected ? 2 : 1
-                        opacity: modelData.enabled ? 1 : 0.4
+            }
+            return { total: top, selTop: selTop, selHeight: selHeight }
+        }
+        function follow() {
+            if (layout.selTop < contentY) {
+                contentY = layout.selTop
+            } else if (layout.selTop + layout.selHeight > contentY + height) {
+                contentY = Math.max(0, layout.selTop + layout.selHeight - height)
+            }
+            contentY = Math.min(contentY, Math.max(0, layout.total - height))
+        }
+        onLayoutChanged: follow()
+        onHeightChanged: follow()
 
-                        // The icon tile.
-                        Rectangle {
-                            id: tile
-                            x: 12
-                            y: (row.baseHeight - height) / 2
-                            width: overlay.iconTile; height: overlay.iconTile
-                            radius: overlay.iconTileRadius
-                            color: themePalette.button
-                            ControlsImpl.IconImage {
-                                anchors.centerIn: parent
-                                width: parent.width * 0.7; height: width
-                                name: row.modelData.icon
-                                sourceSize: Qt.size(width, height)
+        Column {
+            id: results
+            width: overlay.fieldWidth
+            spacing: 0
+
+            Repeater {
+                model: overlay.controller.groups
+                delegate: Column {
+                    id: group
+                    required property var modelData
+                    required property int index
+                    width: results.width
+                    spacing: 0
+
+                    Text {
+                        width: results.width
+                        height: overlay.headerHeight
+                        verticalAlignment: Text.AlignVCenter
+                        text: group.modelData.title
+                        color: themePalette.placeholderText
+                        font.pixelSize: overlay.subtitleSize
+                        font.bold: true
+                        leftPadding: overlay.margin
+                    }
+                    Repeater {
+                        model: group.modelData.rows
+                        delegate: Rectangle {
+                            id: row
+                            required property var modelData
+                            required property int index
+                            width: results.width
+                            readonly property real baseHeight: modelData.best ? overlay.bigRowHeight : overlay.rowHeight
+                            height: modelData.actionsShown ? Math.max(baseHeight, overlay.actionsRowHeight) : baseHeight
+                            radius: overlay.cornerRadius
+                            // The best match in the accent color, like an aimed slice (rule 2.46).
+                            color: modelData.best ? themePalette.highlight : themePalette.window
+                            border.color: modelData.selected ? themePalette.text : themePalette.mid
+                            border.width: modelData.selected ? 2 : 1
+                            opacity: modelData.enabled ? 1 : 0.4
+
+                            // The icon tile.
+                            Rectangle {
+                                id: tile
+                                x: overlay.margin
+                                y: (row.baseHeight - height) / 2
+                                width: overlay.iconTile; height: overlay.iconTile
+                                radius: overlay.iconTileRadius
+                                color: themePalette.button
+                                ControlsImpl.IconImage {
+                                    anchors.centerIn: parent
+                                    width: parent.width * 0.7; height: width
+                                    name: row.modelData.icon
+                                    sourceSize: Qt.size(width, height)
+                                }
                             }
-                        }
-                        Column {
-                            x: tile.x + tile.width + 12
-                            width: parent.width - x - 16 - shortcut.width
-                            y: (row.baseHeight - height) / 2
-                            Text {
-                                id: label
-                                width: parent.width
-                                text: row.modelData.text
-                                elide: Text.ElideRight
-                                color: row.modelData.best ? themePalette.highlightedText : themePalette.windowText
-                                font.pixelSize: overlay.titleSize
-                                font.weight: 600
+                            Column {
+                                x: tile.x + tile.width + overlay.margin
+                                width: parent.width - x - overlay.margin - shortcut.width
+                                y: (row.baseHeight - height) / 2
+                                Text {
+                                    id: label
+                                    width: parent.width
+                                    text: row.modelData.text
+                                    elide: Text.ElideRight
+                                    color: row.modelData.best ? themePalette.highlightedText : themePalette.windowText
+                                    font.pixelSize: overlay.titleSize
+                                    font.weight: 600
+                                }
+                                Text {
+                                    width: parent.width
+                                    visible: text.length > 0
+                                    text: row.modelData.subtext
+                                    elide: Text.ElideRight
+                                    color: row.modelData.best ? themePalette.highlightedText : themePalette.placeholderText
+                                    font.pixelSize: overlay.subtitleSize
+                                }
                             }
+                            // A slice's quick-select, shown with it (plate p. 58).
                             Text {
-                                width: parent.width
-                                visible: text.length > 0
-                                text: row.modelData.subtext
-                                elide: Text.ElideRight
+                                id: shortcut
+                                anchors.right: parent.right
+                                anchors.rightMargin: overlay.margin
+                                y: (row.baseHeight - height) / 2
+                                text: row.modelData.shortcut
                                 color: row.modelData.best ? themePalette.highlightedText : themePalette.placeholderText
                                 font.pixelSize: overlay.subtitleSize
                             }
-                        }
-                        // A slice's quick-select, shown with it (plate p. 58).
-                        Text {
-                            id: shortcut
-                            anchors.right: parent.right
-                            anchors.rightMargin: 16
-                            y: (row.baseHeight - height) / 2
-                            text: row.modelData.shortcut
-                            color: row.modelData.best ? themePalette.highlightedText : themePalette.placeholderText
-                            font.pixelSize: overlay.subtitleSize
-                        }
-                        // Its actions, a row of buttons (rule 2.46).
-                        Row {
-                            visible: row.modelData.actionsShown
-                            x: 12; y: row.height - 6 - 32
-                            spacing: 6
-                            Repeater {
-                                model: row.modelData.actions
-                                delegate: Rectangle {
-                                    required property string modelData
-                                    required property int index
-                                    height: 32
-                                    width: actionText.implicitWidth + 20
-                                    radius: overlay.iconTileRadius
-                                    color: index === row.modelData.actionIndex ? themePalette.highlight : themePalette.button
-                                    border.color: themePalette.mid
-                                    Text {
-                                        id: actionText
-                                        anchors.centerIn: parent
-                                        text: parent.modelData
-                                        font.pixelSize: overlay.subtitleSize
-                                        color: parent.index === row.modelData.actionIndex ? themePalette.highlightedText : themePalette.buttonText
+                            // Its actions, a row of buttons (rule 2.46).
+                            Row {
+                                visible: row.modelData.actionsShown
+                                x: overlay.margin; y: row.height - overlay.gap - overlay.buttonHeight
+                                spacing: 6
+                                Repeater {
+                                    model: row.modelData.actions
+                                    delegate: Rectangle {
+                                        required property string modelData
+                                        required property int index
+                                        height: overlay.buttonHeight
+                                        width: actionText.implicitWidth + 20 * overlay.plateScale
+                                        radius: overlay.iconTileRadius
+                                        color: index === row.modelData.actionIndex ? themePalette.highlight : themePalette.button
+                                        border.color: themePalette.mid
+                                        Text {
+                                            id: actionText
+                                            anchors.centerIn: parent
+                                            text: parent.modelData
+                                            font.pixelSize: overlay.subtitleSize
+                                            color: parent.index === row.modelData.actionIndex ? themePalette.highlightedText : themePalette.buttonText
+                                        }
                                     }
                                 }
                             }
-                        }
-                        MouseArea {
-                            anchors.fill: parent
-                            enabled: row.modelData.enabled
-                            onClicked: overlay.controller.activate(group.index, row.index)
+                            MouseArea {
+                                anchors.fill: parent
+                                enabled: row.modelData.enabled
+                                onClicked: overlay.controller.activate(group.index, row.index)
+                            }
                         }
                     }
                 }

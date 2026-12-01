@@ -144,6 +144,10 @@ echo "s_after=$(prop Shortcuts | tr '\n' '|')|" >>"$r"
 # 1. Meta opens the home pie at the pointer, with its eight slices.
 meta_at 500 400
 echo "a_summon=$(prop LastSummon)" >>"$r"
+# Where the first pie after start is drawn, not only where it was asked for:
+# a whole pie centred on the pointer (on the Dell, the first one opened in the
+# top-right corner).
+echo "a_shape=$(prop PieShape)" >>"$r"
 echo "a_open=$(prop IsOpen)" >>"$r"
 call SliceLabels | tr '\n' '|' | sed 's/^/a_slices=/; s/$/\n/' >>"$r"
 
@@ -342,6 +346,7 @@ fi
 # as in every step above, it is dimmed in its slot. Right, Right aims it
 # (Apps, then Windows) and Enter chooses it.
 "$TT_FAKEWINDOWS" "$h/overview.log" >"$h/fakewindows.log" 2>&1 &
+fakewindows_pid=$!
 sleep 1
 meta_at 500 400
 call SliceLabels | tr '\n' '|' | sed 's/^/p_slices=/; s/$/\n/' >>"$r"
@@ -392,7 +397,9 @@ sleep 1
 echo "u_restarted=$([ -n "$new" ] && echo yes || echo no),$(prop IsOpen),$(prop ShortcutsBlocked)" >>"$r"
 [ -n "$new" ] && kill -TERM "$new" 2>/dev/null
 
-kill $(jobs -p) 2>/dev/null
+# By pid too: the stand-in outlives the session's bus, and `jobs -p` finds
+# nothing in some shells (on the Dell, every run left one running).
+kill $fakewindows_pid $(jobs -p) 2>/dev/null
 exit 0
 SESSION
 chmod +x "$home/session.sh"
@@ -411,6 +418,7 @@ ok=1
 check() { grep -q "^$1" "$home/result" 2>/dev/null || { echo "FAIL: $2"; ok=0; }; }
 check 'a_summon=500,400$' "Meta did not open the home pie at the pointer (500,400)"
 check 'a_open=.*true' "Meta did not open the home pie"
+check 'a_shape=full [0-9.]* 500,400 hub' "the first home pie was not drawn whole at the pointer (500,400)"
 check 'a_slices=Apps|Windows (dimmed)|Context (dimmed)|Table|Power actions|Settings|Music (dimmed)|Favorites$' "the home pie's eight slices are not in order"
 check 'b_search=.*true' "typing did not open the search overlay"
 check 'b_query=harb$' "the query is not what was typed"
