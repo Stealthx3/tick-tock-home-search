@@ -14,6 +14,8 @@
 
 #include <QTest>
 
+#include <algorithm>
+
 using namespace ticktock::homesearch;
 using namespace ticktock::pieengine;
 
@@ -131,9 +133,13 @@ void stroke(PieStateMachine &pie, const std::vector<std::size_t> &path)
     pie.pointerReleased(p);
 }
 
-// Mouse or touchpad after Meta: a click toward each slice in turn, far past
-// the drawn pie (rule 1.12); a submenu opens at the click.
-void clicks(PieStateMachine &pie, const std::vector<std::size_t> &path)
+// Mouse or touchpad after Meta, no button held. Clicks: a click on each
+// slice in turn, inside its band, so hovering there opens nothing; a submenu
+// opens at the click. Hover (the engine's decision 9, 2026-12-01): the pointer
+// carried past the rim and the commit distance opens a submenu where it is,
+// with no click; a leaf is clicked out there, far past the drawn pie (rule
+// 1.12).
+void clicks(PieStateMachine &pie, const std::vector<std::size_t> &path, bool hover)
 {
     for (std::size_t i : path) {
         const PieGeometry &g = pie.levels().back().geometry;
@@ -145,12 +151,24 @@ void clicks(PieStateMachine &pie, const std::vector<std::size_t> &path)
             pie.select();
             continue;
         }
-        // Past the drawn pie, but not on the previous pie's parent node
-        // (a click there goes back a level).
-        const Point p = pointAt(g.center, g.slices[i].center, g.radius * (1.6 + 0.3 * double(pie.levels().size())));
-        pie.pointerMoved(p);
-        pie.pointerPressed(p);
-        pie.pointerReleased(p);
+        const std::size_t depth = pie.levels().size();
+        if (hover) {
+            // Past the drawn pie, but not on the previous pie's parent node
+            // (a click there goes back a level).
+            const Point p = pointAt(g.center, g.slices[i].center, g.radius * (1.6 + 0.3 * double(depth)));
+            pie.pointerMoved(p);
+            if (pie.levels().size() > depth) {
+                continue; // a submenu opened on its own
+            }
+            pie.pointerPressed(p);
+            pie.pointerReleased(p);
+        } else {
+            const double band = (std::max(g.innerRadius, g.hubRadius) + g.radius) / 2;
+            const Point p = pointAt(g.center, g.slices[i].center, band);
+            pie.pointerMoved(p);
+            pie.pointerPressed(p);
+            pie.pointerReleased(p);
+        }
     }
 }
 
@@ -331,7 +349,7 @@ private Q_SLOTS:
     void everySliceFromEveryRow_data()
     {
         QTest::addColumn<QString>("row");
-        for (const char *row : {"mouse stroke", "touchpad stroke", "mouse clicks after Meta", "keyboard"}) {
+        for (const char *row : {"mouse stroke", "touchpad stroke", "mouse clicks after Meta", "mouse hover after Meta", "keyboard"}) {
             QTest::newRow(row) << QString::fromLatin1(row);
         }
     }
@@ -357,7 +375,9 @@ private Q_SLOTS:
             if (row.endsWith(QLatin1String("stroke"))) {
                 stroke(pie, path);
             } else if (row.startsWith(QLatin1String("mouse clicks"))) {
-                clicks(pie, path);
+                clicks(pie, path, false);
+            } else if (row.startsWith(QLatin1String("mouse hover"))) {
+                clicks(pie, path, true);
             } else {
                 keys(pie, path);
             }
