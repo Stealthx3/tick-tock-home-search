@@ -499,6 +499,23 @@ echo "x_esc=$(prop SearchActive),$(prop IsOpen)" >>"$r"
 "$TT_FAKE" key 1 sleep 600
 echo "x_empty=$(call Search string: int32:640 int32:300)|$(prop IsOpen)" >>"$r"
 
+# 12e. Favorites over D-Bus (for tick-tock-context-pies' app-icon pie, Pin):
+# IsFavorite reads the ring, SetFavorite adds an app at its end or removes
+# it, stores it in ticktockrc [Home] FavoriteApps and sends FavoritesChanged;
+# the next home menu has it. An unknown app or an empty id is refused.
+dbus-monitor --session "type='signal',interface='org.ticktock.Home',member='FavoritesChanged'" >"$h/favorites-signals.log" 2>&1 &
+monitor_pid=$!
+sleep 0.5
+echo "f_is=$(call IsFavorite string:org.ticktock.Harbormaster),$(call IsFavorite string:org.ticktock.game.Ash.desktop)" >>"$r"
+echo "f_add=$(call SetFavorite string:org.ticktock.game.Ash boolean:true),$(call IsFavorite string:org.ticktock.game.Ash),$(grep '^FavoriteApps=' "$XDG_CONFIG_HOME/ticktockrc")" >>"$r"
+echo "f_menu=$(call Menu | tr -d ' \n' | grep -o '"id":"favorites".*' | grep -c 'app:org.ticktock.game.Ash')" >>"$r"
+echo "f_again=$(call SetFavorite string:org.ticktock.game.Ash boolean:true)" >>"$r"
+echo "f_remove=$(call SetFavorite string:org.ticktock.game.Ash boolean:false),$(call IsFavorite string:org.ticktock.game.Ash),$(grep '^FavoriteApps=' "$XDG_CONFIG_HOME/ticktockrc")" >>"$r"
+echo "f_bad=$(call SetFavorite string:org.ticktock.NoSuchApp boolean:true)|$(call SetFavorite string: boolean:true)|$(call IsFavorite string:org.ticktock.NoSuchApp)" >>"$r"
+sleep 0.5
+kill $monitor_pid 2>/dev/null
+echo "f_signals=$(grep -c 'member=FavoritesChanged' "$h/favorites-signals.log")" >>"$r"
+
 # 13. Giving back: on SIGTERM (logout) tick-tock-home gives Meta back to the
 # launcher and Meta+T to Edit Tiles, and leaves its own shortcut empty. After
 # a crash (SIGKILL), its record stays; --give-back-shortcuts does nothing in
@@ -579,6 +596,13 @@ check 'x_esc=boolean false,boolean true$' "Esc after Search did not bring back t
 check 'x_empty=|boolean false$' "Search with empty text opened something"
 check 'k_action=home.context at=500,400 input=[a-z]*,boolean false$' "Context did not close the home pie and ask for the context pie at 500,400"
 check 'k_call=ShowContextAt 500 400 [a-z][a-z]*$' "Context did not call org.ticktock.ContextPies ShowContextAt(500, 400, input)"
+check 'f_is=boolean true,boolean false$' "IsFavorite did not read the Favorites ring"
+check 'f_add=boolean true,boolean true,FavoriteApps=org.ticktock.Harbormaster,org.ticktock.Tidewatch,org.ticktock.game.Ash$' "SetFavorite did not add the app at the end of the ring in ticktockrc"
+check 'f_menu=1$' "the home menu's Favorites did not show the added app"
+check 'f_again=boolean true$' "SetFavorite on a favorite did not keep it"
+check 'f_remove=boolean false,boolean false,FavoriteApps=org.ticktock.Harbormaster,org.ticktock.Tidewatch$' "SetFavorite did not remove the app"
+check 'f_bad=||boolean false$' "SetFavorite took an unknown app or an empty id"
+check 'f_signals=2$' "FavoritesChanged was not sent once per change"
 check 'a_slices=Apps|Windows (dimmed)|Context (dimmed)|Table|Power actions|Settings|Music (dimmed)|Favorites$' "the home pie's eight slices are not in order"
 check 'b_search=.*true' "typing did not open the search overlay"
 check 'b_query=harb$' "the query is not what was typed"
