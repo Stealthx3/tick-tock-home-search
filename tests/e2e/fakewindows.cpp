@@ -5,8 +5,9 @@
 // tick-tock-context-pies in the end-to-end test. It owns org.ticktock.Windows
 // /Windows, as tick-tock-windows' docs/dbus-api.md describes it, and
 // org.ticktock.ContextPies /ContextPies with ShowContextAt (context-pies#45),
-// and appends "ShowOverview <source>" or "ShowContextAt <x> <y> <input>" to
-// the log file for each call.
+// and ShowAppActions (context-pies#49), and appends "ShowOverview <source>",
+// "ShowContextAt <x> <y> <input>" or "ShowAppActions <app> <x> <y>" to the
+// log file for each call.
 
 #include <QCoreApplication>
 #include <QDBusConnection>
@@ -52,6 +53,14 @@ public Q_SLOTS:
         QFile f(m_log);
         if (f.open(QIODevice::Append)) {
             f.write(QStringLiteral("ShowContextAt %1 %2 %3\n").arg(x).arg(y).arg(input).toUtf8());
+        }
+        return true;
+    }
+    bool ShowAppActions(const QString &app, int x, int y)
+    {
+        QFile f(m_log);
+        if (f.open(QIODevice::Append)) {
+            f.write(QStringLiteral("ShowAppActions %1 %2 %3\n").arg(app).arg(x).arg(y).toUtf8());
         }
         return true;
     }

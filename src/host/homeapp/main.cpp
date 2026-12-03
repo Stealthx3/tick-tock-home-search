@@ -184,6 +184,7 @@ public:
         connect(m_search, SIGNAL(sliceRequested(QStringList, QString, QVariantMap)), this, SLOT(run(QStringList, QString, QVariantMap)));
         connect(m_search, SIGNAL(ran(QString, QString)), this, SLOT(onSearchRan(QString, QString)));
         connect(m_search, SIGNAL(answerCopied(QString)), this, SLOT(onAnswerCopied(QString)));
+        connect(m_search, SIGNAL(appContextRequested(QString, qreal, qreal)), this, SLOT(showAppActions(QString, qreal, qreal)));
     }
 
     QString lastSummon() const
@@ -596,6 +597,22 @@ private Q_SLOTS:
     {
         m_lastAction = u"search "_s + group + u": "_s + text;
         qInfo("tick-tock-home: %s", qPrintable(m_lastAction));
+    }
+
+    /// An app's app-icon pie (tick-tock-context-pies' ShowAppActions, its
+    /// #49) at (x, y) on this window's screen. The context pie opening
+    /// closes this one (one pie at a time). Not waited for.
+    void showAppActions(const QString &app, qreal x, qreal y)
+    {
+        const QRect screen = m_window->screen() ? m_window->screen()->geometry() : QRect();
+        const int gx = screen.x() + qRound(x);
+        const int gy = screen.y() + qRound(y);
+        m_lastAction = u"app.actions app=%1 at=%2,%3"_s.arg(app).arg(gx).arg(gy);
+        qInfo("tick-tock-home: %s", qPrintable(m_lastAction));
+        QDBusMessage call = QDBusMessage::createMethodCall(u"org.ticktock.ContextPies"_s, u"/ContextPies"_s, u"org.ticktock.ContextPies"_s,
+                                                           u"ShowAppActions"_s);
+        call << app << gx << gy;
+        QDBusConnection::sessionBus().asyncCall(call);
     }
 
     void onAnswerCopied(const QString &text)

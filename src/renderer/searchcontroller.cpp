@@ -339,6 +339,27 @@ void SearchController::activate(int group, int row)
     }
 }
 
+bool SearchController::requestAppContext(int group, int row, qreal x, qreal y)
+{
+    const auto &groups = m_session.arrangement().groups;
+    if (group < 0 || row < 0 || std::size_t(group) >= groups.size() || std::size_t(row) >= groups[group].results.size()) {
+        return false;
+    }
+    const Result &r = groups[group].results[row];
+    if ((r.source != Source::Apps && r.source != Source::OpenWith) || r.appId.empty()) {
+        qCDebug(lcSearch) << "no app pie for" << q(r.text) << q(sourceTitle(r.source));
+        return false;
+    }
+    qCDebug(lcSearch) << "app pie for" << q(r.appId) << x << y;
+    Q_EMIT appContextRequested(q(r.appId), x, y);
+    return true;
+}
+
+bool SearchController::requestSelectedAppContext(qreal x, qreal y)
+{
+    return requestAppContext(int(m_session.selectedGroup()), int(m_session.selectedRow()), x, y);
+}
+
 void SearchController::restore()
 {
     if (m_session.active()) {

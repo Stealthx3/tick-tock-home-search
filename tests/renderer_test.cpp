@@ -172,6 +172,10 @@ private Q_SLOTS:
                                   Q_ARG(QString, QString::fromLatin1(file)));
         QCOMPARE(m_search->property("chip").toString(), QStringLiteral("tide-tables.pdf"));
         QTRY_COMPARE(m_search->property("bestText").toString(), QStringLiteral("Share"));
+        bool isApp = true;
+        QMetaObject::invokeMethod(m_search, "requestAppContext", Q_RETURN_ARG(bool, isApp), Q_ARG(int, 0), Q_ARG(int, 0), Q_ARG(qreal, 1.0),
+                                  Q_ARG(qreal, 1.0));
+        QVERIFY(!isApp); // a target's action is no app
         QCOMPARE(m_search->property("groups").toList().first().toMap().value(QStringLiteral("title")).toString(), QStringLiteral("Actions"));
         key(Qt::Key_Backspace);
         QCOMPARE(m_search->property("chip").toString(), QStringLiteral("tide-tables.pdf"));
@@ -232,6 +236,20 @@ private Q_SLOTS:
             key(Qt::Key(c.toUpper().unicode()), QString(c));
         }
         QTRY_COMPARE(m_search->property("bestText").toString(), u"Quillwort"_s);
+        // The context trigger on its row asks for its app-icon pie there; on
+        // the target's own action, nothing.
+        QSignalSpy appSpy(m_search, SIGNAL(appContextRequested(QString, qreal, qreal)));
+        bool isApp = false;
+        QMetaObject::invokeMethod(m_search, "requestAppContext", Q_RETURN_ARG(bool, isApp), Q_ARG(int, 0), Q_ARG(int, 0), Q_ARG(qreal, 12.0),
+                                  Q_ARG(qreal, 34.0));
+        QVERIFY(isApp);
+        QCOMPARE(appSpy.size(), 1);
+        QCOMPARE(appSpy.first().at(0).toString(), u"org.ticktock.Quillwort"_s);
+        QCOMPARE(appSpy.first().at(1).toReal(), 12.0);
+        QMetaObject::invokeMethod(m_search, "requestSelectedAppContext", Q_RETURN_ARG(bool, isApp), Q_ARG(qreal, 5.0), Q_ARG(qreal, 6.0));
+        QVERIFY(isApp);
+        QCOMPARE(appSpy.size(), 2);
+        QVERIFY(m_search->property("active").toBool()); // the overlay stays until the app pie opens
         key(Qt::Key_Return);
         QCOMPARE(spy.size(), 1);
         QCOMPARE(spy.first().at(0).toString(), u"org.ticktock.Quillwort"_s);

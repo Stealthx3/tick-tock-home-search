@@ -425,6 +425,18 @@ echo "k_action=$(prop LastAction),$(prop IsOpen)" >>"$r"
 sleep 0.5
 echo "k_call=$(grep '^ShowContextAt' "$h/overview.log")" >>"$r"
 
+# 12a2. The context trigger on an app's search result asks for its app-icon
+# pie (context-pies' ShowAppActions; rules 2.17 and 2.18): here Shift+F10 on
+# the selected best match, the game Ironwood (not running, so no window of
+# it ranks first), which opens it at the field.
+meta_at 500 400
+"$TT_FAKE" type ironw sleep 1500
+for i in $(seq 1 16); do [ "$(prop BestMatch)" = "Ironwood" ] && break; sleep 0.25; done
+"$TT_FAKE" keydown 42 sleep 100 key 68 sleep 100 keyup 42 sleep 600
+echo "w_action=$(prop LastAction)" >>"$r"
+echo "w_call=$(grep '^ShowAppActions' "$h/overview.log")" >>"$r"
+"$TT_FAKE" key 1 sleep 400 key 1 sleep 600
+
 # 12b. The home pie remembers its own zoom, an accessibility setting kept per
 # device (tick-tock-pie-engine docs/zoom.md), under the key "home": a size
 # stored there is where the next summon starts, from Meta and from
@@ -603,6 +615,8 @@ check 'f_again=boolean true$' "SetFavorite on a favorite did not keep it"
 check 'f_remove=boolean false,boolean false,FavoriteApps=org.ticktock.Harbormaster,org.ticktock.Tidewatch$' "SetFavorite did not remove the app"
 check 'f_bad=||boolean false$' "SetFavorite took an unknown app or an empty id"
 check 'f_signals=2$' "FavoritesChanged was not sent once per change"
+check 'w_action=app.actions app=org.ticktock.game.Ironwood at=500,400$' "Shift+F10 on Ironwood's result did not ask for its app-icon pie at the field"
+check 'w_call=ShowAppActions org.ticktock.game.Ironwood 500 400$' "Shift+F10 on an app's result did not call ShowAppActions(app, 500, 400)"
 check 'a_slices=Apps|Windows (dimmed)|Context (dimmed)|Table|Power actions|Settings|Music (dimmed)|Favorites$' "the home pie's eight slices are not in order"
 check 'b_search=.*true' "typing did not open the search overlay"
 check 'b_query=harb$' "the query is not what was typed"

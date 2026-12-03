@@ -73,6 +73,14 @@ public:
     Q_INVOKABLE bool keyPressed(int key, const QString &text, int modifiers);
     /// A click on a row.
     Q_INVOKABLE void activate(int group, int row);
+    /// The context trigger on a row (a right-click, a press and hold; rule
+    /// 2.17): an app's row (Apps, Open with) asks for its app-icon pie at
+    /// (x, y), the overlay's coordinates, through appContextRequested.
+    /// Returns whether the row is an app's.
+    Q_INVOKABLE bool requestAppContext(int group, int row, qreal x, qreal y);
+    /// The Menu key or Shift+F10 (rule 2.18): as requestAppContext, for the
+    /// selected row.
+    Q_INVOKABLE bool requestSelectedAppContext(qreal x, qreal y);
     /// The small hub button at the end of the field (rule 2.49).
     Q_INVOKABLE void restore();
     Q_INVOKABLE void reset();
@@ -106,6 +114,9 @@ Q_SIGNALS:
     /// An "Open with" result was chosen: the host opens `urls` with the app
     /// `app` (a desktop file id, without ".desktop").
     void openWithRequested(const QString &app, const QStringList &urls);
+    /// The app-icon pie for `app` (a desktop file id) at (x, y), the
+    /// overlay's coordinates (tick-tock-context-pies' ShowAppActions).
+    void appContextRequested(const QString &app, qreal x, qreal y);
     /// A KRunner result ran (for logs and tests).
     void ran(const QString &group, const QString &text);
     /// An answer was copied (rule 2.47).

@@ -53,6 +53,13 @@ Item {
 
     focus: controller.active
     Keys.onPressed: (event) => {
+        // The keyboard's context trigger (rule 2.18) on the selected row: an
+        // app's opens its app-icon pie, at the field (interpretation).
+        if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
+            overlay.controller.requestSelectedAppContext(overlay.fieldCenter.x, overlay.fieldCenter.y)
+            event.accepted = true
+            return
+        }
         if (overlay.controller.keyPressed(event.key, event.text, event.modifiers)) {
             event.accepted = true
         } else {
@@ -89,6 +96,9 @@ Item {
     readonly property real buttonHeight: 32 * plateScale
     readonly property real gap: 8 * plateScale
     readonly property real margin: 12 * plateScale
+
+    // The field's middle, where the keyboard's app-icon pie opens.
+    readonly property point fieldCenter: Qt.point(field.x + field.width / 2, field.y + field.height / 2)
 
     // The field, where the hub was (rule 2.44).
     Rectangle {
@@ -331,7 +341,22 @@ Item {
                             MouseArea {
                                 anchors.fill: parent
                                 enabled: row.modelData.enabled
-                                onClicked: overlay.controller.activate(group.index, row.index)
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                // A right-click or a press and hold (the context
+                                // trigger, rule 2.17): an app's row opens its
+                                // app-icon pie where it was.
+                                function appContext(mouse) {
+                                    const p = mapToItem(overlay, mouse.x, mouse.y)
+                                    overlay.controller.requestAppContext(group.index, row.index, p.x, p.y)
+                                }
+                                onClicked: (mouse) => {
+                                    if (mouse.button === Qt.RightButton) {
+                                        appContext(mouse)
+                                    } else {
+                                        overlay.controller.activate(group.index, row.index)
+                                    }
+                                }
+                                onPressAndHold: (mouse) => appContext(mouse)
                             }
                         }
                     }
