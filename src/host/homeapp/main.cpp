@@ -185,6 +185,7 @@ public:
         connect(m_search, SIGNAL(ran(QString, QString)), this, SLOT(onSearchRan(QString, QString)));
         connect(m_search, SIGNAL(answerCopied(QString)), this, SLOT(onAnswerCopied(QString)));
         connect(m_search, SIGNAL(appContextRequested(QString, qreal, qreal)), this, SLOT(showAppActions(QString, qreal, qreal)));
+        connect(root, SIGNAL(appContextRequested(QString, double, double)), this, SLOT(showAppActions(QString, qreal, qreal)));
     }
 
     QString lastSummon() const
