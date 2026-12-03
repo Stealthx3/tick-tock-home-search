@@ -274,6 +274,10 @@ public:
             .arg(m_window->screen() ? m_window->screen()->name() : QString());
     }
 
+Q_SIGNALS:
+    /// The Favorites ring's apps, in order, after SetFavorite changed them.
+    void FavoritesChanged(const QStringList &apps);
+
 public Q_SLOTS:
     /// Meta, from the KWin script, with the pointer position KWin had when
     /// Meta was pressed (global compositor coordinates).
@@ -318,6 +322,47 @@ public Q_SLOTS:
         }
         qInfo("tick-tock-home: search at %d,%d for \"%s\"", x, y, qPrintable(text));
         return true;
+    }
+
+    /// Whether `app` (a desktop file id; ".desktop" optional) is in the
+    /// Favorites ring (rule 1.5). For tick-tock-context-pies' app-icon pie
+    /// (Pin: Add to Favorites, a flip slice; context-pies#49).
+    bool IsFavorite(const QString &app)
+    {
+        return favoriteApps().contains(desktopId(app));
+    }
+
+    /// Adds `app` at the end of the Favorites ring (`on`), or removes it;
+    /// stored in ticktockrc [Home] FavoriteApps, so the next home pie shows
+    /// it. Returns whether it is a favorite now. An empty id, or adding an
+    /// app that is not installed, is an error reply (InvalidArgs).
+    /// FavoritesChanged follows any change.
+    bool SetFavorite(const QString &app, bool on)
+    {
+        const QString id = desktopId(app);
+        if (id.isEmpty()) {
+            sendErrorReply(QDBusError::InvalidArgs, u"no app id"_s);
+            return false;
+        }
+        QStringList apps = favoriteApps();
+        if (on == apps.contains(id)) {
+            return on;
+        }
+        if (on) {
+            if (!KService::serviceByStorageId(id)) {
+                sendErrorReply(QDBusError::InvalidArgs, u"no app \"%1\""_s.arg(id));
+                return false;
+            }
+            apps.append(id);
+        } else {
+            apps.removeAll(id);
+        }
+        HomeSettings *settings = HomeSettings::self();
+        settings->setFavoriteApps(apps);
+        settings->save();
+        qInfo("tick-tock-home: %s %s Favorites", qPrintable(id), on ? "added to" : "removed from");
+        Q_EMIT FavoritesChanged(apps);
+        return on;
     }
 
     /// The home pie opened from another component's widget, such as The
@@ -618,6 +663,32 @@ private:
         qInfo("tick-tock-home: home fan toward %s at %d,%d (zoom key %s)", qPrintable(anchor), qRound(lx), qRound(ly), qPrintable(zoomKey));
     }
 
+    /// A desktop file id without ".desktop".
+    static QString desktopId(QString app)
+    {
+        if (app.endsWith(u".desktop"_s)) {
+            app.chop(8);
+        }
+        return app;
+    }
+
+    /// The Favorites ring's apps: ticktockrc [Home] FavoriteApps
+    /// (homesettings.kcfg), or while it is unset the placeholder list,
+    /// without the apps that are not installed.
+    QStringList favoriteApps() const
+    {
+        HomeSettings *settings = HomeSettings::self();
+        settings->load();
+        const bool chosen = !settings->findItem(u"FavoriteApps"_s)->isDefault();
+        QStringList out;
+        for (const QString &id : settings->favoriteApps()) {
+            if (chosen || KService::serviceByStorageId(id)) {
+                out << id;
+            }
+        }
+        return out;
+    }
+
     /// Puts the hidden window on `screen` (none: where it is).
     void moveTo(QScreen *screen)
     {
@@ -633,7 +704,6 @@ private:
         const KService::List apps = KApplicationTrader::query([](const KService::Ptr &s) {
             return !s->noDisplay();
         });
-        QSet<QString> installed;
         for (const KService::Ptr &s : apps) {
             App app;
             app.id = appIdOf(s).toStdString();
@@ -643,19 +713,11 @@ private:
             for (const QString &c : s->categories()) {
                 app.categories.push_back(c.toStdString());
             }
-            installed.insert(appIdOf(s));
             env.apps.push_back(std::move(app));
         }
 
-        // ticktockrc [Home] FavoriteApps (homesettings.kcfg). Unset, it is the
-        // placeholder list, without the apps that are not installed.
-        HomeSettings *settings = HomeSettings::self();
-        settings->load();
-        const bool chosen = !settings->findItem(u"FavoriteApps"_s)->isDefault();
-        for (const QString &id : settings->favoriteApps()) {
-            if (chosen || installed.contains(id)) {
-                env.favorites.push_back(id.toStdString());
-            }
+        for (const QString &id : favoriteApps()) {
+            env.favorites.push_back(id.toStdString());
         }
 
         env.recentApps = recentApps(env.recentKnown);
@@ -791,7 +853,7 @@ int main(int argc, char **argv)
 
     HomeHost host(window, window);
     auto bus = QDBusConnection::sessionBus();
-    bool registered = bus.registerObject(u"/Home"_s, &host, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties);
+    bool registered = bus.registerObject(u"/Home"_s, &host, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals | QDBusConnection::ExportAllProperties);
     // After a crash KCrash starts this run while the crashed one still owns
     // the name for a moment: wait for it to go, up to 10 s.
     for (int i = 0; registered && i < 50 && !bus.registerService(u"org.ticktock.Home"_s); ++i) {
