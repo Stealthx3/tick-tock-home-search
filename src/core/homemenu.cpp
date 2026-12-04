@@ -83,7 +83,7 @@ bool byName(const App *a, const App *b)
 MenuItem recentSubmenu(const HomeEnvironment &env)
 {
     if (!env.recentKnown) {
-        return dimmed("recent", "Recent", "document-open-recent", "This build cannot read the activity history");
+        return dimmed("recent", "Recent", "tt-recent", "This build cannot read the activity history");
     }
     std::map<std::string, const App *> byId;
     for (const App &a : env.apps) {
@@ -99,7 +99,7 @@ MenuItem recentSubmenu(const HomeEnvironment &env)
             recent.push_back(it->second);
         }
     }
-    return appsSubmenu("recent", "Recent", "document-open-recent", recent, "No apps used yet");
+    return appsSubmenu("recent", "Recent", "tt-recent", recent, "No apps used yet");
 }
 
 MenuItem appsSlice(const HomeEnvironment &env)
@@ -107,7 +107,7 @@ MenuItem appsSlice(const HomeEnvironment &env)
     MenuItem apps;
     apps.id = "apps";
     apps.label = "Apps";
-    apps.icon = "applications-all"; // PLACEHOLDER icon names until tick-tock-themes' default icon set (artbook pp. 15 and 16)
+    apps.icon = "tt-apps"; // tt-*: the artbook's icons from tick-tock-themes (its docs/icons.md); others stay system icons
     apps.shortcut = "Meta+A"; // GUESS: Meta for shell slices (matrix open point); only Meta+T for Table is drawn (plate p. 58)
 
     std::vector<const App *> all;
@@ -129,10 +129,10 @@ MenuItem appsSlice(const HomeEnvironment &env)
     apps.items.push_back(appsSubmenu("all", "All apps", "view-list-icons", all, "No apps are installed"));
     if (!env.fileManager.empty()) {
         // Files lives in Apps (rule 1.5); interpretation: it opens the default file manager.
-        MenuItem files = leaf("files", "Files", "system-file-manager", actions::LaunchApp, {{"app", env.fileManager}});
+        MenuItem files = leaf("files", "Files", "tt-files", actions::LaunchApp, {{"app", env.fileManager}});
         apps.items.push_back(std::move(files));
     } else {
-        apps.items.push_back(dimmed("files", "Files", "system-file-manager", "No file manager is installed"));
+        apps.items.push_back(dimmed("files", "Files", "tt-files", "No file manager is installed"));
     }
     apps.items.push_back(appsSubmenu("internet", "Internet", "applications-internet", groups[AppGroup::Internet], "No Internet apps are installed"));
     apps.items.push_back(appsSubmenu("office", "Office", "applications-office", groups[AppGroup::Office], "No office apps are installed"));
@@ -147,7 +147,7 @@ MenuItem powerSlice(const PowerCapabilities &can)
     MenuItem power;
     power.id = "power";
     power.label = "Power actions";
-    power.icon = "system-shutdown";
+    power.icon = "tt-power";
     power.shortcut = "Meta+P"; // GUESS (see Apps)
     // Lock, log out, sleep, restart and shut down (rule 1.5), with Hibernate
     // after Sleep as the default icon set draws it (artbook p. 16; the case
@@ -180,7 +180,7 @@ MenuItem settingsSlice(const HomeEnvironment &env)
     MenuItem settings;
     settings.id = "settings";
     settings.label = "Settings";
-    settings.icon = "preferences-system";
+    settings.icon = "tt-settings";
     settings.shortcut = "Meta+S"; // GUESS (see Apps)
     // Network, Bluetooth, Display, Sound, Appearance, Input, Shell and All
     // settings (decision log, "Home pie: Neighbors order").
@@ -191,7 +191,7 @@ MenuItem settingsSlice(const HomeEnvironment &env)
     };
     const Entry entries[] = {
         {"network", "Network", "preferences-system-network", "kcm_networkmanagement"},
-        {"bluetooth", "Bluetooth", "preferences-system-bluetooth", "kcm_bluetooth"},
+        {"bluetooth", "Bluetooth", "tt-bluetooth", "kcm_bluetooth"},
         {"display", "Display", "preferences-desktop-display", "kcm_kscreen"},
         {"sound", "Sound", "preferences-desktop-sound", "kcm_pulseaudio"},
         {"appearance", "Appearance", "preferences-desktop-theme-global", "kcm_lookandfeel"},
@@ -228,7 +228,7 @@ MenuItem favoritesSlice(const HomeEnvironment &env)
     MenuItem favorites;
     favorites.id = "favorites";
     favorites.label = "Favorites";
-    favorites.icon = "favorite";
+    favorites.icon = "tt-favorite";
     favorites.shortcut = "Meta+F"; // GUESS (see Apps)
     std::set<std::string> seen;
     for (const std::string &id : env.favorites) {
@@ -360,22 +360,22 @@ Menu homeMenu(const HomeEnvironment &env)
 
     // Windows opens the window overview (rule 5.15), which tick-tock-windows
     // provides; dimmed in its slot while it is not running.
-    MenuItem windows = env.windowOverview ? leaf("windows", "Windows", "window", actions::ShowWindowOverview)
-                                          : dimmed("windows", "Windows", "window", "The window overview (tick-tock-windows) is not running");
+    MenuItem windows = env.windowOverview ? leaf("windows", "Windows", "tt-windows", actions::ShowWindowOverview)
+                                          : dimmed("windows", "Windows", "tt-windows", "The window overview (tick-tock-windows) is not running");
     windows.shortcut = "Meta+W"; // GUESS (see Apps)
     root.items.push_back(std::move(windows));
 
     // Context swaps the home pie for the context pie of what is under the
     // pointer (rule 1.5), which tick-tock-context-pies opens; dimmed in its
     // slot while it is not running.
-    MenuItem context = env.contextPies ? leaf("context", "Context", "view-more-symbolic", actions::ShowContext)
-                                       : dimmed("context", "Context", "view-more-symbolic", "The context pies (tick-tock-context-pies) are not running");
+    MenuItem context = env.contextPies ? leaf("context", "Context", "tt-context", actions::ShowContext)
+                                       : dimmed("context", "Context", "tt-context", "The context pies (tick-tock-context-pies) are not running");
     context.shortcut = "Meta+C"; // GUESS (see Apps)
     root.items.push_back(std::move(context));
 
     // Table returns to the Table (rule 1.5). Until tick-tock-table exists, the
     // Table is Plasma's desktop: the host shows it (interpretation).
-    MenuItem table = leaf("table", "Table", "user-desktop", actions::ShowTable);
+    MenuItem table = leaf("table", "Table", "tt-table", actions::ShowTable);
     table.shortcut = "Meta+T"; // artbook plate p. 58: the Table slice's quick-select is Meta+T
     root.items.push_back(std::move(table));
 
@@ -384,7 +384,7 @@ Menu homeMenu(const HomeEnvironment &env)
 
     // Music stays in its slot, dimmed, until the music pie arrives after
     // release 1 (case study p. 37; plan section 5.3).
-    MenuItem music = dimmed("music", "Music", "audio-x-generic", "The music pie comes after release 1");
+    MenuItem music = dimmed("music", "Music", "tt-music", "The music pie comes after release 1");
     music.shortcut = "Meta+M"; // GUESS (see Apps)
     root.items.push_back(std::move(music));
 
