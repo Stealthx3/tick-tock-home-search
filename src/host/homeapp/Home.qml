@@ -32,6 +32,7 @@ Window {
     /// ShowAppActions).
     signal appContextRequested(string app, real x, real y)
     signal contextReopenRequested(real x, real y)
+    signal pieCloseFinished()
     // The hub's way back to a context pie (SummonFromContext).
     Connections {
         target: pie
@@ -127,6 +128,9 @@ Window {
         controller: pie
         look: ActiveTheme.look // Ember by default (tick-tock-themes)
         visible: !search.active
+        // The look's close has played (tick-tock-pie-engine docs/looks.md,
+        // "Closing"): only now may the host take the surface away.
+        onCloseFinished: win.pieCloseFinished()
     }
     ControlLayer {
         anchors.fill: parent
