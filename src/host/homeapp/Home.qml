@@ -25,6 +25,40 @@ Window {
     property alias search: search
     property string homeMenu: ""
 
+    /// The context trigger over an aimed app slice: its app-icon pie at
+    /// (x, y), this window's coordinates (the host calls tick-tock-context-pies'
+    /// ShowAppActions).
+    signal appContextRequested(string app, real x, real y)
+
+    // The app of the aimed slice of the newest level, or of the reel's item
+    // at its marker; with where its pie goes for the keyboard. Empty: none.
+    // (Indexed loops: a for-of over a QVariantList property yields nothing in
+    // a binding on Qt 6.10.)
+    function aimedApp() {
+        const levels = pie.levels
+        if (levels.length === 0) {
+            return null
+        }
+        const level = levels[levels.length - 1]
+        const slices = level.slices
+        const reel = controls.activeType === "reel" && controls.reel
+        for (let i = 0; i < slices.length; ++i) {
+            const s = slices[i]
+            if (reel ? s.index === controls.reel.markerMenuIndex : s.aimed) {
+                if (!s.enabled || !s.id.startsWith("app:")) {
+                    return null
+                }
+                if (reel) {
+                    return { app: s.id.slice(4), x: level.x, y: level.y }
+                }
+                const r = (Math.max(level.innerRadius, level.hubRadius) + level.radius) / 2
+                const a = s.center * Math.PI / 180
+                return { app: s.id.slice(4), x: level.x + r * Math.sin(a), y: level.y - r * Math.cos(a) }
+            }
+        }
+        return null
+    }
+
     function summonHome(json, x, y, mode, held) {
         search.reset()
         homeMenu = json
@@ -132,6 +166,23 @@ Window {
         function aim(angle: real, tilt: real) { if (!held) { controls.aim(angle, tilt) } }
         function pull(amount: real) { if (!held) { controls.pull(amount) } }
         function step2(delta: int) { if (!held) { controls.step2(delta) } }
+        // The context trigger on the open pie (tick-tock-input's item-context,
+        // the maintainer's decision of 2026-12-02): over an aimed app slice
+        // (the Apps rings, Favorites, Recent, the All apps reel's item at its
+        // marker) its app-icon pie, at the trigger (or at the slice, from the
+        // keyboard: -1, -1); anywhere else Back, as rule 1.12 has it.
+        function itemContext(x: real, y: real) {
+            if (held) {
+                return
+            }
+            // No settle(): the trigger chooses nothing, so it writes no mode.
+            const aimed = win.aimedApp()
+            if (aimed) {
+                win.appContextRequested(aimed.app, x < 0 ? aimed.x : x, y < 0 ? aimed.y : y)
+            } else {
+                controls.back()
+            }
+        }
     }
     PieInputArea {
         id: area
