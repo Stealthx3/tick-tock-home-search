@@ -63,12 +63,18 @@ struct HomeEnvironment {
     PowerCapabilities power;
     std::set<std::string> settingsModules; ///< Installed System Settings modules (KCM ids).
     bool systemSettings = true; ///< System Settings itself is installed.
+    /// The person's arrangement of the home slices, ticktockrc [Layouts] home
+    /// (tick-tock-themes, docs/pie-layouts.md): "item:<slice id>",
+    /// "app:<desktop id>", "folder:<URL>" or "empty", clockwise from the top.
+    /// Empty: the built-in default.
+    std::vector<std::string> layout;
 };
 
 /// Action types the home pie's leaves carry (the host runs them).
 namespace actions
 {
 inline constexpr const char *LaunchApp = "app.launch"; ///< args.app: desktop file id.
+inline constexpr const char *OpenFolder = "folder.open"; ///< args.url (a folder slice of the person's layout).
 inline constexpr const char *ShowTable = "home.table"; ///< Back to the Table (rule 1.5).
 /// The window overview (rule 5.15): tick-tock-windows' ShowOverview("home").
 inline constexpr const char *ShowWindowOverview = "windows.overview";
@@ -121,7 +127,10 @@ inline constexpr const char *InputSettingsModules[][2] = {
 /// installed one of InputSettingsModules; empty when none is installed.
 std::string inputSettingsModule(const std::string &input, const std::set<std::string> &installed);
 
-/// The home pie for this environment. Always valid (pieengine::validate).
+/// The home pie for this environment, arranged as env.layout says. An entry
+/// it cannot place (unknown, repeated or "empty") is a gap that keeps its
+/// angle; slots past the eighth are cut. A layout with no slice, or without
+/// the fixed Power actions and Settings, gives the default. Always valid (pieengine::validate).
 pieengine::Menu homeMenu(const HomeEnvironment &env);
 
 /// The leaf at `path` (ids from the root down; the root's own id, "home", may

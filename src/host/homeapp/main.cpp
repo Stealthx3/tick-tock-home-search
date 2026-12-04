@@ -33,6 +33,7 @@
 #include <KApplicationTrader>
 #include <KIO/ApplicationLauncherJob>
 #include <KIO/CommandLauncherJob>
+#include <KIO/OpenUrlJob>
 #include <KPluginMetaData>
 #include <KService>
 #include <LayerShellQt/Window>
@@ -540,6 +541,14 @@ private Q_SLOTS:
             auto *job = new KIO::CommandLauncherJob(u"systemsettings"_s, module.isEmpty() ? QStringList() : QStringList{module});
             job->setDesktopName(u"systemsettings"_s);
             job->start();
+        } else if (type == QLatin1String(actions::OpenFolder)) {
+            const QUrl url(args.value(u"url"_s).toString());
+            if (m_dryRun) {
+                qInfo("tick-tock-home: TICKTOCK_HOME_DRY_RUN: %s not opened", qPrintable(url.toString()));
+                return;
+            }
+            auto *job = new KIO::OpenUrlJob(url);
+            job->start();
         } else if (type == QLatin1String(actions::ShowWindowOverview)) {
             // tick-tock-windows, docs/dbus-api.md: every way in opens the same
             // overview (rule 5.15); the source only reaches its reports.
@@ -718,7 +727,14 @@ private:
 
     HomeEnvironment environment()
     {
+        HomeSettings::self()->load();
+        m_root->setProperty("typeToSearch", HomeSettings::self()->typeToSearch());
         HomeEnvironment env;
+        // The person's arrangement (written by Tick-Tock's System Settings
+        // pages only; the load() above reread the file, so each summon has it).
+        for (const QString &entry : HomeSettings::self()->config()->group(u"Layouts"_s).readEntry("home", QStringList())) {
+            env.layout.push_back(entry.toStdString());
+        }
         const KService::List apps = KApplicationTrader::query([](const KService::Ptr &s) {
             return !s->noDisplay();
         });

@@ -249,6 +249,76 @@ MenuItem favoritesSlice(const HomeEnvironment &env)
     return favorites;
 }
 
+// The last segment of a folder's URL, percent-decoded: its slice's name.
+std::string folderName(std::string_view url)
+{
+    while (url.size() > 1 && url.back() == '/') {
+        url.remove_suffix(1);
+    }
+    const std::string_view last = url.substr(url.rfind('/') + 1);
+    auto hex = [](char c) {
+        return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+    };
+    std::string out;
+    for (std::size_t i = 0; i < last.size(); ++i) {
+        if (last[i] == '%' && i + 2 < last.size() && hex(last[i + 1]) >= 0 && hex(last[i + 2]) >= 0) {
+            out += char(hex(last[i + 1]) * 16 + hex(last[i + 2]));
+            i += 2;
+        } else {
+            out += last[i];
+        }
+    }
+    return out.empty() || out.back() == ':' ? std::string(url) : out;
+}
+
+// The default slices put where env.layout says.
+void arrange(std::vector<MenuItem> &slices, const HomeEnvironment &env)
+{
+    std::map<std::string, const App *> apps;
+    for (const App &a : env.apps) {
+        apps.emplace(a.id, &a);
+    }
+    std::vector<MenuItem> out;
+    std::set<std::string> placed;
+    bool any = false;
+    for (std::size_t i = 0; i < env.layout.size() && i < std::size(HomeSliceIds); ++i) {
+        const std::string &entry = env.layout[i];
+        const std::size_t colon = entry.find(':');
+        const std::string kind = entry.substr(0, colon);
+        std::string value = colon == std::string::npos ? std::string() : entry.substr(colon + 1);
+        MenuItem item;
+        item.id = "gap-" + std::to_string(i);
+        item.gap = true;
+        if (kind == "app" && value.ends_with(".desktop")) {
+            value.resize(value.size() - 8);
+        }
+        if (!value.empty() && !placed.count(kind + ':' + value)) {
+            if (kind == "item") {
+                for (const MenuItem &s : slices) {
+                    if (s.id == value) {
+                        item = s;
+                    }
+                }
+            } else if (kind == "app") {
+                const auto it = apps.find(value);
+                // A pinned app that is gone keeps its place, dimmed (rule 2.31).
+                item = it != apps.end() ? appItem(*it->second) : dimmed("app:" + value, value, "", "Not installed");
+            } else if (kind == "folder") {
+                const std::string url = value.front() == '/' ? "file://" + value : value;
+                item = leaf("folder:" + url, folderName(url), "folder", actions::OpenFolder, {{"url", url}});
+            }
+        }
+        if (!item.gap) {
+            placed.insert(kind + ':' + value);
+            any = true;
+        }
+        out.push_back(std::move(item));
+    }
+    if (any && placed.count("item:power") && placed.count("item:settings")) {
+        slices = std::move(out);
+    }
+}
+
 } // namespace
 
 AppGroup appGroupOf(const App &app)
@@ -319,6 +389,7 @@ Menu homeMenu(const HomeEnvironment &env)
     root.items.push_back(std::move(music));
 
     root.items.push_back(favoritesSlice(env));
+    arrange(root.items, env);
     return menu;
 }
 

@@ -21,5 +21,9 @@ config, since its subgroups are named by the actions it took.
            (docs/status.md, open point 6). -->
       <default>org.kde.dolphin,org.kde.konsole,firefox,org.kde.kate,systemsettings</default>
     </entry>
+    <entry name="TypeToSearch" type="Bool">
+      <label>Typing a letter or number into an open pie starts a search (rule 2.44). Read by the home pie and by tick-tock-context-pies.</label>
+      <default>true</default>
+    </entry>
   </group>
 </kcfg>
