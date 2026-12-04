@@ -38,6 +38,12 @@ jobs:
       - name: Install and use the exported package
         run: |
           cmake --install build
+          # The fetched engine and themes are never installed.
+          if find /opt/ticktock -path '*org/ticktock/pieengine*' -o -path '*org/ticktock/themes*' | grep .; then exit 1; fi
+          # The consumer needs the engine's package: install it on its own.
+          cmake -S build/_deps/ticktockpieengine-src -B build-engine -G Ninja -DBUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX=/opt/ticktock
+          cmake --build build-engine
+          cmake --install build-engine
           cmake -S tests/consumer -B build-consumer -G Ninja -DCMAKE_PREFIX_PATH=/opt/ticktock
           cmake --build build-consumer
           ./build-consumer/consumer

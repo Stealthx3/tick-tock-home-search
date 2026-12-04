@@ -47,11 +47,17 @@ if(NOT TARGET TickTock::PieEngineCore)
 endif()
 if(NOT TARGET TickTock::PieEngineCore)
     include(FetchContent)
+    # A fetched copy is built for this build only, never installed: it would
+    # shadow the installed engine and themes (CMake 3.28 or later).
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.28)
+        set(TICKTOCK_FETCH_ARGS EXCLUDE_FROM_ALL)
+    endif()
     # The engine with menu format version 2 and its gap slots (#45). Point
     # FETCHCONTENT_SOURCE_DIR_TICKTOCKPIEENGINE at a checkout to use that.
     FetchContent_Declare(TickTockPieEngine
         GIT_REPOSITORY https://github.com/Stealthx3/tick-tock-pie-engine.git
-        GIT_TAG 5c76a6701acd44ce89652021481c6910da0d2454)
+        GIT_TAG 5c76a6701acd44ce89652021481c6910da0d2454
+        ${TICKTOCK_FETCH_ARGS})
     set(_ticktock_testing ${BUILD_TESTING})
     set(BUILD_TESTING OFF) # the engine's own tests are its project's
     FetchContent_MakeAvailable(TickTockPieEngine)
