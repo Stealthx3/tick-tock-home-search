@@ -168,6 +168,8 @@ call SliceLabels | tr '\n' '|' | sed 's/^/a_slices=/; s/$/\n/' >>"$r"
 "$TT_FAKE" type harb sleep 2000
 echo "b_search=$(prop SearchActive)" >>"$r"
 echo "b_query=$(prop Query)" >>"$r"
+# KRunner's runners answer one by one: wait for the ranking to settle.
+for i in $(seq 1 24); do [ "$(prop BestMatch)" = "Harbormaster" ] && break; sleep 0.25; done
 echo "b_best=$(prop BestMatch)" >>"$r"
 dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.freedesktop.DBus.Properties.Get \
     string:org.ticktock.Home string:Results 2>/dev/null | sed 's/^ *variant *//; s/^ *//' >"$h/results-harb.txt"
