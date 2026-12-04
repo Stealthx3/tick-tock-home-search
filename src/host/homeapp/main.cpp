@@ -181,7 +181,7 @@ public:
         m_search->setProperty("windowInfo", QVariant::fromValue<QObject *>(&m_windowInfo));
         connect(m_input, SIGNAL(summonRequested(QString, qreal, qreal, bool, int)), this, SLOT(onSummonRequested(QString, qreal, qreal, bool, int)));
         connect(m_controller, SIGNAL(activated(QStringList, QString, QVariantMap)), this, SLOT(run(QStringList, QString, QVariantMap)));
-        connect(m_controller, SIGNAL(closed(CloseReason)), this, SLOT(onClosed()));
+        connect(root, SIGNAL(pieCloseFinished()), this, SLOT(onCloseFinished()));
         connect(m_search, SIGNAL(sliceRequested(QStringList, QString, QVariantMap)), this, SLOT(run(QStringList, QString, QVariantMap)));
         connect(m_search, SIGNAL(ran(QString, QString)), this, SLOT(onSearchRan(QString, QString)));
         connect(m_search, SIGNAL(answerCopied(QString)), this, SLOT(onAnswerCopied(QString)));
@@ -663,12 +663,14 @@ private Q_SLOTS:
         qInfo("tick-tock-home: %s", qPrintable(m_lastAction));
     }
 
-    // Every close, also another pie taking over (tick-tock-pie-engine
-    // docs/one-pie.md: closed(Dismissed), nothing run): the surface goes, and
-    // with it the exclusive keyboard; the pie's open going false unblocks the
-    // global shortcuts (shortcutowner.h) and resets the search (Home.qml). It
-    // never reopens on its own.
-    void onClosed()
+    // After every close, also another pie taking over (tick-tock-pie-engine
+    // docs/one-pie.md: closed(Dismissed), nothing run), once the look's close
+    // motion has played (docs/looks.md, "Closing"; a summon before then
+    // cancels it): the surface goes, and with it the exclusive keyboard. The
+    // pie's open going false at the close itself unblocks the global shortcuts
+    // (shortcutowner.h) and resets the search (Home.qml). It never reopens on
+    // its own.
+    void onCloseFinished()
     {
         m_window->hide();
     }
