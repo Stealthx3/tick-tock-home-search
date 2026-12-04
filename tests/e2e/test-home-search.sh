@@ -437,6 +437,36 @@ echo "w_action=$(prop LastAction)" >>"$r"
 echo "w_call=$(grep '^ShowAppActions' "$h/overview.log")" >>"$r"
 "$TT_FAKE" key 1 sleep 400 key 1 sleep 600
 
+# 12a3. The context trigger on the open pie (tick-tock-input's item-context,
+# the maintainer's decision of 2026-12-02): over an aimed app slice it asks
+# for that app's app-icon pie, where the right-click was; over a slice that
+# is no app, Back (rule 1.12). Favorites' Harbormaster by a right-click, then
+# the Games reel's item at its marker (Ash, first A to Z) by Shift+F10, then
+# Apps' Internet (a submenu) by a right-click.
+meta_at 500 400
+click_on "$(call SlicePoint string:Favorites)"
+pt=$(call SlicePoint string:Harbormaster)
+"$TT_FAKE" move $pt sleep 300 click right sleep 800
+echo "y_fav=$(grep '^ShowAppActions org.ticktock.Harbormaster' "$h/overview.log" | sed 's/^ShowAppActions //'),$(prop LastAction | cut -d' ' -f1-2),pt=$pt" >>"$r"
+"$TT_FAKE" key 1 sleep 400 key 1 sleep 600
+# The reel from the keyboard: the arrows aim Apps, Enter opens it, the arrows
+# aim Games, Enter opens its reel; Shift+F10 (-1, -1 from the keyboard) asks
+# for the app pie of the item at the marker, at the reel.
+aim() { for i in $(seq 1 10); do [ "$(prop AimedLabel)" = "$1" ] && return; "$TT_FAKE" key 106 sleep 250; done; }
+meta_at 500 400
+aim Apps; "$TT_FAKE" key 28 sleep 600
+aim Games; "$TT_FAKE" key 28 sleep 800
+echo "y_before=$(prop Control),$(prop Depth)" >>"$r"
+"$TT_FAKE" keydown 42 sleep 100 key 68 sleep 100 keyup 42 sleep 800
+echo "y_reel=$(prop Control),$(grep -c '^ShowAppActions org.ticktock.game.Ash' "$h/overview.log")" >>"$r"
+"$TT_FAKE" key 1 sleep 400 key 1 sleep 400 key 1 sleep 600
+meta_at 500 400
+click_on "$(call SlicePoint string:Apps)"
+pt=$(call SlicePoint string:Internet)
+"$TT_FAKE" move $pt sleep 300 click right sleep 800
+echo "y_back=$(prop Depth),$(prop IsOpen),$(grep -c '^ShowAppActions' "$h/overview.log")" >>"$r"
+"$TT_FAKE" key 1 sleep 600
+
 # 12b. The home pie remembers its own zoom, an accessibility setting kept per
 # device (tick-tock-pie-engine docs/zoom.md), under the key "home": a size
 # stored there is where the next summon starts, from Meta and from
@@ -647,6 +677,9 @@ check 'f_bad=||boolean false$' "SetFavorite took an unknown app or an empty id"
 check 'f_signals=2$' "FavoritesChanged was not sent once per change"
 check 'w_action=app.actions app=org.ticktock.game.Ironwood at=500,400$' "Shift+F10 on Ironwood's result did not ask for its app-icon pie at the field"
 check 'w_call=ShowAppActions org.ticktock.game.Ironwood 500 400$' "Shift+F10 on an app's result did not call ShowAppActions(app, 500, 400)"
+check 'y_fav=org.ticktock.Harbormaster [0-9]* [0-9]*,app.actions app=org.ticktock.Harbormaster,' "a right-click on Favorites' Harbormaster did not ask for its app-icon pie"
+check 'y_reel=reel,1$' "Shift+F10 on the Games reel did not ask for the app-icon pie of the item at its marker"
+check 'y_back=int32 1,boolean true,3$' "a right-click on a slice that is no app did not go back a level"
 check 'a_slices=Apps|Windows (dimmed)|Context (dimmed)|Table|Power actions|Settings|Music (dimmed)|Favorites$' "the home pie's eight slices are not in order"
 check 'b_search=.*true' "typing did not open the search overlay"
 check 'b_query=harb$' "the query is not what was typed"
