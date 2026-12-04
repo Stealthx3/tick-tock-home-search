@@ -187,6 +187,7 @@ public:
         connect(m_search, SIGNAL(answerCopied(QString)), this, SLOT(onAnswerCopied(QString)));
         connect(m_search, SIGNAL(appContextRequested(QString, qreal, qreal)), this, SLOT(showAppActions(QString, qreal, qreal)));
         connect(root, SIGNAL(appContextRequested(QString, double, double)), this, SLOT(showAppActions(QString, qreal, qreal)));
+        connect(root, SIGNAL(contextReopenRequested(double, double)), this, SLOT(reopenContext(qreal, qreal)));
     }
 
     QString lastSummon() const
@@ -301,6 +302,18 @@ public Q_SLOTS:
         // Through the input layer, so the keyboard row's Meta binding decides
         // the pie mode (tick-tock-input, docs/matrix-data.md).
         QMetaObject::invokeMethod(m_input, "modifierTapped", Q_ARG(QString, u"Meta"_s), Q_ARG(qreal, lx), Q_ARG(qreal, ly));
+    }
+
+    /// SummonAt for a context pie's hub (rule 1.5): the home hub shows
+    /// "← targetName" and leads back to that pie (artbook plate hub-home;
+    /// maintainer, 2026-12-04). Returns whether the home pie opened.
+    bool SummonFromContext(int x, int y, const QString &targetName)
+    {
+        SummonAt(x, y);
+        // The engine clears it when the pie closes. An engine without the
+        // way back (tick-tock-pie-engine #52) just ignores it.
+        m_controller->setProperty("backTarget", targetName);
+        return isOpen();
     }
 
     /// The search overlay at (x, y), global compositor coordinates, with
@@ -623,6 +636,25 @@ private Q_SLOTS:
                                                            u"ShowAppActions"_s);
         call << app << gx << gy;
         QDBusConnection::sessionBus().asyncCall(call);
+    }
+
+    /// The home hub's way back: context pies reopens its last pie at the
+    /// home pie's centre. Its opening closes this pie (one pie at a time).
+    void reopenContext(qreal x, qreal y)
+    {
+        const QRect screen = m_window->screen() ? m_window->screen()->geometry() : QRect();
+        QDBusMessage call = QDBusMessage::createMethodCall(u"org.ticktock.ContextPies"_s, u"/ContextPies"_s, u"org.ticktock.ContextPies"_s,
+                                                           u"ReopenLast"_s);
+        call << screen.x() + qRound(x) << screen.y() + qRound(y);
+        auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call, 3000), this);
+        connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
+            const QDBusPendingReply<bool> reply = *w;
+            if (reply.isError() || !reply.value()) {
+                // Its target is gone: home stays, without a way back.
+                m_controller->setProperty("backTarget", QString());
+            }
+            w->deleteLater();
+        });
     }
 
     void onAnswerCopied(const QString &text)

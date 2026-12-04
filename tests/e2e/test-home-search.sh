@@ -168,6 +168,8 @@ call SliceLabels | tr '\n' '|' | sed 's/^/a_slices=/; s/$/\n/' >>"$r"
 "$TT_FAKE" type harb sleep 2000
 echo "b_search=$(prop SearchActive)" >>"$r"
 echo "b_query=$(prop Query)" >>"$r"
+# KRunner's runners answer one by one: wait for the ranking to settle.
+for i in $(seq 1 24); do [ "$(prop BestMatch)" = "Harbormaster" ] && break; sleep 0.25; done
 echo "b_best=$(prop BestMatch)" >>"$r"
 dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.freedesktop.DBus.Properties.Get \
     string:org.ticktock.Home string:Results 2>/dev/null | sed 's/^ *variant *//; s/^ *//' >"$h/results-harb.txt"
@@ -566,6 +568,18 @@ echo "l_open=$(prop IsOpen)" >>"$r"
 cp "$h/ticktockrc.layout" "$XDG_CONFIG_HOME/ticktockrc"
 echo "l_default=$(call Menu | tr -d ' \n' | grep -c '"id":"music"')" >>"$r"
 
+# 12d4. SummonFromContext: the home hub leads back through ReopenLast(x, y)
+# (needs tick-tock-pie-engine #52). Refused (x = 300), home stays open and the
+# hub leads back no more.
+echo "w_open=$(call SummonFromContext int32:640 int32:300 string:trip-photos.zip),$(prop IsOpen)" >>"$r"
+"$TT_FAKE" move 640 300 sleep 300 click left sleep 800
+echo "w_back=$(grep -c '^ReopenLast 640 300' "$h/overview.log"),$(prop IsOpen)" >>"$r"
+"$TT_FAKE" key 1 sleep 600
+call SummonFromContext int32:300 int32:300 string:gone.txt >/dev/null
+"$TT_FAKE" move 300 300 sleep 300 click left sleep 800 click left sleep 800
+echo "w_gone=$(grep -c '^ReopenLast 300 300' "$h/overview.log")" >>"$r"
+"$TT_FAKE" key 1 sleep 600
+
 # 12e. Favorites over D-Bus (for tick-tock-context-pies' app-icon pie, Pin):
 # IsFavorite reads the ring, SetFavorite adds an app at its end or removes
 # it, stores it in ticktockrc [Home] FavoriteApps and sends FavoritesChanged;
@@ -666,6 +680,9 @@ check 'x_on=boolean true$' "typing did not start a search with TypeToSearch back
 check 'l_set=1,1,0$' "the home menu did not follow ticktockrc [Layouts] home"
 check 'l_open=boolean true$' "the arranged home pie did not open"
 check 'l_default=1$' "the home menu is not the default again without [Layouts] home"
+check 'w_open=boolean true,boolean true$' "SummonFromContext did not open the home pie"
+check 'w_back=1,boolean true$' "the home hub did not ask context pies to reopen"
+check 'w_gone=1$' "the hub led back again after ReopenLast refused"
 check 'k_action=home.context at=500,400 input=[a-z]*,boolean false$' "Context did not close the home pie and ask for the context pie at 500,400"
 check 'k_call=ShowContextAt 500 400 [a-z][a-z]*$' "Context did not call org.ticktock.ContextPies ShowContextAt(500, 400, input)"
 check 'f_is=boolean true,boolean false$' "IsFavorite did not read the Favorites ring"
