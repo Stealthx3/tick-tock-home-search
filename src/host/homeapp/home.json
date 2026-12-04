@@ -12,44 +12,44 @@
     {
       "id": "apps",
       "label": "Apps",
-      "icon": "applications-all"
+      "icon": "tt-apps"
     },
     {
       "id": "windows",
       "label": "Windows",
-      "icon": "window"
+      "icon": "tt-windows"
     },
     {
       "id": "context",
       "label": "Context",
-      "icon": "view-more-symbolic"
+      "icon": "tt-context"
     },
     {
       "id": "table",
       "label": "Table",
-      "icon": "user-desktop"
+      "icon": "tt-table"
     },
     {
       "id": "power",
       "label": "Power actions",
-      "icon": "system-shutdown",
+      "icon": "tt-power",
       "fixed": true
     },
     {
       "id": "settings",
       "label": "Settings",
-      "icon": "preferences-system",
+      "icon": "tt-settings",
       "fixed": true
     },
     {
       "id": "music",
       "label": "Music",
-      "icon": "audio-x-generic"
+      "icon": "tt-music"
     },
     {
       "id": "favorites",
       "label": "Favorites",
-      "icon": "favorite"
+      "icon": "tt-favorite"
     }
   ],
   "layout": [

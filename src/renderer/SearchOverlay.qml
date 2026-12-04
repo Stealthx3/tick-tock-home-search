@@ -119,6 +119,13 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             height: overlay.fieldInner
             spacing: 6
+            ControlsImpl.IconImage { // the search glyph (plates, artbook 5.13)
+                width: overlay.queryTextSize; height: width
+                name: "tt-search"
+                color: themePalette.highlight
+                sourceSize: Qt.size(width, height)
+                anchors.verticalCenter: parent.verticalCenter
+            }
             Text {
                 id: queryText
                 text: overlay.controller.query
@@ -164,6 +171,13 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             color: hubMouse.containsMouse ? themePalette.highlight : themePalette.button
             border.color: themePalette.mid
+            Rectangle { // the pie's hub, small (plates, artbook 5.13)
+                anchors.centerIn: parent
+                width: parent.width * 0.45; height: width; radius: width / 2
+                color: "transparent"
+                border.color: themePalette.buttonText
+                border.width: 2
+            }
             MouseArea {
                 id: hubMouse
                 anchors.fill: parent
@@ -171,6 +185,15 @@ Item {
                 onClicked: overlay.controller.restore()
             }
         }
+    }
+
+    // The one plate the results sit on (plates, artbook 5.13).
+    Rectangle {
+        visible: resultsView.height > 0
+        anchors.fill: resultsView
+        radius: overlay.cornerRadius
+        color: themePalette.window
+        border.color: themePalette.mid
     }
 
     // Results, grouped by source, below the field, or above it when there is
@@ -261,9 +284,9 @@ Item {
                             height: modelData.actionsShown ? Math.max(baseHeight, overlay.actionsRowHeight) : baseHeight
                             radius: overlay.cornerRadius
                             // The best match in the accent color, like an aimed slice (rule 2.46).
-                            color: modelData.best ? themePalette.highlight : themePalette.window
-                            border.color: modelData.selected ? themePalette.text : themePalette.mid
-                            border.width: modelData.selected ? 2 : 1
+                            color: modelData.best ? themePalette.highlight : "transparent"
+                            border.color: themePalette.text
+                            border.width: modelData.selected && !modelData.best ? 2 : 0
                             opacity: modelData.enabled ? 1 : 0.4
 
                             // The icon tile.
