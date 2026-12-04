@@ -14,9 +14,14 @@ if(NOT TARGET TickTockThemesQml)
 endif()
 if(NOT TARGET TickTockThemesQml AND NOT TickTockThemes_FOUND)
     include(FetchContent)
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.28) # never installed (top level)
+        set(TICKTOCK_FETCH_ARGS EXCLUDE_FROM_ALL)
+    endif()
     FetchContent_Declare(TickTockThemes
         GIT_REPOSITORY https://github.com/Stealthx3/tick-tock-themes.git
-        GIT_TAG f015e741271eea8d1c1275abcd54b790ae6476be)
+        GIT_TAG f015e741271eea8d1c1275abcd54b790ae6476be
+        ${TICKTOCK_FETCH_ARGS})
+    set(_ticktock_fetched_themes ON)
     set(_ticktock_testing ${BUILD_TESTING})
     set(BUILD_TESTING OFF) # the themes' own tests are its project's
     FetchContent_MakeAvailable(TickTockThemes)
@@ -40,3 +45,11 @@ if(TARGET KF6::Service)
     target_compile_definitions(TickTockHomeSearchQml PRIVATE TICKTOCK_HOMESEARCH_HAS_KSERVICE)
 endif()
 ecm_finalize_qml_module(TickTockHomeSearchQml DESTINATION ${KDE_INSTALL_QMLDIR})
+# Nothing links the fetched themes' module, which the tests import: build it.
+if(_ticktock_fetched_themes)
+    foreach(target TickTockThemesQml TickTockThemesQmlplugin)
+        if(TARGET ${target})
+            add_dependencies(TickTockHomeSearchQml ${target})
+        endif()
+    endforeach()
+endif()
