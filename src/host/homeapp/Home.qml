@@ -31,6 +31,13 @@ Window {
     /// (x, y), this window's coordinates (the host calls tick-tock-context-pies'
     /// ShowAppActions).
     signal appContextRequested(string app, real x, real y)
+    signal contextReopenRequested(real x, real y)
+    // The hub's way back to a context pie (SummonFromContext).
+    Connections {
+        target: pie
+        ignoreUnknownSignals: true // engines without it
+        function onBackRequested(x, y) { win.contextReopenRequested(x, y) }
+    }
 
     // The app of the aimed slice of the newest level, or of the reel's item
     // at its marker; with where its pie goes for the keyboard. Empty: none.

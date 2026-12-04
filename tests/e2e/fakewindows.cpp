@@ -56,6 +56,15 @@ public Q_SLOTS:
         }
         return true;
     }
+    // Nothing to reopen at x = 300.
+    bool ReopenLast(int x, int y)
+    {
+        QFile f(m_log);
+        if (f.open(QIODevice::Append)) {
+            f.write(QStringLiteral("ReopenLast %1 %2\n").arg(x).arg(y).toUtf8());
+        }
+        return x != 300;
+    }
     bool ShowAppActions(const QString &app, int x, int y)
     {
         QFile f(m_log);
