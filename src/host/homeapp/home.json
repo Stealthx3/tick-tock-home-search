@@ -1,0 +1,65 @@
+{
+  "format": "org.ticktock.pie-descriptor",
+  "version": 1,
+  "id": "home",
+  "name": "Home",
+  "maxSlices": 8,
+  "accepts": [
+    "app",
+    "folder"
+  ],
+  "items": [
+    {
+      "id": "apps",
+      "label": "Apps",
+      "icon": "applications-all"
+    },
+    {
+      "id": "windows",
+      "label": "Windows",
+      "icon": "window"
+    },
+    {
+      "id": "context",
+      "label": "Context",
+      "icon": "view-more-symbolic"
+    },
+    {
+      "id": "table",
+      "label": "Table",
+      "icon": "user-desktop"
+    },
+    {
+      "id": "power",
+      "label": "Power actions",
+      "icon": "system-shutdown",
+      "fixed": true
+    },
+    {
+      "id": "settings",
+      "label": "Settings",
+      "icon": "preferences-system",
+      "fixed": true
+    },
+    {
+      "id": "music",
+      "label": "Music",
+      "icon": "audio-x-generic"
+    },
+    {
+      "id": "favorites",
+      "label": "Favorites",
+      "icon": "favorite"
+    }
+  ],
+  "layout": [
+    "item:apps",
+    "item:windows",
+    "item:context",
+    "item:table",
+    "item:power",
+    "item:settings",
+    "item:music",
+    "item:favorites"
+  ]
+}

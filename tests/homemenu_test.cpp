@@ -602,6 +602,38 @@ private Q_SLOTS:
         QCOMPARE(rec.path, std::vector<std::string>{"context"});
     }
 
+    void layoutArrangesTheSlices()
+    {
+        HomeEnvironment env;
+        env.apps = {{"org.example.Quill", "Quill", "quill", "", {"Office"}}};
+        env.layout = {"item:settings", "empty", "app:org.example.Quill.desktop", "folder:/srv/My%20Maps",
+                      "item:power", "item:unknown", "item:settings", "app:org.example.Gone", "item:apps"};
+        const Menu menu = homeMenu(env);
+        QVERIFY(validate(menu).empty());
+        const auto &s = menu.root.items;
+        QCOMPARE(s.size(), 8u); // the ninth slot is cut
+        QCOMPARE(s[0].id, "settings");
+        QVERIFY(s[1].gap);
+        QCOMPARE(s[2].id, "app:org.example.Quill");
+        QCOMPARE(s[3].id, "folder:file:///srv/My%20Maps");
+        QCOMPARE(s[3].label, "My Maps");
+        QCOMPARE(s[3].action.type, "folder.open");
+        QCOMPARE(s[4].id, "power");
+        QVERIFY(s[5].gap); // unknown
+        QVERIFY(s[6].gap); // repeated
+        QVERIFY(!s[7].enabled && !s[7].gap); // not installed
+    }
+
+    void layoutWithoutAFixedSliceIsTheDefault()
+    {
+        HomeEnvironment env;
+        const Menu def = homeMenu(env);
+        for (const std::vector<std::string> &layout : {std::vector<std::string>{"item:power", "item:apps"}, {"empty", "empty"}}) {
+            env.layout = layout;
+            QVERIFY(homeMenu(env) == def);
+        }
+    }
+
     void unknownSidesOpenNothing()
     {
         for (const char *side : {"", "up", "Top", "center", "top left"}) {

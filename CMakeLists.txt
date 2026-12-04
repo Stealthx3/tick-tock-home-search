@@ -47,12 +47,11 @@ if(NOT TARGET TickTock::PieEngineCore)
 endif()
 if(NOT TARGET TickTock::PieEngineCore)
     include(FetchContent)
-    # The engine with menu format version 2, the anchored, hubless fan and
-    # the remembered zoom (#10). Point
+    # The engine with menu format version 2 and its gap slots (#45). Point
     # FETCHCONTENT_SOURCE_DIR_TICKTOCKPIEENGINE at a checkout to use that.
     FetchContent_Declare(TickTockPieEngine
         GIT_REPOSITORY https://github.com/Stealthx3/tick-tock-pie-engine.git
-        GIT_TAG f31d5bb0aa3f3266a7aa9f5de7b5308c6dff119b)
+        GIT_TAG 5c76a6701acd44ce89652021481c6910da0d2454)
     set(_ticktock_testing ${BUILD_TESTING})
     set(BUILD_TESTING OFF) # the engine's own tests are its project's
     FetchContent_MakeAvailable(TickTockPieEngine)

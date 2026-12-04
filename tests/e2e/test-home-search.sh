@@ -525,6 +525,17 @@ meta_at 500 400
 echo "x_on=$(prop SearchActive)" >>"$r"
 "$TT_FAKE" key 1 sleep 600 key 1 sleep 600
 
+# 12d3. ticktockrc [Layouts] home (tick-tock-themes, docs/pie-layouts.md): the
+# next home menu is arranged by it, and without it is the default again.
+cp "$XDG_CONFIG_HOME/ticktockrc" "$h/ticktockrc.layout"
+printf '\n[Layouts]\nhome=item:settings,empty,item:power,folder:file:///srv/Maps\n' >>"$XDG_CONFIG_HOME/ticktockrc"
+echo "l_set=$(call Menu | tr -d ' \n' | grep -c '"gap":true'),$(call Menu | tr -d ' \n' | grep -c '"id":"folder:file:///srv/Maps"'),$(call Menu | tr -d ' \n' | grep -c '"id":"music"')" >>"$r"
+meta_at 500 400
+echo "l_open=$(prop IsOpen)" >>"$r"
+"$TT_FAKE" key 1 sleep 600
+cp "$h/ticktockrc.layout" "$XDG_CONFIG_HOME/ticktockrc"
+echo "l_default=$(call Menu | tr -d ' \n' | grep -c '"id":"music"')" >>"$r"
+
 # 12e. Favorites over D-Bus (for tick-tock-context-pies' app-icon pie, Pin):
 # IsFavorite reads the ring, SetFavorite adds an app at its end or removes
 # it, stores it in ticktockrc [Home] FavoriteApps and sends FavoritesChanged;
@@ -622,6 +633,9 @@ check 'x_esc=boolean false,boolean true$' "Esc after Search did not bring back t
 check 'x_empty=|boolean false$' "Search with empty text opened something"
 check 'x_off=boolean false,boolean true$' "typing started a search with TypeToSearch=false"
 check 'x_on=boolean true$' "typing did not start a search with TypeToSearch back at its default"
+check 'l_set=1,1,0$' "the home menu did not follow ticktockrc [Layouts] home"
+check 'l_open=boolean true$' "the arranged home pie did not open"
+check 'l_default=1$' "the home menu is not the default again without [Layouts] home"
 check 'k_action=home.context at=500,400 input=[a-z]*,boolean false$' "Context did not close the home pie and ask for the context pie at 500,400"
 check 'k_call=ShowContextAt 500 400 [a-z][a-z]*$' "Context did not call org.ticktock.ContextPies ShowContextAt(500, 400, input)"
 check 'f_is=boolean true,boolean false$' "IsFavorite did not read the Favorites ring"
