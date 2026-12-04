@@ -32,6 +32,8 @@ if(TARGET Plasma::ActivitiesStats)
     target_compile_definitions(tick-tock-home PRIVATE TICKTOCK_HOME_HAS_ACTIVITIES_STATS)
 endif()
 install(TARGETS tick-tock-home ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+# The settings' schema, for the settings pages that edit them.
+install(FILES homesettings.kcfg DESTINATION ${KDE_INSTALL_KCFGDIR})
 install(FILES org.ticktock.Home.desktop DESTINATION ${KDE_INSTALL_APPDIR})
 # Gives Meta back to Plasma's launcher at the start of a plain Plasma session
 # when a Tick-Tock session could not (shortcutowner.h).

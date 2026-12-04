@@ -24,6 +24,8 @@ Window {
     property alias input: area
     property alias search: search
     property string homeMenu: ""
+    // ticktockrc [Home] TypeToSearch, set by the host at each summon.
+    property bool typeToSearch: true
 
     function summonHome(json, x, y, mode, held) {
         search.reset()
@@ -142,7 +144,7 @@ Window {
         // the open pie starts the search (rule 2.44); combinations with Ctrl,
         // Alt or Meta go on to the pie as quick-selects (rule 2.35).
         Keys.onPressed: (event) => {
-            if (pie.open && search.isSearchKey(event.text, event.modifiers)) {
+            if (win.typeToSearch && pie.open && search.isSearchKey(event.text, event.modifiers)) {
                 search.start(event.text)
                 overlay.forceActiveFocus()
                 event.accepted = true

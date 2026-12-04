@@ -717,6 +717,8 @@ private:
 
     HomeEnvironment environment()
     {
+        HomeSettings::self()->load();
+        m_root->setProperty("typeToSearch", HomeSettings::self()->typeToSearch());
         HomeEnvironment env;
         const KService::List apps = KApplicationTrader::query([](const KService::Ptr &s) {
             return !s->noDisplay();
