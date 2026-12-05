@@ -203,7 +203,8 @@ Item {
             strokeColor: themePalette.highlight
             strokeWidth: 2
             strokeStyle: ShapePath.DashLine
-            dashPattern: [1, 4]
+            capStyle: ShapePath.RoundCap // a round dot, not a square one
+            dashPattern: [0.05, 4.9]
             fillColor: "transparent"
             PathAngleArc {
                 centerX: overlay.hubX; centerY: overlay.hubY
@@ -333,7 +334,8 @@ Item {
                     strokeColor: themePalette.buttonText
                     strokeWidth: 2
                     strokeStyle: ShapePath.DashLine
-                    dashPattern: [1, 2]
+                    capStyle: ShapePath.RoundCap
+                    dashPattern: [0.05, 2.9]
                     fillColor: "transparent"
                     PathAngleArc {
                         centerX: dots.width / 2; centerY: dots.height / 2
