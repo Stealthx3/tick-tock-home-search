@@ -127,10 +127,11 @@ Window {
         anchors.fill: parent
         controller: pie
         look: ActiveTheme.look // Ember by default (tick-tock-themes)
-        // The slices give way as the overlay morphs in (and return as it
-        // morphs out).
-        opacity: 1 - overlay.morph
-        visible: opacity > 0
+        // Hand-off: the slices' icons are the overlay's flying copies from the
+        // first frame of the morph (and back on the last frame of the way
+        // out), so each icon is drawn once; the overlay fades a plain disc in
+        // the pie's place.
+        opacity: overlay.morph > 0 ? 0 : 1 // not `visible`: the look still runs its motions
         // The look's close has played (tick-tock-pie-engine docs/looks.md,
         // "Closing"): only now may the host take the surface away.
         onCloseFinished: win.pieCloseFinished()
