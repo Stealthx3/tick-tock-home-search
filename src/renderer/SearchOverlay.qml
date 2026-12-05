@@ -8,27 +8,17 @@
 // here. Never `id: palette`: an item's own `palette` property shadows it
 // inside delegates.
 //
-// Sizes are the search plates' (artbook 5.13, approved 2026-11-30), in px at
-// 1080p: width 680; field 64 high with a 48 px inner part; corner radius 22;
-// rows 34 for a group heading, 58 normal, 92 big (the best match:
-// interpretation), 112 with its actions; icon tile 38 at radius 10; query
-// text 26, title 19 at weight 600, subtitle 14. On a screen less than 1080
-// logical px high they shrink with its height, to no less than 0.8 of the
-// plates (plateScale): PLACEHOLDER kept by the maintainer's decision of
-// 2026-12-01 until the artbook draws a small-screen plate;
-// the results stay in the room beside the field and scroll with the
-// selection. Qt scales logical px on high-density screens.
-//
-// What the artbook fixes (rules 2.44 to 2.49, plates pp. 58 to 62): the field
-// sits where the hub was; a context pie's target is a chip after the query;
-// results are grouped by source; the best match is on top in the accent color,
-// like an aimed slice; a result's actions are a row of buttons; a small hub
-// button at the end of the field brings back the pie. Sizes are placeholders,
-// and the swap's timing (120 ms) is the motion studies' guess ("Typing
-// searches").
+// One panel (plates pp. 59 to 63): the field where the hub was, the list
+// beside it. Its height is the replaced pie's (the diameter at its zoom, or a
+// fan's height) and its width follows the plate's shape (rule 2.44,
+// maintainer 2026-12-04); results that do not fit scroll. Inner sizes are the
+// plates' at a width of 680 and scale with it, to no less than 0.6 of them so
+// text stays readable in a small fan (PLACEHOLDER). No key hints (maintainer,
+// 2026-12-04). The swap's timing (120 ms) is the motion studies' guess.
 
 import QtQuick
 import QtQuick.Controls.impl as ControlsImpl
+import QtQuick.Shapes
 import org.ticktock.themes
 
 Item {
@@ -38,6 +28,9 @@ Item {
     /// Where the replaced pie's hub was, in this item's coordinates.
     property real hubX: width / 2
     property real hubY: height / 2
+    /// The replaced pie's level, as PieController.levels gives it (radius,
+    /// spanStart, span): its size and form. Null: the plate's own size.
+    property var pieLevel: null
     /// Effects speed, as PieView's: 0 turns animation off.
     property real motionScale: 1
 
@@ -75,30 +68,92 @@ Item {
         acceptedButtons: Qt.AllButtons
     }
 
-    // The search plates (artbook 5.13), drawn at 1080p; smaller on a lower
-    // screen (PLACEHOLDER kept until a small-screen plate, see above).
-    readonly property real plateScale: height > 0 ? Math.max(0.8, Math.min(1, height / 1080)) : 1
-    readonly property real fieldWidth: 680 * plateScale
-    readonly property real fieldHeight: 64 * plateScale
-    readonly property real fieldInner: 48 * plateScale
-    readonly property real cornerRadius: 22 * plateScale
-    readonly property real headerHeight: 34 * plateScale
+    // Width over height of the panel on the plate (p. 59).
+    readonly property real plateRatio: 1.35
+    readonly property real pieRadius: pieLevel && pieLevel.radius > 0 ? pieLevel.radius : 0
+    // The replaced pie's height: from the highest to the lowest point of its
+    // sweep (degrees clockwise from 12 o'clock), the centre included in a fan.
+    readonly property real pieHeight: {
+        if (pieRadius <= 0) {
+            return 0
+        }
+        const span = pieLevel.span > 0 ? Math.min(360, pieLevel.span) : 360
+        if (span >= 360) {
+            return 2 * pieRadius
+        }
+        const start = pieLevel.spanStart
+        const angles = [start, start + span]
+        for (let a = 0; a <= 720; a += 180) {
+            if (a > start && a < start + span) {
+                angles.push(a)
+            }
+        }
+        const ys = [0].concat(angles.map((a) => -pieRadius * Math.cos(a * Math.PI / 180)))
+        return Math.max(...ys) - Math.min(...ys)
+    }
+    readonly property real panelHeight: Math.min(height, pieHeight > 0 ? pieHeight : 680 / plateRatio)
+    readonly property real panelWidth: Math.min(width, panelHeight * plateRatio)
+    readonly property real plateScale: Math.max(0.6, panelWidth / 680)
+    readonly property real inset: 10 * plateScale
+    readonly property real fieldWidth: panelWidth - 2 * inset
+    readonly property real fieldHeight: 56 * plateScale
+    readonly property real fieldInner: 44 * plateScale
+    readonly property real cornerRadius: 18 * plateScale
+    readonly property real headerHeight: 30 * plateScale
     readonly property real rowHeight: 58 * plateScale
-    readonly property real bigRowHeight: 92 * plateScale
-    readonly property real actionsRowHeight: 112 * plateScale
+    readonly property real bigRowHeight: 64 * plateScale
+    readonly property real answerRowHeight: 92 * plateScale
+    readonly property real actionsRowHeight: 104 * plateScale
     readonly property real iconTile: 38 * plateScale
     readonly property real iconTileRadius: 10 * plateScale
-    readonly property real queryTextSize: 26 * plateScale
+    readonly property real queryTextSize: 24 * plateScale
     readonly property real titleSize: 19 * plateScale
+    readonly property real answerSize: 34 * plateScale
     readonly property real subtitleSize: 14 * plateScale
-    // Not on the plates (PLACEHOLDER): buttons and the chip, the gap between
-    // field and results, and the inner margins.
     readonly property real buttonHeight: 32 * plateScale
     readonly property real gap: 8 * plateScale
     readonly property real margin: 12 * plateScale
+    // The field is where the hub was, the list below it; where the panel
+    // would leave the screen there, the list goes above.
+    readonly property bool listBelow: hubY - inset - fieldHeight / 2 + panelHeight <= height
 
     // The field's middle, where the keyboard's app-icon pie opens.
     readonly property point fieldCenter: Qt.point(field.x + field.width / 2, field.y + field.height / 2)
+
+    // The replaced pie's outline, dotted, behind the panel (plates).
+    Shape {
+        visible: overlay.pieRadius > 0
+        anchors.fill: parent
+        opacity: 0.6
+        ShapePath {
+            strokeColor: themePalette.highlight
+            strokeWidth: 2
+            strokeStyle: ShapePath.DashLine
+            dashPattern: [1, 4]
+            fillColor: "transparent"
+            PathAngleArc {
+                centerX: overlay.hubX; centerY: overlay.hubY
+                radiusX: overlay.pieRadius; radiusY: overlay.pieRadius
+                startAngle: overlay.pieLevel ? overlay.pieLevel.spanStart - 90 : 0
+                sweepAngle: overlay.pieLevel && overlay.pieLevel.span > 0 ? overlay.pieLevel.span : 360
+            }
+        }
+    }
+
+    // The panel the field and the list share.
+    Rectangle {
+        id: panel
+        objectName: "panel"
+        width: overlay.panelWidth
+        height: overlay.panelHeight
+        x: Math.max(0, Math.min(overlay.width - width, overlay.hubX - width / 2))
+        y: Math.max(0, Math.min(overlay.height - height, overlay.listBelow
+            ? overlay.hubY - overlay.inset - overlay.fieldHeight / 2
+            : overlay.hubY + overlay.inset + overlay.fieldHeight / 2 - height))
+        radius: overlay.cornerRadius
+        color: themePalette.window
+        border.color: themePalette.mid
+    }
 
     // The field, where the hub was (rule 2.44).
     Rectangle {
@@ -106,9 +161,9 @@ Item {
         objectName: "field"
         width: overlay.fieldWidth
         height: overlay.fieldHeight
-        x: Math.max(0, Math.min(overlay.width - width, overlay.hubX - width / 2))
-        y: Math.max(0, Math.min(overlay.height - height, overlay.hubY - height / 2))
-        radius: overlay.cornerRadius
+        x: panel.x + overlay.inset
+        y: overlay.listBelow ? panel.y + overlay.inset : panel.y + panel.height - overlay.inset - height
+        radius: overlay.iconTileRadius + 4 * overlay.plateScale
         color: themePalette.base
         border.color: themePalette.highlight
         border.width: 2
@@ -150,7 +205,7 @@ Item {
                 width: chipText.implicitWidth + 20 * overlay.plateScale
                 radius: height / 2
                 color: themePalette.button
-                border.color: themePalette.mid
+                border.color: themePalette.highlight
                 anchors.verticalCenter: parent.verticalCenter
                 Text {
                     id: chipText
@@ -171,12 +226,22 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             color: hubMouse.containsMouse ? themePalette.highlight : themePalette.button
             border.color: themePalette.mid
-            Rectangle { // the pie's hub, small (plates, artbook 5.13)
+            Shape { // the pie's hub, small and dotted (plates)
+                id: dots
                 anchors.centerIn: parent
-                width: parent.width * 0.45; height: width; radius: width / 2
-                color: "transparent"
-                border.color: themePalette.buttonText
-                border.width: 2
+                width: parent.width * 0.5; height: width
+                ShapePath {
+                    strokeColor: themePalette.buttonText
+                    strokeWidth: 2
+                    strokeStyle: ShapePath.DashLine
+                    dashPattern: [1, 2]
+                    fillColor: "transparent"
+                    PathAngleArc {
+                        centerX: dots.width / 2; centerY: dots.height / 2
+                        radiusX: dots.width / 2; radiusY: dots.height / 2
+                        sweepAngle: 360
+                    }
+                }
             }
             MouseArea {
                 id: hubMouse
@@ -187,28 +252,15 @@ Item {
         }
     }
 
-    // The one plate the results sit on (plates, artbook 5.13).
-    Rectangle {
-        visible: resultsView.height > 0
-        anchors.fill: resultsView
-        radius: overlay.cornerRadius
-        color: themePalette.window
-        border.color: themePalette.mid
-    }
-
-    // Results, grouped by source, below the field, or above it when there is
-    // more room there (the pie near the screen's bottom). Never taller than
-    // that room: they scroll, and the selected row stays in view.
+    // Results, grouped by source, in the rest of the panel; they scroll, and
+    // the selected row stays in view.
     Flickable {
         id: resultsView
         objectName: "results"
-        readonly property real roomBelow: overlay.height - (field.y + field.height) - 2 * overlay.gap
-        readonly property real roomAbove: field.y - 2 * overlay.gap
-        readonly property bool below: roomBelow >= Math.min(layout.total, roomAbove)
-        width: overlay.fieldWidth
-        height: Math.max(0, Math.min(layout.total, below ? roomBelow : roomAbove))
-        x: field.x
-        y: below ? field.y + field.height + overlay.gap : field.y - overlay.gap - height
+        width: panel.width - 2 * overlay.inset
+        height: Math.max(0, panel.height - field.height - 3 * overlay.inset)
+        x: panel.x + overlay.inset
+        y: overlay.listBelow ? field.y + field.height + overlay.inset : panel.y + overlay.inset
         contentWidth: width
         contentHeight: layout.total
         clip: true
@@ -223,11 +275,11 @@ Item {
             let top = 0, selTop = 0, selHeight = 0
             const groups = overlay.controller.groups
             for (let g = 0; g < groups.length; ++g) {
-                top += overlay.headerHeight
                 const rows = groups[g].rows
                 for (let i = 0; i < rows.length; ++i) {
                     const r = rows[i]
-                    const base = r.best ? overlay.bigRowHeight : overlay.rowHeight
+                    top += r.heading.length > 0 ? overlay.headerHeight : 0
+                    const base = r.answer ? overlay.answerRowHeight : r.best ? overlay.bigRowHeight : overlay.rowHeight
                     const h = r.actionsShown ? Math.max(base, overlay.actionsRowHeight) : base
                     if (r.selected) {
                         selTop = top
@@ -251,7 +303,7 @@ Item {
 
         Column {
             id: results
-            width: overlay.fieldWidth
+            width: resultsView.width
             spacing: 0
 
             Repeater {
@@ -263,24 +315,33 @@ Item {
                     width: results.width
                     spacing: 0
 
-                    Text {
-                        width: results.width
-                        height: overlay.headerHeight
-                        verticalAlignment: Text.AlignVCenter
-                        text: group.modelData.title
-                        color: themePalette.placeholderText
-                        font.pixelSize: overlay.subtitleSize
-                        font.bold: true
-                        leftPadding: overlay.margin
-                    }
                     Repeater {
                         model: group.modelData.rows
-                        delegate: Rectangle {
+                        delegate: Column {
+                          id: entry
+                          required property var modelData
+                          required property int index
+                          width: results.width
+                          Text {
+                              visible: text.length > 0
+                              width: parent.width
+                              height: overlay.headerHeight
+                              verticalAlignment: Text.AlignVCenter
+                              text: entry.modelData.heading
+                              elide: Text.ElideRight
+                              color: themePalette.placeholderText
+                              font.pixelSize: overlay.subtitleSize * 0.85
+                              font.bold: true
+                              font.capitalization: Font.AllUppercase
+                              font.letterSpacing: 1.5 * overlay.plateScale
+                              leftPadding: overlay.margin
+                          }
+                          Rectangle {
                             id: row
-                            required property var modelData
-                            required property int index
+                            readonly property var modelData: entry.modelData
+                            readonly property int index: entry.index
                             width: results.width
-                            readonly property real baseHeight: modelData.best ? overlay.bigRowHeight : overlay.rowHeight
+                            readonly property real baseHeight: modelData.answer ? overlay.answerRowHeight : modelData.best ? overlay.bigRowHeight : overlay.rowHeight
                             height: modelData.actionsShown ? Math.max(baseHeight, overlay.actionsRowHeight) : baseHeight
                             radius: overlay.cornerRadius
                             // The best match in the accent color, like an aimed slice (rule 2.46).
@@ -314,7 +375,8 @@ Item {
                                     text: row.modelData.text
                                     elide: Text.ElideRight
                                     color: row.modelData.best ? themePalette.highlightedText : themePalette.windowText
-                                    font.pixelSize: overlay.titleSize
+                                    font.pixelSize: row.modelData.answer ? overlay.answerSize : overlay.titleSize
+                                    font.family: row.modelData.answer ? "monospace" : Qt.application.font.family
                                     font.weight: 600
                                 }
                                 Text {
@@ -347,16 +409,26 @@ Item {
                                         required property string modelData
                                         required property int index
                                         height: overlay.buttonHeight
-                                        width: actionText.implicitWidth + 20 * overlay.plateScale
+                                        width: actionRow.width + 20 * overlay.plateScale
                                         radius: overlay.iconTileRadius
                                         color: index === row.modelData.actionIndex ? themePalette.highlight : themePalette.button
                                         border.color: themePalette.mid
-                                        Text {
-                                            id: actionText
+                                        Row {
+                                            id: actionRow
                                             anchors.centerIn: parent
-                                            text: parent.modelData
-                                            font.pixelSize: overlay.subtitleSize
-                                            color: parent.index === row.modelData.actionIndex ? themePalette.highlightedText : themePalette.buttonText
+                                            spacing: 6 * overlay.plateScale
+                                            readonly property color ink: parent.index === row.modelData.actionIndex ? themePalette.highlightedText : themePalette.buttonText
+                                            ControlsImpl.IconImage {
+                                                width: name.length > 0 ? overlay.subtitleSize : 0; height: overlay.subtitleSize
+                                                name: row.modelData.actionIcons[actionRow.parent.index] || ""
+                                                color: actionRow.ink
+                                                sourceSize: Qt.size(overlay.subtitleSize, overlay.subtitleSize)
+                                            }
+                                            Text {
+                                                text: actionRow.parent.modelData
+                                                font.pixelSize: overlay.subtitleSize
+                                                color: actionRow.ink
+                                            }
                                         }
                                     }
                                 }
@@ -381,6 +453,7 @@ Item {
                                 }
                                 onPressAndHold: (mouse) => appContext(mouse)
                             }
+                          }
                         }
                     }
                 }

@@ -58,6 +58,7 @@ struct Result {
     int sourceRow = -1; ///< Row in KRunner's model, or index into the menu results.
     std::string appId; ///< Apps: their own desktop id. Windows: the owning app's.
     std::vector<std::string> actions; ///< Labels of the result's own actions (rule 2.46).
+    std::vector<std::string> actionIcons; ///< Their icon names, in the same order.
     bool enabled = true;
     // Slices (Shell and Target results):
     std::string shortcut; ///< The slice's quick-select, shown with it (plate p. 58).

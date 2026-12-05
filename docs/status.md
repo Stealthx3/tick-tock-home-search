@@ -174,3 +174,10 @@ Inherited from M0: placeholder names chosen by the integration session (CMake pa
 - **tick-tock-context-pies**: to send a target, call `SearchController.start(text, targetLabel, targetMenu, targetUrls)` with the context pie's menu document (menu model v1) and, for files, their URLs; results that are the target's own slices come back as `sliceRequested(path, actionType, actionArgs)`, an Open with app as `openWithRequested(app, urls)` (the host opens the URLs with it).
 - **tick-tock-timepiece**: open the home slice with `org.ticktock.Home` `SummonAnchoredKeyed(x, y, anchor, screen, "timepiece/home")` after a click (`SummonAnchored(x, y, anchor, screen)` before this lands; it opens under `home`), or draw it from `Menu()` and run the choice with `Activate(path)` for a stroke (Interfaces), instead of its placeholder home menu, once tick-tock-shell pins `c533f5f` or later. `HomeMenu()` stays a test hook.
 - **tick-tock-pie-engine**: none. The overlay reads the newest level's hub from `PieController.levels` and uses `summonJson`, `dismiss`, `quickSelect` and `open` by name.
+
+## Search overlay as the plates show (branch `search-plate`)
+
+- One panel with the field where the hub was; the list below (above when the panel would leave the screen) with "Best match", subtitles, big monospace answers with "Also", "Open" actions with icons, and a web row last (needs a default search engine). For context pies the group heading is the target's name with an amber chip.
+- Panel height is the height of the replaced pie (from `pieLevel`: radius, or the fan's height), width is height x 1.35 (plate p. 59), results scroll. No key hints.
+- Interface need: context pies must set `pieLevel` on `SearchOverlay`.
+- Open: the theme's rim is drawn beyond the engine `radius`, so the panel is slightly smaller than the visible pie. The morph (hub to field, 60 ms pre-aim) is the next PR.

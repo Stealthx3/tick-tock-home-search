@@ -3,6 +3,12 @@
 
 #include "searchcontroller.h"
 
+#ifdef TICKTOCK_HOMESEARCH_HAS_KIO
+#include <KUriFilter>
+#endif
+#include <QDesktopServices>
+#include <QRegularExpression>
+#include <QUrl>
 #include <homemenu.h>
 #include <menuformat.h>
 
@@ -88,6 +94,62 @@ std::vector<OpenWithApp> appsForUrls(const QStringList &urls)
     Q_UNUSED(urls)
 #endif
     return out;
+}
+constexpr const char *webSearchType = "web.search";
+
+/// The default search engine's address for `query`, or empty where none is
+/// set up or the build has no KIO.
+QUrl webSearchUrl(const QString &query)
+{
+#ifdef TICKTOCK_HOMESEARCH_HAS_KIO
+    KUriFilterData data(query);
+    if (KUriFilter::self()->filterSearchUri(data, KUriFilter::NormalTextFilter)) {
+        return data.uri();
+    }
+#else
+    Q_UNUSED(query)
+#endif
+    return {};
+}
+
+/// Whether the web row can be offered. Asked once: the lookup loads its
+/// filters and reads their settings, too slow for every arrangement.
+bool hasWebSearch()
+{
+    static const bool has = !webSearchUrl(u"tick"_s).isEmpty();
+    return has;
+}
+
+/// What a row says it is (plates pp. 59 to 62); other sources keep KRunner's
+/// own line.
+QString shownSubtext(const Result &r)
+{
+    const QString own = q(r.subtext);
+    const auto with = [&own](const QString &what) {
+        return own.isEmpty() ? what : what + u" · "_s + own;
+    };
+    switch (r.source) {
+    case Source::Apps:
+        return u"Application"_s;
+    case Source::Shell:
+        return with(u"Slice"_s);
+    case Source::Target:
+        return with(u"Slice of this pie"_s);
+    case Source::Windows: {
+        const auto desktop = QRegularExpression(u"(\\d+)$"_s).match(own);
+        return desktop.hasMatch() ? u"Open window · desktop "_s + desktop.captured(1) : u"Open window"_s;
+    }
+    case Source::Answers:
+        if (r.category.find("Calculator") != std::string::npos) {
+            return u"Calculator"_s;
+        }
+        if (r.category.find("Unit") != std::string::npos) {
+            return u"Unit conversion"_s;
+        }
+        return own;
+    default:
+        return own;
+    }
 }
 } // namespace
 
@@ -235,8 +297,14 @@ void SearchController::rebuild()
             } else {
                 r.appId = appIdFromMatchData(s(m.data().toString()));
             }
+            // The result itself first, as "Open" (plate p. 63).
+            if (!m.actions().isEmpty()) {
+                r.actions.push_back("Open");
+                r.actionIcons.push_back("document-open");
+            }
             for (const KRunner::Action &a : m.actions()) {
                 r.actions.push_back(s(a.text()));
+                r.actionIcons.push_back(s(a.iconSource()));
             }
             ranked.push_back(std::move(r));
         }
@@ -249,32 +317,78 @@ void SearchController::rebuild()
         }
     }
 
+    // The web comes last, offered even when no runner does (plates pp. 59,
+    // 60), but never alone: Enter right after typing, before anything has
+    // answered, must not open the browser.
+    if (!ranked.empty() && std::none_of(ranked.begin(), ranked.end(), [](const Result &r) {
+            return r.source == Source::Web;
+        })
+        && hasWebSearch()) {
+        Result web;
+        web.source = Source::Web;
+        web.text = s(u"Search the web for “%1”"_s.arg(q(query)));
+        web.subtext = "Default search engine";
+        web.icon = "tt-search";
+        web.actionType = webSearchType;
+        web.actionArgs = {{"query", query}};
+        ranked.push_back(std::move(web));
+    }
+
     m_session.setArrangement(arrange(std::move(ranked)));
 
     const Arrangement &a = m_session.arrangement();
     m_groups.clear();
+    // The headings of the plates: "Best match" over the best row, each
+    // source's own over the rest of its rows, and under an answer one "Also"
+    // over everything else (p. 61). A context pie's own actions are headed by
+    // its target's name (p. 62).
+    const bool answered = a.hasBest() && a.groups.front().source == Source::Answers;
+    bool also = false;
     for (std::size_t g = 0; g < a.groups.size(); ++g) {
         const Group &group = a.groups[g];
+        const QString title = group.source == Source::Target && m_session.hasChip() ? q(m_session.target()) : q(group.title);
         QVariantList rows;
         for (std::size_t r = 0; r < group.results.size(); ++r) {
             const Result &res = group.results[r];
             const bool selected = g == m_session.selectedGroup() && r == m_session.selectedRow();
+            const bool best = g == 0 && r == 0 && a.hasBest();
+            QString heading;
+            if (best) {
+                heading = u"Best match"_s;
+            } else if (answered) {
+                heading = also ? QString() : u"Also"_s;
+                also = true;
+            } else if (r == (g == 0 && a.hasBest() ? 1u : 0u)) {
+                heading = title;
+            }
             QStringList actions;
             for (const std::string &l : res.actions) {
                 actions << q(l);
             }
-            rows << QVariantMap{{u"text"_s, q(res.text)},
-                                {u"subtext"_s, q(res.subtext)},
+            QStringList actionIcons;
+            for (const std::string &l : res.actionIcons) {
+                actionIcons << q(l);
+            }
+            QString text = q(res.text);
+            const bool answer = best && res.source == Source::Answers;
+            if (answer && !text.startsWith(u'=') && res.category.find("Calculator") != std::string::npos) {
+                text.prepend(u"= "_s);
+            }
+            rows << QVariantMap{{u"text"_s, text},
+                                {u"subtext"_s, shownSubtext(res)},
                                 {u"icon"_s, q(res.icon)},
                                 {u"shortcut"_s, q(res.shortcut)},
-                                {u"best"_s, g == 0 && r == 0 && a.hasBest()},
+                                {u"heading"_s, heading},
+                                {u"best"_s, best},
+                                {u"answer"_s, answer},
                                 {u"selected"_s, selected},
                                 {u"enabled"_s, res.enabled},
                                 {u"actions"_s, actions},
+                                {u"actionIcons"_s, actionIcons},
                                 {u"actionsShown"_s, selected && m_session.actionsShown()},
                                 {u"actionIndex"_s, selected ? m_session.actionIndex() : -1}};
         }
-        m_groups << QVariantMap{{u"title"_s, q(group.title)}, {u"source"_s, int(group.source)}, {u"rows"_s, rows}};
+        m_groups << QVariantMap{{u"title"_s, title}, {u"source"_s, int(group.source)}, {u"rows"_s, rows}};
     }
     qCDebug(lcSearch).noquote() << "query" << q(query) << "\n" << describe();
     Q_EMIT changed();
@@ -397,6 +511,16 @@ void SearchController::apply(const Outcome &o)
     }
 
     const Result &r = *o.result;
+    if (r.actionType == webSearchType) {
+        const QString query = q(r.actionArgs.at("query"));
+        const QString group = q(sourceTitle(r.source));
+        const QString text = q(r.text);
+        reset();
+        QDesktopServices::openUrl(webSearchUrl(query));
+        Q_EMIT ran(group, text);
+        Q_EMIT closeRequested();
+        return;
+    }
     if (r.source == Source::Shell || r.source == Source::Target) {
         QStringList path;
         for (const std::string &p : r.path) {
@@ -422,7 +546,8 @@ void SearchController::apply(const Outcome &o)
     }
     if (m_model && r.sourceRow >= 0 && r.sourceRow < m_model->rowCount()) {
         const QModelIndex i = m_model->index(r.sourceRow, 0);
-        const bool ok = o.action >= 0 ? m_model->runAction(i, o.action) : m_model->run(i);
+        // Action 0 is our "Open": the result itself.
+        const bool ok = o.action > 0 ? m_model->runAction(i, o.action - 1) : m_model->run(i);
         const QString group = q(sourceTitle(r.source));
         const QString text = q(r.text);
         qCDebug(lcSearch) << "ran" << group << text << ok;

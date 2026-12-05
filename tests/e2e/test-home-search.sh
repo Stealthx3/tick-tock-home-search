@@ -185,7 +185,7 @@ for try in 1 2 3; do
     echo "probe for \"harb\" came back empty (try $try)" >>"$h/probe-retries.log"
     sleep 1
 done
-awk -F '\t' '$1 != "Tick-Tock" && NF >= 2 { print $2 }' "$h/results-harb.txt" | sort -u >"$h/overlay-harb.txt"
+awk -F '\t' '$1 != "Home pie" && $2 !~ /^Search the web for/ && NF >= 2 { print $2 }' "$h/results-harb.txt" | sort -u >"$h/overlay-harb.txt"
 if [ -s "$h/krunner-harb.txt" ] && cmp -s "$h/krunner-harb.txt" "$h/overlay-harb.txt"; then echo "b_same_as_krunner=yes" >>"$r"; else echo "b_same_as_krunner=no" >>"$r"; fi
 "$TT_FAKE" key 28 sleep 2000
 echo "b_open_after_enter=$(prop IsOpen)" >>"$r"
@@ -197,8 +197,9 @@ echo "b_started=$(grep -c '^Harbor charts started' "$h/windows.log")" >>"$r"
 meta_at 600 400
 "$TT_FAKE" type tidewatch sleep 2000
 # On the Dell, KRunner can still be answering an earlier, shorter query after
-# 2 s: wait for it, up to 4 s more (a wrong ranking still fails below).
-for i in $(seq 1 16); do [ "$(prop BestMatch)" = "Tide tables" ] && break; sleep 0.25; done
+# 2 s: wait for it, up to 10 s more (a wrong ranking still fails below).
+for i in $(seq 1 40); do [ "$(prop BestMatch)" = "Tide tables" ] && break; sleep 0.25; done
+sleep 0.5
 echo "c_best=$(prop BestMatch)" >>"$r"
 dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.freedesktop.DBus.Properties.Get \
     string:org.ticktock.Home string:Results 2>/dev/null | sed 's/^ *variant *//; s/^ *//' >"$h/results-tidewatch.txt"
@@ -690,7 +691,7 @@ for query in harb tidewatch tide 2+3 iron other; do
     # Settled: unchanged for a second.
     last=""
     for i in $(seq 1 10); do sleep 1; now=$(results); [ -n "$now" ] && [ "$now" = "$last" ] && break; last=$now; done
-    results | awk -F '\t' '$1 != "Tick-Tock" && NF >= 2 { print $1 "\t" $2 }' >"$h/cmp-overlay-$n.txt"
+    results | awk -F '\t' '$1 != "Home pie" && $2 !~ /^Search the web for/ && NF >= 2 { print $1 "\t" $2 }' >"$h/cmp-overlay-$n.txt"
     for try in 1 2 3; do
         QT_FORCE_STDERR_LOGGING=1 "$TT_PROBE" "$query" 2>>"$h/probe.err" | awk -F '\t' '$1 == "0" { print $7 }' >"$h/cmp-krunner-$n.txt"
         [ -s "$h/cmp-krunner-$n.txt" ] && break
@@ -834,7 +835,7 @@ check 'b_query=harb$' "the query is not what was typed"
 check 'b_best=Harbormaster$' "Harbormaster is not the best match"
 check 'b_same_as_krunner=yes' "the overlay's results differ from KRunner's"
 check 'b_open_after_enter=.*false' "Enter did not close the overlay"
-check 'b_action=search Apps: Harbormaster$' "Enter did not run the best match"
+check 'b_action=search Applications: Harbormaster$' "Enter did not run the best match"
 check 'b_started=[1-9]' "Harbormaster did not start"
 check 'c_best=Tide tables$' "the open window does not rank above its app"
 check 'c_first=Open windows|Tide tables$' "the open windows group is not first"
