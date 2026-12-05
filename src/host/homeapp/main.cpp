@@ -48,6 +48,9 @@
 #include <PlasmaActivities/Stats/Terms>
 #endif
 
+#include <QDir>
+#include <QFile>
+#include <QIcon>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusContext>
@@ -799,7 +802,10 @@ private:
             App app;
             app.id = appIdOf(s).toStdString();
             app.name = s->name().toStdString();
-            app.icon = s->icon().toStdString();
+            // One that does not resolve is left out, for the generic one.
+            const QString icon = s->icon();
+            const bool resolves = QDir::isAbsolutePath(icon) ? QFile::exists(icon) : !QIcon::fromTheme(icon).isNull();
+            app.icon = resolves ? icon.toStdString() : std::string();
             app.genericName = s->genericName().toStdString();
             for (const QString &c : s->categories()) {
                 app.categories.push_back(c.toStdString());
@@ -834,7 +840,7 @@ private:
         }
 
         env.systemSettings = bool(KService::serviceByStorageId(u"systemsettings"_s));
-        for (const char *kcm : {"kcm_networkmanagement", "kcm_bluetooth", "kcm_kscreen", "kcm_pulseaudio", "kcm_lookandfeel"}) {
+        for (const char *kcm : {"kcm_networkmanagement", "kcm_kscreen", "kcm_pulseaudio", "kcm_lookandfeel"}) {
             if (kcmInstalled(QString::fromLatin1(kcm))) {
                 env.settingsModules.insert(kcm);
             }

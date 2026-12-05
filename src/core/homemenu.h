@@ -98,6 +98,9 @@ inline constexpr const char *Shutdown = "power.shutdown";
 inline constexpr std::size_t RecentAppsShown = 8;
 
 /// Ids of the eight home slices, clockwise from the top (rule 1.5).
+/// The icon of an app that has none of its own.
+inline constexpr const char *GenericAppIcon = "application-x-executable";
+
 inline constexpr const char *HomeSliceIds[8] = {"apps", "windows", "context", "table", "power", "settings", "music", "favorites"};
 
 /// The Apps ring's groups (decision log, "Home pie: Neighbors order").
