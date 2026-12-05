@@ -16,6 +16,7 @@
 //   type WORD       press and release the keys of WORD (a to z, 0 to 9, and +)
 //   touch-down ID X Y | touch-move ID X Y | touch-up ID | touch-frame
 //                   touch points on the touch screen; end each change with touch-frame
+//   wheel V         scroll the vertical axis by V (positive: down)
 //   sleep MS
 
 #include "wayland-fake-input-client-protocol.h"
@@ -170,6 +171,9 @@ int main(int argc, char **argv)
                 wl_display_roundtrip(display);
                 pause_ms(60);
             }
+            i += 1;
+        } else if (strcmp(cmd, "wheel") == 0 && i + 1 < argc) {
+            org_kde_kwin_fake_input_axis(fake, WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_int(atoi(argv[i + 1])));
             i += 1;
         } else if (strcmp(cmd, "sleep") == 0 && i + 1 < argc) {
             wl_display_roundtrip(display);

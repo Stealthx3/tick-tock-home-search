@@ -146,6 +146,10 @@ Window {
     QtObject {
         id: pieInput
         readonly property bool open: pie.open
+        // The input layer reads these to pick its "when" rows: without
+        // controlActive, scrolling never turns the reel (rule 2.9).
+        readonly property bool controlActive: controls.controlActive && !held
+        readonly property bool pullAimed: controls.pullAimed && !held
         readonly property bool held: search.active
         // The input layer writes the mode before the intent of the same event.
         property int mode: PieController.NodeChain

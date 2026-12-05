@@ -321,6 +321,14 @@ click_on "$(call SlicePoint string:Games)"
 echo "r_games=$(prop Control),$(prop IsOpen)" >>"$r"
 "$TT_FAKE" key 28 sleep 900
 echo "r_pick=$(prop LastAction),$(prop Control),$(prop IsOpen)" >>"$r"
+# Scrolling turns the reel in the home pie opened by Meta: after scrolling
+# down, Enter picks another game than the first.
+meta_at 500 400
+click_on "$(call SlicePoint string:Apps)"
+click_on "$(call SlicePoint string:Games)"
+"$TT_FAKE" move 500 400 sleep 200 wheel 15 sleep 200 wheel 15 sleep 200 wheel 15 sleep 900
+"$TT_FAKE" key 28 sleep 900
+echo "r_wheel=$(prop LastAction),$(prop IsOpen)" >>"$r"
 meta_at 500 400
 click_on "$(call SlicePoint string:Apps)"
 click_on "$(call SlicePoint 'string:All apps')"
@@ -748,6 +756,7 @@ check 'q_search_taken=boolean false,boolean false,boolean false,boolean false,no
 check 'q_again=boolean true,boolean true,boolean false$' "Meta did not open the home pie again after another pie had opened"
 check 'r_games=reel,boolean true$' "Apps > Games (nine) did not open as the A to Z reel"
 check 'r_pick=app.launch app=org.ticktock.game.Ash,,boolean false$' "Enter on the reel did not launch the first game A to Z"
+check 'r_wheel=app.launch app=org.ticktock.game.[B-Z]' "scrolling did not turn the reel in the home pie opened by Meta"
 check 'r_all=reel$' "All apps did not open as the A to Z reel"
 check 'r_back=,int32 2,boolean true$' "Esc did not close the reel back to the Apps ring"
 check 'x_search=boolean true,boolean true,boolean true,tidewatch,640,300$' "Search over D-Bus did not open the overlay with the text at 640,300"
