@@ -384,6 +384,7 @@ void SearchController::rebuild()
                                 {u"shortcut"_s, q(res.shortcut)},
                                 {u"heading"_s, heading},
                                 {u"best"_s, best},
+                                {u"sliceId"_s, res.path.size() == 1 ? q(res.path.front()) : QString()},
                                 {u"answer"_s, answer},
                                 {u"selected"_s, selected},
                                 {u"enabled"_s, res.enabled},
