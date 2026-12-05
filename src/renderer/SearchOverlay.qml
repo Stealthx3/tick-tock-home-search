@@ -195,6 +195,7 @@ Item {
 
     // The replaced pie's outline, dotted, behind the panel (plates).
     Shape {
+        preferredRendererType: Shape.CurveRenderer // smooth dotted ring, no MSAA
         visible: overlay.pieRadius > 0
         anchors.fill: parent
         opacity: 0.6 * overlay.morph
@@ -216,6 +217,7 @@ Item {
     // The panel the field and the list share.
     Rectangle {
         id: panel
+        antialiasing: true
         opacity: overlay.morph
         transform: Scale { origin.x: overlay.hubX - panel.x; origin.y: overlay.hubY - panel.y; xScale: overlay.growth; yScale: overlay.growth }
         objectName: "panel"
@@ -233,6 +235,7 @@ Item {
     // The field, where the hub was (rule 2.44).
     Rectangle {
         id: field
+        antialiasing: true
         opacity: overlay.morph
         transform: Scale { origin.x: overlay.hubX - field.x; origin.y: overlay.hubY - field.y; xScale: overlay.growth; yScale: overlay.growth }
         objectName: "field"
@@ -256,6 +259,8 @@ Item {
                 name: "tt-search"
                 color: themePalette.highlight
                 sourceSize: Qt.size(width, height)
+                smooth: true
+                mipmap: true // drawn scaled while the panel grows
                 anchors.verticalCenter: parent.verticalCenter
             }
             Text {
@@ -266,6 +271,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
             }
             Rectangle { // the caret
+                antialiasing: true
                 width: 2; height: overlay.queryTextSize * 1.2
                 color: themePalette.text
                 anchors.verticalCenter: parent.verticalCenter
@@ -277,6 +283,7 @@ Item {
                 }
             }
             Rectangle { // the target's chip (rule 2.48); its size is not on the plates (PLACEHOLDER)
+                antialiasing: true
                 visible: overlay.controller.chip.length > 0
                 height: overlay.buttonHeight
                 width: chipText.implicitWidth + 20 * overlay.plateScale
@@ -297,6 +304,7 @@ Item {
         // The small hub button: back to the pie (rule 2.49), the field's
         // inner height.
         Rectangle {
+            antialiasing: true
             width: overlay.fieldInner; height: overlay.fieldInner; radius: overlay.fieldInner / 2
             anchors.right: parent.right
             anchors.rightMargin: (overlay.fieldHeight - overlay.fieldInner) / 2
@@ -304,6 +312,7 @@ Item {
             color: hubMouse.containsMouse ? themePalette.highlight : themePalette.button
             border.color: themePalette.mid
             Shape { // the pie's hub, small and dotted (plates)
+                preferredRendererType: Shape.CurveRenderer
                 id: dots
                 anchors.centerIn: parent
                 width: parent.width * 0.5; height: width
@@ -333,6 +342,7 @@ Item {
     // the selected row stays in view.
     Flickable {
         id: resultsView
+        antialiasing: true
         opacity: overlay.morph
         transform: Scale { origin.x: overlay.hubX - resultsView.x; origin.y: overlay.hubY - resultsView.y; xScale: overlay.growth; yScale: overlay.growth }
         objectName: "results"
@@ -417,6 +427,7 @@ Item {
                           }
                           Rectangle {
                             id: row
+                            antialiasing: true
                             readonly property var modelData: entry.modelData
                             readonly property int index: entry.index
                             width: results.width
@@ -432,6 +443,7 @@ Item {
                             // The icon tile.
                             Rectangle {
                                 id: tile
+                                antialiasing: true
                                 Component.onCompleted: if (row.modelData.sliceId) overlay.registerRow(row.modelData.sliceId, tile, label)
                                 Component.onDestruction: if (row.modelData.sliceId) overlay.unregisterRow(row.modelData.sliceId)
                                 x: overlay.margin
@@ -444,6 +456,8 @@ Item {
                                     width: parent.width * 0.7; height: width
                                     name: row.modelData.icon
                                     sourceSize: Qt.size(width, height)
+                                    smooth: true
+                                    mipmap: true // drawn scaled while the panel grows
                                 }
                             }
                             Column {
@@ -487,6 +501,7 @@ Item {
                                 Repeater {
                                     model: row.modelData.actions
                                     delegate: Rectangle {
+                                        antialiasing: true
                                         required property string modelData
                                         required property int index
                                         height: overlay.buttonHeight
@@ -504,6 +519,8 @@ Item {
                                                 name: row.modelData.actionIcons[actionRow.parent.index] || ""
                                                 color: actionRow.ink
                                                 sourceSize: Qt.size(overlay.subtitleSize, overlay.subtitleSize)
+                                                smooth: true
+                                                mipmap: true // drawn scaled while the panel grows
                                             }
                                             Text {
                                                 text: actionRow.parent.modelData
@@ -548,6 +565,7 @@ Item {
         model: overlay.pieLevel && overlay.pieLevel.slices ? overlay.pieLevel.slices : []
         delegate: Item {
             id: fly
+            antialiasing: true
             required property var modelData
             readonly property var t: overlay.flyTargets[modelData.id]
             readonly property real e: overlay.morph
@@ -561,6 +579,9 @@ Item {
                 x: (fly.t ? fly.modelData.iconX + (fly.t.ix - fly.modelData.iconX) * fly.e : fly.modelData.iconX + (overlay.hubX - fly.modelData.iconX) * fly.e) - size / 2
                 y: (fly.t ? fly.modelData.iconY + (fly.t.iy - fly.modelData.iconY) * fly.e : fly.modelData.iconY + (overlay.hubY - fly.modelData.iconY) * fly.e) - size / 2
                 name: fly.modelData.icon
+                smooth: true
+                mipmap: true // it shrinks to the row's icon
+                antialiasing: true
                 color: themePalette.text
                 sourceSize: Qt.size(64, 64)
             }
