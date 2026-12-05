@@ -61,5 +61,15 @@
     "item:settings",
     "item:music",
     "item:favorites"
+  ],
+  "layoutFan": [
+    "item:power",
+    "item:settings",
+    "item:table",
+    "item:music",
+    "item:favorites",
+    "item:apps",
+    "item:context",
+    "item:windows"
   ]
 }
