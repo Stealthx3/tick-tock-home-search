@@ -214,19 +214,6 @@ Item {
         }
     }
 
-    // The pie's body while the morph plays: the pie itself is hidden from its
-    // first frame so that its icons are not drawn twice, and this disc
-    // (a full pie only) fades in its place.
-    Rectangle {
-        visible: overlay.pieRadius > 0 && overlay.pieLevel && !(overlay.pieLevel.span > 0 && overlay.pieLevel.span < 360)
-        antialiasing: true
-        x: overlay.hubX - overlay.pieRadius; y: overlay.hubY - overlay.pieRadius
-        width: 2 * overlay.pieRadius; height: width; radius: width / 2
-        color: Qt.alpha(themePalette.window, 0.9)
-        border.color: themePalette.mid
-        opacity: 1 - overlay.morph
-    }
-
     // The panel the field and the list share.
     Rectangle {
         id: panel
