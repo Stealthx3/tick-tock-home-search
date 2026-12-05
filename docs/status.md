@@ -42,6 +42,8 @@ Found on the way, outside this project:
 
 ## Interfaces
 
+**Escape hatch (plan 7.2; maintainer, 2026-12-04):** choosing Table, by any way including `Activate("table")`, shows the Table and then asks the user's systemd (`RestartUnit`, mode `replace`) to restart `app-org.ticktock.Timepiece@autostart.service`, so a hung Timepiece comes back. Asynchronous; where the unit does not exist the error is only logged (info).
+
 `tick-tock-home` is the one owner of the home menu and of what its slices do. Other components open the home pie; they never get the menu to run themselves.
 
 D-Bus service `org.ticktock.Home`, object `/Home`, interface `org.ticktock.Home`:

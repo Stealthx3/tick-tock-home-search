@@ -503,6 +503,28 @@ public Q_SLOTS:
         return QString::fromStdString(ticktock::pieengine::writeMenu(homeMenu(environment())));
     }
 
+private:
+    // The escape hatch (maintainer, 2026-12-04; plan 7.2): choosing Table also
+    // restarts The Timepiece, through systemd so that a hung one goes too.
+    // Without the unit (a nested session, a start without systemd) nothing
+    // happens.
+    void restartTimepiece()
+    {
+        const QString unit = u"app-org.ticktock.Timepiece@autostart.service"_s;
+        QDBusMessage call = QDBusMessage::createMethodCall(u"org.freedesktop.systemd1"_s, u"/org/freedesktop/systemd1"_s,
+                                                           u"org.freedesktop.systemd1.Manager"_s, u"RestartUnit"_s);
+        call << unit << u"replace"_s;
+        auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), this);
+        connect(watcher, &QDBusPendingCallWatcher::finished, this, [unit](QDBusPendingCallWatcher *w) {
+            if (w->isError()) {
+                qInfo("tick-tock-home: %s not restarted: %s", qPrintable(unit), qPrintable(w->error().message()));
+            } else {
+                qInfo("tick-tock-home: restarting %s", qPrintable(unit));
+            }
+            w->deleteLater();
+        });
+    }
+
 private Q_SLOTS:
     void onSummonRequested(const QString &kind, qreal x, qreal y, bool held, int mode)
     {
@@ -593,6 +615,7 @@ private Q_SLOTS:
             QDBusMessage call = QDBusMessage::createMethodCall(u"org.kde.KWin"_s, u"/KWin"_s, u"org.kde.KWin"_s, u"showDesktop"_s);
             call << true;
             QDBusConnection::sessionBus().asyncCall(call);
+            restartTimepiece(); // after, so it happens behind the Table
         } else if (type.startsWith("power."_L1)) {
             if (m_dryRun) {
                 qInfo("tick-tock-home: TICKTOCK_HOME_DRY_RUN: %s not run", qPrintable(type));

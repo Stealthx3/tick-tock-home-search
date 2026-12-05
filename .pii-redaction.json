@@ -9,7 +9,8 @@
     "Stealthx3",
     "51 Franklin Street",
     "getty@tty1.service",
-    "serial-getty@ttyS0.service"
+    "serial-getty@ttyS0.service",
+    "app-org.ticktock.Timepiece@autostart.service"
   ],
   "skip": []
 }

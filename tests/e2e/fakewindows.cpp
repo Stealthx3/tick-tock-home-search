@@ -7,10 +7,12 @@
 // org.ticktock.ContextPies /ContextPies with ShowContextAt (context-pies#45),
 // and ShowAppActions (context-pies#49), and appends "ShowOverview <source>",
 // "ShowContextAt <x> <y> <input>" or "ShowAppActions <app> <x> <y>" to the
-// log file for each call.
+// log file for each call. It also stands in for systemd's user manager on the
+// test's private bus: RestartUnit appends "RestartUnit <unit> <mode>".
 
 #include <QCoreApplication>
 #include <QDBusConnection>
+#include <QDBusObjectPath>
 #include <QFile>
 #include <QObject>
 
@@ -78,6 +80,30 @@ private:
     QString m_log;
 };
 
+class FakeSystemd : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.systemd1.Manager")
+public:
+    explicit FakeSystemd(QString log)
+        : m_log(std::move(log))
+    {
+    }
+
+public Q_SLOTS:
+    QDBusObjectPath RestartUnit(const QString &name, const QString &mode)
+    {
+        QFile f(m_log);
+        if (f.open(QIODevice::Append)) {
+            f.write(QStringLiteral("RestartUnit %1 %2\n").arg(name, mode).toUtf8());
+        }
+        return QDBusObjectPath(QStringLiteral("/org/freedesktop/systemd1/job/1"));
+    }
+
+private:
+    QString m_log;
+};
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
@@ -87,11 +113,14 @@ int main(int argc, char **argv)
     }
     FakeWindows windows(app.arguments().at(1));
     FakeContextPies contextPies(app.arguments().at(1));
+    FakeSystemd systemd(app.arguments().at(1));
     auto bus = QDBusConnection::sessionBus();
     if (!bus.registerObject(QStringLiteral("/Windows"), &windows, QDBusConnection::ExportAllSlots)
         || !bus.registerService(QStringLiteral("org.ticktock.Windows"))
         || !bus.registerObject(QStringLiteral("/ContextPies"), &contextPies, QDBusConnection::ExportAllSlots)
-        || !bus.registerService(QStringLiteral("org.ticktock.ContextPies"))) {
+        || !bus.registerService(QStringLiteral("org.ticktock.ContextPies"))
+        || !bus.registerObject(QStringLiteral("/org/freedesktop/systemd1"), &systemd, QDBusConnection::ExportAllSlots)
+        || !bus.registerService(QStringLiteral("org.freedesktop.systemd1"))) {
         qCritical("ticktock-home-fake-windows: cannot register on the session bus");
         return 1;
     }
