@@ -114,6 +114,7 @@ dbus-send --session --print-reply --dest=org.kde.ActivityManager /ActivityManage
     org.kde.ActivityManager.Activities.CurrentActivity >/dev/null 2>&1
 # KService's cache, built again in the session's own environment, so the test
 # apps are in it for KRunner and the home pie alike.
+mkdir -p "$XDG_DATA_HOME/tick-tock/pies" && cp "$TT_DESCRIPTOR" "$XDG_DATA_HOME/tick-tock/pies/home.json"
 kbuildsycoca6 --noincremental >/dev/null 2>&1
 "$TT_TESTWIN" "Tide tables" "$h/windows.log" org.ticktock.Tidewatch >"$h/tide.log" 2>&1 &
 sleep 1
@@ -337,6 +338,20 @@ echo "r_all=$(prop Control)" >>"$r"
 echo "r_back=$(prop Control),$(prop Depth),$(prop IsOpen)" >>"$r"
 "$TT_FAKE" key 1 sleep 400 key 1 sleep 600
 
+# 8d. Opened as a fan, the home pie takes its fan order (home.json's
+# layoutFan): left to right on the bottom edge, from Meta and from the clock.
+left_to_right() {
+    for s in Apps Windows Context Table 'Power actions' Settings Music Favorites; do
+        echo "$(call SliceDirection "string:$s" | awk '{print int($NF + 90.5) % 360}') $s"
+    done | sort -n | cut -d' ' -f2- | tr '\n' '|'
+}
+meta_at 640 799
+echo "fan_meta=$(left_to_right)" >>"$r"
+"$TT_FAKE" key 1 sleep 600
+call SummonAnchored int32:640 int32:790 string:top string: >/dev/null
+sleep 0.8
+echo "fan_clock=$(left_to_right)" >>"$r"
+"$TT_FAKE" key 1 sleep 600
 # 9. Opened from another component's widget (The Timepiece's clock, rule
 # 4.2): SummonAnchored over D-Bus opens the home pie as the engine's anchored,
 # hubless fan, apex exactly at the point and opening toward the named side;
@@ -354,8 +369,8 @@ echo "j_table_direction=$angle" >>"$r"
 echo "j_action=$(prop LastAction)" >>"$r"
 echo "j_open=$(prop IsOpen)" >>"$r"
 # A quarter fan in a corner, on the screen named as the window reports it;
-# the keyboard works in it as in step 6 (Right steps Apps, Table, Power
-# actions, skipping the dimmed slices; Esc closes).
+# the keyboard works in it as in step 6 (Right steps Power actions,
+# Settings, Table in the fan order; Esc closes).
 screen=$(prop PieShape | awk '{print $NF}')
 call SummonAnchored int32:10 int32:10 string:bottom-right "string:$screen"
 sleep 0.8
@@ -735,7 +750,7 @@ exit 0
 SESSION
 chmod +x "$home/session.sh"
 
-TT_GDB="${TICKTOCK_GDB:-}" TT_WAYLAND_DEBUG="${TICKTOCK_WAYLAND_DEBUG:-0}" TT_HOME="$home" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_MATRIX="$MATRIX" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" TT_PROBE="$PROBE" TT_FAKEWINDOWS="$FAKEWINDOWS" \
+TT_DESCRIPTOR="$(cd "$(dirname "$0")/../.." && pwd)/src/host/homeapp/home.json" TT_GDB="${TICKTOCK_GDB:-}" TT_WAYLAND_DEBUG="${TICKTOCK_WAYLAND_DEBUG:-0}" TT_HOME="$home" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_MATRIX="$MATRIX" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" TT_PROBE="$PROBE" TT_FAKEWINDOWS="$FAKEWINDOWS" \
 XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache" XDG_RUNTIME_DIR="$home/runtime" \
 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 \
     timeout 420 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
@@ -802,6 +817,9 @@ for query in harb tidewatch tide 2+3 iron other; do
 done
 check 'm_bluetooth=0$' "Menu() still has a Bluetooth item"
 check 'm_icons="icon":"application-x-executable"$' "an app without an icon did not get the generic one"
+for way in meta clock; do
+    check "fan_$way=Power actions|Settings|Table|Music|Favorites|Apps|Context|Windows|\$" "the home fan ($way) is not in the fan order"
+done
 check 'a_slices=Apps|Windows (dimmed)|Context (dimmed)|Table|Power actions|Settings|Music (dimmed)|Favorites$' "the home pie's eight slices are not in order"
 check 'b_search=.*true' "typing did not open the search overlay"
 check 'b_query=harb$' "the query is not what was typed"
@@ -834,11 +852,11 @@ check 'h_action=app.launch app=org.ticktock.Harbormaster$' "the stroke through F
 check 'h_started=2$' "Harbormaster did not start from Favorites"
 check 'j_shape=edge-fan 270 640,790 hubless ' "SummonAnchored top did not open a hubless half fan at its apex"
 check 'j_summon=640,790 top$' "SummonAnchored did not record its point"
-check 'j_slices=Apps|Windows (dimmed)|Context (dimmed)|Table|Power actions|Settings|Music (dimmed)|Favorites$' "the anchored fan's slices are not the home pie's"
+check 'j_slices=Power actions|Settings|Table|Music (dimmed)|Favorites|Apps|Context (dimmed)|Windows (dimmed)$' "the anchored fan's slices are not in the fan order"
 check 'j_action=home.table$' "a flick and click in the anchored fan did not choose Table"
 check 'j_open=.*false' "the anchored fan did not close after a choice"
 check 'k_shape=corner-fan 90 10,10 hubless ' "SummonAnchored bottom-right on a named screen did not open a hubless quarter fan"
-check 'k_aim=Power actions$' "the arrow keys did not aim in the anchored fan"
+check 'k_aim=Table$' "the arrow keys did not aim in the anchored fan"
 check 'k_open=.*false' "Esc did not close the anchored fan"
 check 'l_bad_anchor=refused' "an unknown anchor was accepted"
 check 'l_bad_screen=refused' "an unknown screen was accepted"

@@ -81,7 +81,7 @@ Results in `docs/exit-check.md`. A keyboard Meta opens at the pointer in release
 
 **Reel icons and Settings (2026-12-04):** every app item carries an icon (`application-x-executable` where the app's own is missing or does not resolve). Bluetooth is gone from the home pie's Settings (maintainer); its seven slices re-space. No stored layout can hold it (`[Layouts]` arranges only the eight top slices), so there is no migration.
 
-**Fan default (2026-12-04):** `home.json` has `layoutFan` (maintainer's order, from the fan's counter-clockwise end: Power, Settings, Table, Music, Favorites, Apps, Context, Windows); no `layoutCorner`, so the corner follows it. The home menu does not apply it yet: that waits for the pie engine's per-form API.
+**Fan default (2026-12-04):** `home.json` has `layoutFan` (maintainer's order, from the fan's counter-clockwise end: Power, Settings, Table, Music, Favorites, Apps, Context, Windows); no `layoutCorner`, so the corner follows it. The home menu applies it (`applyPieLayouts`, pie-engine#66; engine pin `bc05bb6`); e2e `fan_meta` and `fan_clock` check both fans.
 
 ## Next
 
