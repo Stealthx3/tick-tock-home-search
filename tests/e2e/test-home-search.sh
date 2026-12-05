@@ -394,6 +394,12 @@ call Menu >"$h/menu.json"
 f=$(grep -c '"format": *"org.ticktock.menu"' "$h/menu.json"); v=$(grep -c '"version": *2[,}]' "$h/menu.json")
 ids=$(grep -o '"id": *"[a-z]*"' "$h/menu.json" | sed 's/.*"\([a-z]*\)"$/\1/' | grep -x -E 'home|apps|windows|context|table|power|settings|music|favorites' | tr '\n' ',')
 echo "m_menu=$f,$v,$ids" >>"$r"
+# An icon the person chose for a favorite app (themes' [Icons][<pie>]) shows.
+cp "$XDG_CONFIG_HOME/ticktockrc" "$h/ticktockrc.icons"
+printf '\n[Icons][home.favorites]\napp:org.ticktock.Harbormaster=starred\n' >>"$XDG_CONFIG_HOME/ticktockrc"
+echo "m_override=$(call Menu | tr -d ' \n' | grep -c '"icon":"starred"')" >>"$r"
+cp "$h/ticktockrc.icons" "$XDG_CONFIG_HOME/ticktockrc"
+echo "m_kind=$(call Menu | tr -d ' \n' | grep -o '"kind":"app"' | head -n 1)" >>"$r"
 echo "m_bluetooth=$(grep -c -i bluetooth "$h/menu.json")" >>"$r"
 # Every app item has an icon (the test apps name none).
 echo "m_icons=$(tr -d ' \n' <"$h/menu.json" | grep -o '"icon":"application-x-executable"' | head -n 1)" >>"$r"
@@ -815,6 +821,8 @@ check 'bk_tap=open1$' "a tap on the parent node did not go back"
 for query in harb tidewatch tide 2+3 iron other; do
     check "cmp_$(echo "$query" | sed 's/+/[+]/')=yes,yes\$" "the results for \"$query\" are not KRunner's, in its order"
 done
+check 'm_override=1$' "an icon override on a favorite app did not show"
+check 'm_kind="kind":"app"$' "app items do not say they are apps"
 check 'm_bluetooth=0$' "Menu() still has a Bluetooth item"
 check 'm_icons="icon":"application-x-executable"$' "an app without an icon did not get the generic one"
 for way in meta clock; do

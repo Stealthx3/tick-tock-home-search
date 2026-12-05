@@ -83,6 +83,8 @@ Results in `docs/exit-check.md`. A keyboard Meta opens at the pointer in release
 
 **Fan default (2026-12-04):** `home.json` has `layoutFan` (maintainer's order, from the fan's counter-clockwise end: Power, Settings, Table, Music, Favorites, Apps, Context, Windows); no `layoutCorner`, so the corner follows it. The home menu applies it (`applyPieLayouts`, pie-engine#66; engine pin `bc05bb6`); e2e `fan_meta` and `fan_clock` check both fans.
 
+**App items (2026-12-04):** every app item has `kind: "app"` (the hub previews its icon, rule 1.3); app and folder slots are keyed by their whole layout entry, so `[Icons]` overrides apply (engine pin `f0a7b68`).
+
 ## Next
 
 - Follow-up merged (#3): the workaround for the still pointer is gone (the input pin moved in tick-tock-shell#5); answers are checked end to end. Passed three runs each on Plasma 6.8.3 and 6.6.7. tick-tock-shell pins this project at `91c5cac` (#10) as of 2026-12-01; moving the pin is the integration session's.
