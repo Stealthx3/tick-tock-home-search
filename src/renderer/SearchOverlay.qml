@@ -214,6 +214,19 @@ Item {
         }
     }
 
+    // The pie's body while the morph plays: the pie itself is hidden from its
+    // first frame so that its icons are not drawn twice, and this disc
+    // (a full pie only) fades in its place.
+    Rectangle {
+        visible: overlay.pieRadius > 0 && overlay.pieLevel && !(overlay.pieLevel.span > 0 && overlay.pieLevel.span < 360)
+        antialiasing: true
+        x: overlay.hubX - overlay.pieRadius; y: overlay.hubY - overlay.pieRadius
+        width: 2 * overlay.pieRadius; height: width; radius: width / 2
+        color: Qt.alpha(themePalette.window, 0.9)
+        border.color: themePalette.mid
+        opacity: 1 - overlay.morph
+    }
+
     // The panel the field and the list share.
     Rectangle {
         id: panel
@@ -572,7 +585,8 @@ Item {
             // the pie draws its icon inside the slice's icon box
             readonly property real iconStart: (modelData.iconSize > 0 ? modelData.iconSize : 40) * 0.62
             visible: !modelData.back && e > 0 && e < 1
-            opacity: t ? (e < 0.85 ? 1 : (1 - e) / 0.15) : Math.max(0, 1 - e * 2.5)
+            // a dimmed slice (Music) stays dimmed in flight
+            opacity: (modelData.enabled === false ? 0.4 : 1) * (t ? (e < 0.85 ? 1 : (1 - e) / 0.15) : Math.max(0, 1 - e * 2.5))
             ControlsImpl.IconImage {
                 readonly property real size: fly.t ? fly.iconStart + (fly.t.iw - fly.iconStart) * fly.e : fly.iconStart * (1 - 0.5 * fly.e)
                 width: size; height: size
