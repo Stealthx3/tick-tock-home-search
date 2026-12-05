@@ -238,6 +238,11 @@ private Q_SLOTS:
         const Menu bareMenu = homeMenu(bare);
         const MenuItem *all = child(*child(bareMenu.root, "apps"), "all");
         QCOMPARE(child(*all, "app:" + bare.apps.front().id)->icon, std::string(GenericAppIcon));
+        QCOMPARE(child(*all, "app:" + bare.apps.front().id)->kind, std::string("app")); // rule 1.3
+        for (const MenuItem &favorite : child(bareMenu.root, "favorites")->items) {
+            QCOMPARE(favorite.kind, std::string("app")); // the one not installed too
+        }
+        QCOMPARE(child(bareMenu.root, "table")->kind, std::string());
         QVERIFY(child(*settings, "network")->enabled);
         QCOMPARE(child(*settings, "network")->action.args.at("module"), std::string("kcm_networkmanagement"));
         QVERIFY(child(*settings, "input")->enabled);

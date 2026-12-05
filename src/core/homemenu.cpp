@@ -46,6 +46,7 @@ MenuItem appItem(const App &app)
     MenuItem item = leaf("app:" + app.id, app.name.empty() ? app.id : app.name, app.icon.empty() ? GenericAppIcon : app.icon, actions::LaunchApp,
                          {{"app", app.id}});
     item.description = app.genericName;
+    item.kind = "app"; // the hub previews its icon while aimed (rule 1.3)
     return item;
 }
 
@@ -243,6 +244,7 @@ MenuItem favoritesSlice(const HomeEnvironment &env)
         } else {
             // A pinned app that is gone keeps its place, dimmed (rule 2.31).
             favorites.items.push_back(dimmed("app:" + id, id, GenericAppIcon, "Not installed"));
+            favorites.items.back().kind = "app";
         }
     }
     if (favorites.items.empty()) {
@@ -306,6 +308,7 @@ void arrange(std::vector<MenuItem> &slices, const HomeEnvironment &env)
                 const auto it = apps.find(value);
                 // A pinned app that is gone keeps its place, dimmed (rule 2.31).
                 item = it != apps.end() ? appItem(*it->second) : dimmed("app:" + value, value, GenericAppIcon, "Not installed");
+                item.kind = "app";
             } else if (kind == "folder") {
                 const std::string url = value.front() == '/' ? "file://" + value : value;
                 item = leaf("folder:" + url, folderName(url), "folder", actions::OpenFolder, {{"url", url}});
