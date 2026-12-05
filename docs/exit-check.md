@@ -13,7 +13,7 @@ Done when (plan section 5.3): **every home slice works from every release 1 inpu
 | Aim and select by stroke, out to the screen edge | pass: e2e `e_*`, `h_*` |
 | Summon: Meta at the pointer; the anchored fan a clock opens | pass: e2e `a_*`, `j_*` |
 | Quick-selects and typing | pass: e2e `g_*`, `g2_*`, `b_*`, `x_off`. Only Meta combinations have home slices (guess; matrix open point) |
-| Keyboard summon "at the focused item" (plan section 3) | **fail**: Meta opens at the pointer on every row; a KWin script cannot see the focused item. Decision needed |
+| Keyboard summon (Meta) | pass: at the pointer (maintainer, 2026-12-04) |
 | Touchpad on real hardware | hand check 1 (the nested pointer reaches Qt as a touchpad) |
 | Pen | hand check 2, when a tablet is attached (no fake tablet; maintainer decision 23) |
 | Real mouse, touch screen, clock, power actions, fullscreen | hand checks 3 to 6 |

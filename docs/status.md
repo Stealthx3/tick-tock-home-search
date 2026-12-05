@@ -73,7 +73,7 @@ Tests: `tick-tock-home-search.core.homemenu` opens the home menu in all eight an
 
 ## Exit check pre-run (2026-12-04)
 
-Results in `docs/exit-check.md`. Open: the matrix says a keyboard Meta opens "at the focused item"; it opens at the pointer.
+Results in `docs/exit-check.md`. A keyboard Meta opens at the pointer in release 1 (maintainer, 2026-12-04).
 
 ## Next
 
