@@ -415,7 +415,7 @@ public Q_SLOTS:
     /// hands the chosen path back to Activate.
     QString Menu()
     {
-        return QString::fromStdString(ticktock::pieengine::writeMenu(homeMenu(environment()), false));
+        return QString::fromStdString(ticktock::pieengine::writeMenu(currentHomeMenu(), false));
     }
 
     /// Runs the leaf at `path` exactly as choosing it in the home pie would:
@@ -425,7 +425,7 @@ public Q_SLOTS:
     /// dimmed item or a submenu.
     bool Activate(const QString &path)
     {
-        const ticktock::pieengine::Menu menu = homeMenu(environment());
+        const ticktock::pieengine::Menu menu = currentHomeMenu();
         std::vector<std::string> ids;
         for (const QString &id : path.split(u'/', Qt::SkipEmptyParts)) {
             ids.push_back(id.toStdString());
@@ -503,7 +503,7 @@ public Q_SLOTS:
     /// Test hook: the home menu document as it would be summoned now.
     QString HomeMenu()
     {
-        return QString::fromStdString(ticktock::pieengine::writeMenu(homeMenu(environment())));
+        return QString::fromStdString(ticktock::pieengine::writeMenu(currentHomeMenu()));
     }
 
 private:
@@ -534,7 +534,7 @@ private Q_SLOTS:
         if (kind != "home"_L1) {
             return; // context pies come with tick-tock-context-pies
         }
-        const QString json = QString::fromStdString(ticktock::pieengine::writeMenu(homeMenu(environment()), false));
+        const QString json = QString::fromStdString(ticktock::pieengine::writeMenu(currentHomeMenu(), false));
         QVariant ok;
         QMetaObject::invokeMethod(m_root, "summonHome", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, json), Q_ARG(QVariant, x), Q_ARG(QVariant, y),
                                   Q_ARG(QVariant, mode), Q_ARG(QVariant, held));
@@ -737,7 +737,7 @@ private:
         m_lastSummon = u"%1,%2 %3"_s.arg(qRound(lx)).arg(qRound(ly)).arg(anchor);
         m_homePoint = QPoint(x, y);
 
-        const QString json = QString::fromStdString(ticktock::pieengine::writeMenu(homeMenu(environment()), false));
+        const QString json = QString::fromStdString(ticktock::pieengine::writeMenu(currentHomeMenu(), false));
         QVariant ok;
         QMetaObject::invokeMethod(m_root, "summonHomeFan", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, json), Q_ARG(QVariant, lx), Q_ARG(QVariant, ly),
                                   Q_ARG(QVariant, int(fan->form)), Q_ARG(QVariant, fan->spanStart), Q_ARG(QVariant, fan->deadRadius),
@@ -783,6 +783,16 @@ private:
             m_window->hide();
             m_window->setScreen(screen);
         }
+    }
+
+    // The home menu as every way in shows it: arranged by the person's full
+    // order, with the fan's and corner's orders on it for the engine to apply
+    // when it opens as one (tick-tock-themes, docs/pie-layouts.md).
+    ticktock::pieengine::Menu currentHomeMenu()
+    {
+        ticktock::pieengine::Menu menu = homeMenu(environment());
+        ticktock::pieengine::applyPieLayouts(menu, "home");
+        return menu;
     }
 
     HomeEnvironment environment()
