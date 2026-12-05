@@ -44,6 +44,13 @@ if(TARGET KF6::Service)
     target_link_libraries(TickTockHomeSearchQml PRIVATE KF6::Service)
     target_compile_definitions(TickTockHomeSearchQml PRIVATE TICKTOCK_HOMESEARCH_HAS_KSERVICE)
 endif()
+# The default search engine for the web row (plates pp. 59, 60); without KIO
+# the row comes only from KRunner's own runners.
+find_package(KF6KIO ${KF_MIN_VERSION} QUIET)
+if(TARGET KF6::KIOGui)
+    target_link_libraries(TickTockHomeSearchQml PRIVATE KF6::KIOGui)
+    target_compile_definitions(TickTockHomeSearchQml PRIVATE TICKTOCK_HOMESEARCH_HAS_KIO)
+endif()
 ecm_finalize_qml_module(TickTockHomeSearchQml DESTINATION ${KDE_INSTALL_QMLDIR})
 # Nothing links the fetched themes' module, which the tests import: build it.
 if(_ticktock_fetched_themes)

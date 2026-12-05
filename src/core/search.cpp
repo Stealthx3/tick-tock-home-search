@@ -46,13 +46,13 @@ std::string sourceTitle(Source source)
     case Source::Windows:
         return "Open windows";
     case Source::Apps:
-        return "Apps";
+        return "Applications";
     case Source::Files:
         return "Files";
     case Source::Settings:
         return "Settings";
     case Source::Shell:
-        return "Tick-Tock";
+        return "Home pie";
     case Source::Answers:
         return "Answers";
     case Source::Other:
