@@ -70,7 +70,16 @@ Item {
 
     // Width over height of the panel on the plate (p. 59).
     readonly property real plateRatio: 1.35
-    readonly property real pieRadius: pieLevel && pieLevel.radius > 0 ? pieLevel.radius : 0
+    // The pie as drawn reaches past the engine's radius (Ember's glass disc
+    // to 1.129 of it). PLACEHOLDER until the theme publishes its outer radius
+    // (a level's `outerRadius` is used when it carries one).
+    property real rimFactor: 1.129
+    readonly property real pieRadius: {
+        if (!pieLevel || !(pieLevel.radius > 0)) {
+            return 0
+        }
+        return pieLevel.outerRadius > 0 ? pieLevel.outerRadius : pieLevel.radius * rimFactor
+    }
     // The replaced pie's height: from the highest to the lowest point of its
     // sweep (degrees clockwise from 12 o'clock), the centre included in a fan.
     readonly property real pieHeight: {

@@ -38,9 +38,11 @@ class SearchController : public QObject
     Q_PROPERTY(QString query READ query NOTIFY changed)
     /// The context pie's target, shown as a chip after the query (rule 2.48).
     Q_PROPERTY(QString chip READ chip NOTIFY changed)
+    /// What the target is called in a slice's line ("file" gives "Slice of this file's pie", p. 62); empty reads "Slice of this pie".
+    Q_PROPERTY(QString targetNoun MEMBER m_targetNoun NOTIFY changed)
     /// One map per group: title, source, and rows (text, subtext, icon,
     /// shortcut, best, selected, enabled, actions, actionsShown, actionIndex).
-    Q_PROPERTY(QVariantList groups READ groups NOTIFY changed)
+    Q_PROPERTY(QVariantList groups READ groups NOTIFY groupsChanged)
     Q_PROPERTY(QString bestText READ bestText NOTIFY changed)
     Q_PROPERTY(int resultCount READ resultCount NOTIFY changed)
     Q_PROPERTY(bool querying READ querying NOTIFY queryingChanged)
@@ -101,6 +103,8 @@ public:
 
 Q_SIGNALS:
     void changed();
+    /// Only when the rows differ: KRunner answers often, and a new list rebuilds every delegate.
+    void groupsChanged();
     void queryingChanged();
     void shellMenuChanged();
     void windowInfoChanged();
@@ -136,6 +140,7 @@ private:
     std::optional<ticktock::pieengine::Menu> m_shell;
     std::optional<ticktock::pieengine::Menu> m_target;
     QStringList m_targetUrls;
+    QString m_targetNoun;
     std::vector<ticktock::homesearch::OpenWithApp> m_openWith;
     QPointer<QObject> m_windowInfo;
     QHash<QString, QString> m_windowApps;
