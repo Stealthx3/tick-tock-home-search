@@ -151,6 +151,14 @@ Window {
         readonly property bool controlActive: controls.controlActive && !held
         readonly property bool pullAimed: controls.pullAimed && !held
         readonly property bool held: search.active
+        // The activate key held down or let go (tick-tock-input#32), passed on
+        // to the controls where they take it (tick-tock-controls#43). Under
+        // the overlay it is only ever let go.
+        function activationHeld(down: bool) {
+            if (typeof controls.activationHeld === "function") {
+                controls.activationHeld(down && !held)
+            }
+        }
         // The input layer writes the mode before the intent of the same event.
         property int mode: PieController.NodeChain
         function settle() {
