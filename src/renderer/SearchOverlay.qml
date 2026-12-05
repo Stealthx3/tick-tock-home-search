@@ -71,9 +71,9 @@ Item {
     // Width over height of the panel on the plate (p. 59).
     readonly property real plateRatio: 1.35
     // The pie as drawn reaches past the engine's radius (Ember's glass disc
-    // to 1.129 of it). PLACEHOLDER until the theme publishes its outer radius
-    // (a level's `outerRadius` is used when it carries one).
-    property real rimFactor: 1.129
+    // to 1.129 of it): the visible outer radius is the level's radius times
+    // ActiveTheme.outerRadiusFactor (themes#89); 1.129 until that is pinned.
+    readonly property real rimFactor: ActiveTheme.outerRadiusFactor > 0 ? ActiveTheme.outerRadiusFactor : 1.129
     readonly property real pieRadius: {
         if (!pieLevel || !(pieLevel.radius > 0)) {
             return 0

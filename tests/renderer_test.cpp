@@ -280,7 +280,7 @@ private Q_SLOTS:
         QCOMPARE(overlay->property("panelHeight").toReal(), 400.0);
         QCOMPARE(overlay->property("panelWidth").toReal(), 400.0 * 1.35);
         // Without a published outer radius the pie as drawn is taken at the
-        // theme's rim factor (placeholder 1.129).
+        // theme's rim factor (ActiveTheme.outerRadiusFactor, 1.129 in Ember).
         overlay->setProperty("pieLevel", QVariantMap{{u"radius"_s, 200.0}, {u"spanStart"_s, 0.0}, {u"span"_s, 360.0}});
         QCOMPARE(overlay->property("panelHeight").toReal(), 2 * 200.0 * 1.129);
         overlay->setProperty("pieLevel", QVariantMap{{u"radius"_s, 200.0}, {u"outerRadius"_s, 200.0}, {u"spanStart"_s, 0.0}, {u"span"_s, 360.0}});
