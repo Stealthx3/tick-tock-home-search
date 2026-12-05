@@ -36,3 +36,42 @@ Not checked by picture: pp. 61 to 63 are judged from the code and tests. The `tt
 
 - The home hub shows the way back to a context pie's target (built).
 - The overlay gets no "Enter switches" hint and no footer key hints.
+
+## Search, pp. 59–63
+
+Artbook 5.13 against today's overlay (`SearchOverlay.qml`), 2026-12-04. Context pies loads this same overlay (`ContextPieSearch.qml`), so every item reaches it; "(context)" marks what only shows there. Nothing below is built yet.
+
+### Look
+
+1. One panel holds the field and the results; ours are two separate pieces.
+2. A dotted outline of the replaced pie's ring stays above the panel; missing.
+3. The best row sits under its own "BEST MATCH" heading; ours heads it with its source.
+4. Headings are small spaced capitals; the shell group reads "Home pie", ours "Tick-Tock".
+5. The hub button is a dotted ring; ours solid.
+6. The best row says "Enter" ("Enter switches" on a window), and a footer lists the keys. The maintainer decided against both earlier on 2026-12-04.
+
+### Behaviour
+
+7. The web row, "Search the web for …", is always there and last (pp. 60, 61); ours only when KRunner offers it.
+8. (context) The target's group is titled with the target's name; its rows read "Slice of this file's pie · 3 choices".
+
+### Results and chips
+
+9. Row subtitles say what a row is: "Application", "Slice · returns to the Table", "Open window · desktop 1"; ours show KRunner's text.
+10. Answers: large figures ("= 94"), "Calculator · Enter copies 94"; other units follow under "ALSO" (p. 61).
+11. Actions: a first button "Open", each with an icon (p. 63); ours are KRunner's actions only, text only.
+12. (context) The chip is outlined in amber, after the query.
+
+### Inputs
+
+Nothing missing: typing, Up, Down, Tab, Right, Left, Enter, Backspace, Esc, the hub button, the context trigger, Ctrl, Alt and Meta quick-selects.
+
+### Motion
+
+13. The pie morphs: hub to field, slices to results (120 ms), instead of a fade.
+14. The best match is aimed 60 ms after; ours at once.
+
+### Conflicts to settle
+
+- **Ring or list.** The motion study has the slices become results around a closing ring, best at 12 o'clock; plates 59–63 and rules 2.45, 2.46 are a list ("rows", Up and Down). No ring of results or "N more" is on these pages. Proposed: the list; the morph goes from pie to panel.
+- **Size (rule 2.44, shell#58).** The plates' panel is wider than the pie. Proposed: the panel stays within the replaced pie's box (diameter, or the fan's bounding box) at its zoom, text scaled with it, results scrolling.
