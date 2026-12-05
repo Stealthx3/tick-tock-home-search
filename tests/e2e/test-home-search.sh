@@ -428,6 +428,12 @@ sleep 0.5
 echo "k_call=$(grep '^ShowContextAt' "$h/overview.log")" >>"$r"
 
 aim() { for i in $(seq 1 10); do [ "$(prop AimedLabel)" = "$1" ] && return; "$TT_FAKE" key 106 sleep 250; done; }
+# 12a0. Table also restarts The Timepiece (the escape hatch), here asked of the
+# stand-in's systemd. Activate is the way the clock's fan runs it.
+before=$(grep -c '^RestartUnit' "$h/overview.log")
+call Activate string:table >/dev/null
+sleep 0.8
+echo "rt=$(( $(grep -c '^RestartUnit' "$h/overview.log") - before )),$(grep '^RestartUnit' "$h/overview.log" | tail -n 1)" >>"$r"
 # 12a1. Every home slice from every input row KWin can fake (README, "Done
 # when"): a mouse (or touchpad) click, the arrow keys and Enter, and a touch
 # tap. A slice that stays open reports its depth, one that closes the pie
@@ -770,6 +776,7 @@ check 'w_call=ShowAppActions org.ticktock.game.Ironwood 500 400$' "Shift+F10 on 
 check 'y_fav=org.ticktock.Harbormaster [0-9]* [0-9]*,app.actions app=org.ticktock.Harbormaster,' "a right-click on Favorites' Harbormaster did not ask for its app-icon pie"
 check 'y_reel=reel,1$' "Shift+F10 on the Games reel did not ask for the app-icon pie of the item at its marker"
 check 'y_back=int32 1,boolean true,3$' "a right-click on a slice that is no app did not go back a level"
+check 'rt=1,RestartUnit app-org.ticktock.Timepiece@autostart.service replace$' "Table did not ask systemd to restart The Timepiece"
 want='Apps:open2;Windows:windows.overview;Context:home.context;Table:home.table;Power actions:open2;Settings:open2;Music:open1;Favorites:open2;'
 check "sl_mouse=$want\$" "not every home slice works with the mouse"
 check "sl_touch=$want\$" "not every home slice works by touch"
