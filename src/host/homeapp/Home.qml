@@ -127,7 +127,10 @@ Window {
         anchors.fill: parent
         controller: pie
         look: ActiveTheme.look // Ember by default (tick-tock-themes)
-        visible: !search.active
+        // The slices give way as the overlay morphs in (and return as it
+        // morphs out).
+        opacity: 1 - overlay.morph
+        visible: opacity > 0
         // The look's close has played (tick-tock-pie-engine docs/looks.md,
         // "Closing"): only now may the host take the surface away.
         onCloseFinished: win.pieCloseFinished()
@@ -238,6 +241,7 @@ Window {
         hubX: win.hub ? win.hub.x : width / 2
         hubY: win.hub ? win.hub.y : height / 2
         pieLevel: win.hub
+        motionScale: AnimationSpeed.motionScale
         // A quick-select still selects the pie's slices (rule 2.44). A leaf
         // runs and the pie closes; a submenu opens, so the pie comes back
         // with it.
