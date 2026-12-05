@@ -42,7 +42,9 @@ MenuItem dimmed(std::string id, std::string label, std::string icon, std::string
 
 MenuItem appItem(const App &app)
 {
-    MenuItem item = leaf("app:" + app.id, app.name.empty() ? app.id : app.name, app.icon, actions::LaunchApp, {{"app", app.id}});
+    // Every app item has an icon: the A to Z reel shows it in the hub.
+    MenuItem item = leaf("app:" + app.id, app.name.empty() ? app.id : app.name, app.icon.empty() ? GenericAppIcon : app.icon, actions::LaunchApp,
+                         {{"app", app.id}});
     item.description = app.genericName;
     return item;
 }
@@ -182,8 +184,10 @@ MenuItem settingsSlice(const HomeEnvironment &env)
     settings.label = "Settings";
     settings.icon = "tt-settings";
     settings.shortcut = "Meta+S"; // GUESS (see Apps)
-    // Network, Bluetooth, Display, Sound, Appearance, Input, Shell and All
-    // settings (decision log, "Home pie: Neighbors order").
+    // Network, Display, Sound, Appearance, Input, Shell and All settings
+    // (decision log, "Home pie: Neighbors order"; Bluetooth removed here by
+    // the maintainer, 2026-12-04: it stays in The Timepiece and System
+    // Settings).
     // PLACEHOLDER: each opens its System Settings page. Whether some become
     // controls inside the pie (the controls thread) is open.
     struct Entry {
@@ -191,7 +195,6 @@ MenuItem settingsSlice(const HomeEnvironment &env)
     };
     const Entry entries[] = {
         {"network", "Network", "preferences-system-network", "kcm_networkmanagement"},
-        {"bluetooth", "Bluetooth", "tt-bluetooth", "kcm_bluetooth"},
         {"display", "Display", "preferences-desktop-display", "kcm_kscreen"},
         {"sound", "Sound", "preferences-desktop-sound", "kcm_pulseaudio"},
         {"appearance", "Appearance", "preferences-desktop-theme-global", "kcm_lookandfeel"},
@@ -239,7 +242,7 @@ MenuItem favoritesSlice(const HomeEnvironment &env)
             favorites.items.push_back(appItem(*it->second));
         } else {
             // A pinned app that is gone keeps its place, dimmed (rule 2.31).
-            favorites.items.push_back(dimmed("app:" + id, id, "", "Not installed"));
+            favorites.items.push_back(dimmed("app:" + id, id, GenericAppIcon, "Not installed"));
         }
     }
     if (favorites.items.empty()) {
@@ -302,7 +305,7 @@ void arrange(std::vector<MenuItem> &slices, const HomeEnvironment &env)
             } else if (kind == "app") {
                 const auto it = apps.find(value);
                 // A pinned app that is gone keeps its place, dimmed (rule 2.31).
-                item = it != apps.end() ? appItem(*it->second) : dimmed("app:" + value, value, "", "Not installed");
+                item = it != apps.end() ? appItem(*it->second) : dimmed("app:" + value, value, GenericAppIcon, "Not installed");
             } else if (kind == "folder") {
                 const std::string url = value.front() == '/' ? "file://" + value : value;
                 item = leaf("folder:" + url, folderName(url), "folder", actions::OpenFolder, {{"url", url}});

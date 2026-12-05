@@ -39,7 +39,7 @@ HomeEnvironment sampleEnvironment()
     env.fileManager = "org.kde.dolphin";
     env.recentApps = {"org.kde.kate", "org.gone.App", "firefox", "org.kde.kate"};
     env.power.hibernate = false;
-    env.settingsModules = {"kcm_networkmanagement", "kcm_kscreen", "kcm_pulseaudio", "kcm_lookandfeel", "kcm_mouse"}; // no Bluetooth
+    env.settingsModules = {"kcm_networkmanagement", "kcm_kscreen", "kcm_pulseaudio", "kcm_lookandfeel", "kcm_mouse"}; 
     return env;
 }
 
@@ -231,7 +231,13 @@ private Q_SLOTS:
         QCOMPARE(child(menu.root, "table")->action.type, std::string(actions::ShowTable));
         const MenuItem *settings = child(menu.root, "settings");
         QVERIFY(!child(*settings, "shell")->enabled);
-        QVERIFY(!child(*settings, "bluetooth")->enabled); // module not installed
+        QCOMPARE(ids(*settings), (std::vector<std::string>{"network", "display", "sound", "appearance", "input", "shell", "all"}));
+        // An app without an icon gets the generic one.
+        HomeEnvironment bare = sampleEnvironment();
+        bare.apps.front().icon.clear();
+        const Menu bareMenu = homeMenu(bare);
+        const MenuItem *all = child(*child(bareMenu.root, "apps"), "all");
+        QCOMPARE(child(*all, "app:" + bare.apps.front().id)->icon, std::string(GenericAppIcon));
         QVERIFY(child(*settings, "network")->enabled);
         QCOMPARE(child(*settings, "network")->action.args.at("module"), std::string("kcm_networkmanagement"));
         QVERIFY(child(*settings, "input")->enabled);

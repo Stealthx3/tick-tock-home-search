@@ -379,6 +379,9 @@ call Menu >"$h/menu.json"
 f=$(grep -c '"format": *"org.ticktock.menu"' "$h/menu.json"); v=$(grep -c '"version": *2[,}]' "$h/menu.json")
 ids=$(grep -o '"id": *"[a-z]*"' "$h/menu.json" | sed 's/.*"\([a-z]*\)"$/\1/' | grep -x -E 'home|apps|windows|context|table|power|settings|music|favorites' | tr '\n' ',')
 echo "m_menu=$f,$v,$ids" >>"$r"
+echo "m_bluetooth=$(grep -c -i bluetooth "$h/menu.json")" >>"$r"
+# Every app item has an icon (the test apps name none).
+echo "m_icons=$(tr -d ' \n' <"$h/menu.json" | grep -o '"icon":"application-x-executable"' | head -n 1)" >>"$r"
 before=$(grep -c '^Harbor charts started' "$h/windows.log")
 echo "m_power=$(call Activate string:power/lock),$(prop LastAction),$(prop IsOpen)" >>"$r"
 echo "m_home_prefix=$(call Activate string:home/table),$(prop LastAction)" >>"$r"
@@ -797,6 +800,8 @@ check 'bk_tap=open1$' "a tap on the parent node did not go back"
 for query in harb tidewatch tide 2+3 iron other; do
     check "cmp_$(echo "$query" | sed 's/+/[+]/')=yes,yes\$" "the results for \"$query\" are not KRunner's, in its order"
 done
+check 'm_bluetooth=0$' "Menu() still has a Bluetooth item"
+check 'm_icons="icon":"application-x-executable"$' "an app without an icon did not get the generic one"
 check 'a_slices=Apps|Windows (dimmed)|Context (dimmed)|Table|Power actions|Settings|Music (dimmed)|Favorites$' "the home pie's eight slices are not in order"
 check 'b_search=.*true' "typing did not open the search overlay"
 check 'b_query=harb$' "the query is not what was typed"
