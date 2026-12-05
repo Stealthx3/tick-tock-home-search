@@ -122,7 +122,7 @@ bool hasWebSearch()
 
 /// What a row says it is (plates pp. 59 to 62); other sources keep KRunner's
 /// own line.
-QString shownSubtext(const Result &r)
+QString shownSubtext(const Result &r, const QString &targetNoun)
 {
     const QString own = q(r.subtext);
     const auto with = [&own](const QString &what) {
@@ -134,7 +134,7 @@ QString shownSubtext(const Result &r)
     case Source::Shell:
         return with(u"Slice"_s);
     case Source::Target:
-        return with(u"Slice of this pie"_s);
+        return with(targetNoun.isEmpty() ? u"Slice of this pie"_s : u"Slice of this %1's pie"_s.arg(targetNoun));
     case Source::Windows: {
         const auto desktop = QRegularExpression(u"(\\d+)$"_s).match(own);
         return desktop.hasMatch() ? u"Open window · desktop "_s + desktop.captured(1) : u"Open window"_s;
@@ -157,7 +157,7 @@ SearchController::SearchController(QObject *parent)
     : QObject(parent)
 {
     m_rebuild.setSingleShot(true);
-    m_rebuild.setInterval(0);
+    m_rebuild.setInterval(20); // KRunner's runners answer one by one: one list for the burst
     connect(&m_rebuild, &QTimer::timeout, this, &SearchController::rebuild);
 }
 
@@ -224,6 +224,7 @@ void SearchController::reset()
     if (m_model) {
         m_model->clear();
     }
+    Q_EMIT groupsChanged();
     Q_EMIT changed();
 }
 
@@ -337,6 +338,7 @@ void SearchController::rebuild()
     m_session.setArrangement(arrange(std::move(ranked)));
 
     const Arrangement &a = m_session.arrangement();
+    const QVariantList before = std::move(m_groups);
     m_groups.clear();
     // The headings of the plates: "Best match" over the best row, each
     // source's own over the rest of its rows, and under an answer one "Also"
@@ -353,12 +355,14 @@ void SearchController::rebuild()
             const bool selected = g == m_session.selectedGroup() && r == m_session.selectedRow();
             const bool best = g == 0 && r == 0 && a.hasBest();
             QString heading;
-            if (best) {
+            if (best && group.source == Source::Target) {
+                heading = title; // the file's own action first, headed by its name (p. 62)
+            } else if (best) {
                 heading = u"Best match"_s;
             } else if (answered) {
                 heading = also ? QString() : u"Also"_s;
                 also = true;
-            } else if (r == (g == 0 && a.hasBest() ? 1u : 0u)) {
+            } else if (r == (g == 0 && a.hasBest() ? 1u : 0u) && !(g == 0 && a.hasBest() && group.source == Source::Target)) {
                 heading = title;
             }
             QStringList actions;
@@ -375,7 +379,7 @@ void SearchController::rebuild()
                 text.prepend(u"= "_s);
             }
             rows << QVariantMap{{u"text"_s, text},
-                                {u"subtext"_s, shownSubtext(res)},
+                                {u"subtext"_s, shownSubtext(res, m_targetNoun)},
                                 {u"icon"_s, q(res.icon)},
                                 {u"shortcut"_s, q(res.shortcut)},
                                 {u"heading"_s, heading},
@@ -391,6 +395,9 @@ void SearchController::rebuild()
         m_groups << QVariantMap{{u"title"_s, title}, {u"source"_s, int(group.source)}, {u"rows"_s, rows}};
     }
     qCDebug(lcSearch).noquote() << "query" << q(query) << "\n" << describe();
+    if (before != m_groups) {
+        Q_EMIT groupsChanged();
+    }
     Q_EMIT changed();
 }
 
