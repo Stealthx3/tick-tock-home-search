@@ -71,6 +71,10 @@ Tests: `tick-tock-home-search.core.homemenu` opens the home menu in all eight an
 - **Pen row** on the home pie: the engine and input layer cover it, and the home pie's slices have no row-specific code, but KWin's fake input has no tablet, so it is untested; it waits until a tablet is attached to the Dell (maintainer decision 23, 2026-12-01). The **touch screen row** is tested in the nested session through KWin's fake touch (end-to-end step 8b; merged in #17), but not on a real touch screen.
 - KWin 6.6's focus behaviour above, in a real 6.6 session.
 
+## Exit check pre-run (2026-12-04)
+
+Results in `docs/exit-check.md`. Open: the matrix says a keyboard Meta opens "at the focused item"; it opens at the pointer.
+
 ## Next
 
 - Follow-up merged (#3): the workaround for the still pointer is gone (the input pin moved in tick-tock-shell#5); answers are checked end to end. Passed three runs each on Plasma 6.8.3 and 6.6.7. tick-tock-shell pins this project at `91c5cac` (#10) as of 2026-12-01; moving the pin is the integration session's.

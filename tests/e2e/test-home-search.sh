@@ -427,6 +427,47 @@ echo "k_action=$(prop LastAction),$(prop IsOpen)" >>"$r"
 sleep 0.5
 echo "k_call=$(grep '^ShowContextAt' "$h/overview.log")" >>"$r"
 
+aim() { for i in $(seq 1 10); do [ "$(prop AimedLabel)" = "$1" ] && return; "$TT_FAKE" key 106 sleep 250; done; }
+# 12a1. Every home slice from every input row KWin can fake (README, "Done
+# when"): a mouse (or touchpad) click, the arrow keys and Enter, and a touch
+# tap. A slice that stays open reports its depth, one that closes the pie
+# what ran. Music is dimmed: nothing happens (the arrows never aim it).
+close_pie() { for i in 1 2 3; do [ "$(prop IsOpen)" = "boolean false" ] && return; "$TT_FAKE" key 1 sleep 500; done; }
+outcome() {
+    if [ "$(prop IsOpen)" = "boolean true" ]; then prop Depth | awk '{printf "open%s", $NF}'; else prop LastAction | awk '{printf "%s", $1}'; fi
+}
+for row in mouse keys touch; do
+    line=""
+    for slice in Apps Windows Context Table 'Power actions' Settings Music Favorites; do
+        [ $row = keys ] && [ "$slice" = Music ] && continue
+        meta_at 500 400
+        case $row in
+        mouse) click_on "$(call SlicePoint "string:$slice")" ;;
+        touch) tap "$(call SlicePoint "string:$slice")" ;;
+        keys) aim "$slice"; "$TT_FAKE" key 28 sleep 800 ;;
+        esac
+        line="$line$slice:$(outcome);"
+        close_pie
+    done
+    echo "sl_$row=$line" >>"$r"
+done
+# Back and out with the mouse: a click on the parent node goes back; a
+# right-click goes back a level, then closes. By touch: a tap on the parent
+# node goes back.
+meta_at 500 400
+click_on "$(call SlicePoint 'string:Power actions')"
+click_on "500 400"
+echo "bk_node=$(outcome)" >>"$r"
+click_on "$(call SlicePoint 'string:Power actions')"
+"$TT_FAKE" move 500 400 sleep 300 click right sleep 800
+echo "bk_right=$(outcome)" >>"$r"
+"$TT_FAKE" move 500 400 sleep 300 click right sleep 800
+echo "bk_close=$(prop IsOpen)" >>"$r"
+meta_at 500 400
+tap "$(call SlicePoint 'string:Power actions')"
+tap "500 400"
+echo "bk_tap=$(outcome)" >>"$r"
+close_pie
 # 12a2. The context trigger on an app's search result asks for its app-icon
 # pie (context-pies' ShowAppActions; rules 2.17 and 2.18): here Shift+F10 on
 # the selected best match, the game Ironwood (not running, so no window of
@@ -454,7 +495,6 @@ echo "y_fav=$(grep '^ShowAppActions org.ticktock.Harbormaster' "$h/overview.log"
 # The reel from the keyboard: the arrows aim Apps, Enter opens it, the arrows
 # aim Games, Enter opens its reel; Shift+F10 (-1, -1 from the keyboard) asks
 # for the app pie of the item at the marker, at the reel.
-aim() { for i in $(seq 1 10); do [ "$(prop AimedLabel)" = "$1" ] && return; "$TT_FAKE" key 106 sleep 250; done; }
 meta_at 500 400
 aim Apps; "$TT_FAKE" key 28 sleep 600
 aim Games; "$TT_FAKE" key 28 sleep 800
@@ -597,6 +637,39 @@ sleep 0.5
 kill $monitor_pid 2>/dev/null
 echo "f_signals=$(grep -c 'member=FavoritesChanged' "$h/favorites-signals.log")" >>"$r"
 
+# 12f. "Search returns the same results as KRunner" (README, "Done when"):
+# for several queries, the overlay's results (without the shell's own slices)
+# are the same set as KRunner's own model, and each group keeps KRunner's
+# order.
+results() {
+    dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.freedesktop.DBus.Properties.Get \
+        string:org.ticktock.Home string:Results 2>/dev/null | sed 's/^ *variant *//; s/^ *//'
+}
+n=0
+for query in harb tidewatch tide 2+3 iron other; do
+    n=$((n + 1))
+    call Search "string:$query" int32:640 int32:300 >/dev/null
+    # Settled: unchanged for a second.
+    last=""
+    for i in $(seq 1 10); do sleep 1; now=$(results); [ -n "$now" ] && [ "$now" = "$last" ] && break; last=$now; done
+    results | awk -F '\t' '$1 != "Tick-Tock" && NF >= 2 { print $1 "\t" $2 }' >"$h/cmp-overlay-$n.txt"
+    for try in 1 2 3; do
+        QT_FORCE_STDERR_LOGGING=1 "$TT_PROBE" "$query" 2>>"$h/probe.err" | awk -F '\t' '$1 == "0" { print $7 }' >"$h/cmp-krunner-$n.txt"
+        [ -s "$h/cmp-krunner-$n.txt" ] && break
+        sleep 1
+    done
+    set=no; order=no
+    cut -f2 "$h/cmp-overlay-$n.txt" | sort -u >"$h/cmp-a.txt"
+    sort -u "$h/cmp-krunner-$n.txt" >"$h/cmp-b.txt"
+    [ -s "$h/cmp-b.txt" ] && cmp -s "$h/cmp-a.txt" "$h/cmp-b.txt" && set=yes
+    awk -F '\t' 'NR == FNR { k[++len] = $0; next }
+        { i = at[$1] + 1; while (i <= len && k[i] != $2) i++; if (i > len) bad = 1; at[$1] = i }
+        END { exit bad }' "$h/cmp-krunner-$n.txt" "$h/cmp-overlay-$n.txt" && order=yes
+    echo "cmp_$query=$set,$order" >>"$r"
+    call Search "string:" int32:640 int32:300 >/dev/null
+    "$TT_FAKE" key 1 sleep 500 key 1 sleep 600
+    close_pie
+done
 # 13. Giving back: on SIGTERM (logout) tick-tock-home gives Meta back to the
 # launcher and Meta+T to Edit Tiles, and leaves its own shortcut empty. After
 # a crash (SIGKILL), its record stays; --give-back-shortcuts does nothing in
@@ -648,7 +721,7 @@ chmod +x "$home/session.sh"
 TT_GDB="${TICKTOCK_GDB:-}" TT_WAYLAND_DEBUG="${TICKTOCK_WAYLAND_DEBUG:-0}" TT_HOME="$home" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_MATRIX="$MATRIX" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" TT_PROBE="$PROBE" TT_FAKEWINDOWS="$FAKEWINDOWS" \
 XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache" XDG_RUNTIME_DIR="$home/runtime" \
 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 \
-    timeout 240 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
+    timeout 420 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
     --exit-with-session "$home/session.sh" >"$home/kwin.log" 2>&1
 
 echo "--- result"; cat "$home/result" 2>/dev/null
@@ -697,6 +770,17 @@ check 'w_call=ShowAppActions org.ticktock.game.Ironwood 500 400$' "Shift+F10 on 
 check 'y_fav=org.ticktock.Harbormaster [0-9]* [0-9]*,app.actions app=org.ticktock.Harbormaster,' "a right-click on Favorites' Harbormaster did not ask for its app-icon pie"
 check 'y_reel=reel,1$' "Shift+F10 on the Games reel did not ask for the app-icon pie of the item at its marker"
 check 'y_back=int32 1,boolean true,3$' "a right-click on a slice that is no app did not go back a level"
+want='Apps:open2;Windows:windows.overview;Context:home.context;Table:home.table;Power actions:open2;Settings:open2;Music:open1;Favorites:open2;'
+check "sl_mouse=$want\$" "not every home slice works with the mouse"
+check "sl_touch=$want\$" "not every home slice works by touch"
+check "sl_keys=$(echo "$want" | sed 's/Music:open1;//')\$" "not every home slice works from the keyboard"
+check 'bk_node=open1$' "a click on the parent node did not go back"
+check 'bk_right=open1$' "a right-click did not go back a level"
+check 'bk_close=boolean false$' "a right-click at the top level did not close the pie"
+check 'bk_tap=open1$' "a tap on the parent node did not go back"
+for query in harb tidewatch tide 2+3 iron other; do
+    check "cmp_$(echo "$query" | sed 's/+/[+]/')=yes,yes\$" "the results for \"$query\" are not KRunner's, in its order"
+done
 check 'a_slices=Apps|Windows (dimmed)|Context (dimmed)|Table|Power actions|Settings|Music (dimmed)|Favorites$' "the home pie's eight slices are not in order"
 check 'b_search=.*true' "typing did not open the search overlay"
 check 'b_query=harb$' "the query is not what was typed"
