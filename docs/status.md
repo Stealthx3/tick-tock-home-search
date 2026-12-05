@@ -77,6 +77,8 @@ Tests: `tick-tock-home-search.core.homemenu` opens the home menu in all eight an
 
 Results in `docs/exit-check.md`. A keyboard Meta opens at the pointer in release 1 (maintainer, 2026-12-04).
 
+**Fixed (2026-12-04):** scrolling did not turn the A to Z reel in the home pie opened by Meta; the input proxy in `Home.qml` lacked `controlActive` and `pullAimed` (e2e `r_wheel`). A real two-finger scroll is a hand check.
+
 ## Next
 
 - Follow-up merged (#3): the workaround for the still pointer is gone (the input pin moved in tick-tock-shell#5); answers are checked end to end. Passed three runs each on Plasma 6.8.3 and 6.6.7. tick-tock-shell pins this project at `91c5cac` (#10) as of 2026-12-01; moving the pin is the integration session's.
