@@ -274,13 +274,24 @@ private Q_SLOTS:
         auto *overlay = m_root->property("overlay").value<QQuickItem *>();
         QMetaObject::invokeMethod(m_search, "reset");
         QTRY_COMPARE(overlay->property("morph").toReal(), 0.0);
-        QMetaObject::invokeMethod(m_search, "start", Q_ARG(QString, QStringLiteral("a")), Q_ARG(QString, QString()), Q_ARG(QString, QString()),
+        QMetaObject::invokeMethod(m_search, "start", Q_ARG(QString, QStringLiteral("t")), Q_ARG(QString, QString()), Q_ARG(QString, QString()),
                                   Q_ARG(QStringList, QStringList()));
         QCOMPARE(overlay->property("aim").toReal(), 0.0);
+        // The slice that matches ("Table") has a row to fly to: its place in
+        // the final layout, inside the panel.
+        QTRY_VERIFY(overlay->property("flyTargets").toMap().contains(QStringLiteral("table")));
+        const QVariantMap target = overlay->property("flyTargets").toMap().value(QStringLiteral("table")).toMap();
+        auto *panel = overlay->findChild<QQuickItem *>(QStringLiteral("panel"));
+        QVERIFY(target.value(QStringLiteral("ix")).toReal() > panel->x());
+        QVERIFY(target.value(QStringLiteral("ix")).toReal() < panel->x() + panel->width());
+        QVERIFY(target.value(QStringLiteral("iy")).toReal() > panel->y());
+        QVERIFY(target.value(QStringLiteral("iy")).toReal() < panel->y() + panel->height());
         QTRY_COMPARE(overlay->property("morph").toReal(), 1.0);
         QTRY_COMPARE(overlay->property("aim").toReal(), 1.0);
         QMetaObject::invokeMethod(m_search, "reset");
         QTRY_COMPARE(overlay->property("morph").toReal(), 0.0);
+        // Kept, so that the rows fly back on Backspace; a new session starts clean.
+        QVERIFY(overlay->property("flyTargets").toMap().contains(QStringLiteral("table")));
     }
 
     // The search plates are drawn at 1080p: on a lower screen they shrink

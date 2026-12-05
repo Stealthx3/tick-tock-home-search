@@ -39,11 +39,13 @@ Item {
     signal quickSelect(string combination)
 
     // The morph (motion study "Typing searches", authored values): the first
-    // key turns the hub into the field and the slices into the list in 120 ms,
-    // the best match is aimed 60 ms later; Backspace to the pie plays it back.
-    // Shown times are the authored ones times the effects speed.
+    // key turns the hub into the field and the slices into the list, the
+    // slices flying to their rows (the maintainer's choice); the best match is
+    // aimed 60 ms after it starts; Backspace to the pie plays it back. The
+    // study's 120 ms is lengthened to 160 so the flight reads (interpretation).
+    // Shown times are the authored ones times the effects speed; 0 cuts.
     property real morph: controller.active ? 1 : 0
-    Behavior on morph { NumberAnimation { duration: 120 * overlay.motionScale; easing.type: Easing.OutCubic } }
+    Behavior on morph { NumberAnimation { duration: 160 * overlay.motionScale; easing.type: Easing.OutCubic } }
     /// 0 until the best match is aimed (the pre-aim), then 1.
     property real aim: 0
     Timer {
@@ -55,6 +57,7 @@ Item {
     readonly property bool searching: controller.active
     onSearchingChanged: {
         if (searching) {
+            flyTargets = ({}) // a new session: no row of an earlier one
             aimIn.stop()
             aim = 0
             aimDelay.restart()
@@ -62,13 +65,45 @@ Item {
     }
 
     visible: morph > 0
-    opacity: morph
-    // Grows out of the hub's place, the ring closing up around it.
-    transform: Scale {
-        origin.x: overlay.hubX
-        origin.y: overlay.hubY
-        xScale: 0.3 + 0.7 * overlay.morph
-        yScale: xScale
+    /// The panel, the field and the list grow out of the hub's place.
+    readonly property real growth: 0.3 + 0.7 * morph
+
+    // Where each result row's icon and title end up, by the id of the slice
+    // it comes from (the final layout, whatever the growth now is); kept
+    // after the rows go so that Backspace flies them back.
+    property var flyTargets: ({})
+    property var liveRows: ({})
+    function registerRow(id, tile, title) {
+        liveRows[id] = {tile: tile, title: title}
+        captureTimer.restart()
+    }
+    function unregisterRow(id) {
+        delete liveRows[id]
+    }
+    Timer {
+        id: captureTimer
+        interval: 16
+        onTriggered: {
+            if (!overlay.controller.active) {
+                return
+            }
+            const out = {}
+            for (const id in overlay.liveRows) {
+                const r = overlay.liveRows[id]
+                // In the list's own coordinates: the final layout, whatever
+                // the growth is now.
+                const ip = r.tile.mapToItem(resultsView, r.tile.width / 2, r.tile.height / 2)
+                const tp = r.title.mapToItem(resultsView, 0, r.title.height / 2)
+                if (ip.y < 0 || ip.y > resultsView.height) {
+                    continue // a row scrolled out of sight: its slice just fades
+                }
+                out[id] = {
+                    ix: resultsView.x + ip.x, iy: resultsView.y + ip.y, iw: r.tile.width * 0.7,
+                    tx: resultsView.x + tp.x, ty: resultsView.y + tp.y
+                }
+            }
+            overlay.flyTargets = out
+        }
     }
 
     ThemePalette { id: themePalette }
@@ -162,7 +197,7 @@ Item {
     Shape {
         visible: overlay.pieRadius > 0
         anchors.fill: parent
-        opacity: 0.6
+        opacity: 0.6 * overlay.morph
         ShapePath {
             strokeColor: themePalette.highlight
             strokeWidth: 2
@@ -181,6 +216,8 @@ Item {
     // The panel the field and the list share.
     Rectangle {
         id: panel
+        opacity: overlay.morph
+        transform: Scale { origin.x: overlay.hubX - panel.x; origin.y: overlay.hubY - panel.y; xScale: overlay.growth; yScale: overlay.growth }
         objectName: "panel"
         width: overlay.panelWidth
         height: overlay.panelHeight
@@ -196,6 +233,8 @@ Item {
     // The field, where the hub was (rule 2.44).
     Rectangle {
         id: field
+        opacity: overlay.morph
+        transform: Scale { origin.x: overlay.hubX - field.x; origin.y: overlay.hubY - field.y; xScale: overlay.growth; yScale: overlay.growth }
         objectName: "field"
         width: overlay.fieldWidth
         height: overlay.fieldHeight
@@ -294,6 +333,8 @@ Item {
     // the selected row stays in view.
     Flickable {
         id: resultsView
+        opacity: overlay.morph
+        transform: Scale { origin.x: overlay.hubX - resultsView.x; origin.y: overlay.hubY - resultsView.y; xScale: overlay.growth; yScale: overlay.growth }
         objectName: "results"
         width: panel.width - 2 * overlay.inset
         height: Math.max(0, panel.height - field.height - 3 * overlay.inset)
@@ -391,6 +432,8 @@ Item {
                             // The icon tile.
                             Rectangle {
                                 id: tile
+                                Component.onCompleted: if (row.modelData.sliceId) overlay.registerRow(row.modelData.sliceId, tile, label)
+                                Component.onDestruction: if (row.modelData.sliceId) overlay.unregisterRow(row.modelData.sliceId)
                                 x: overlay.margin
                                 y: (row.baseHeight - height) / 2
                                 width: overlay.iconTile; height: overlay.iconTile
@@ -495,6 +538,42 @@ Item {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // The pie's slices, each icon and label flying to its row; a slice with
+    // no row drifts into the field and fades.
+    Repeater {
+        model: overlay.pieLevel && overlay.pieLevel.slices ? overlay.pieLevel.slices : []
+        delegate: Item {
+            id: fly
+            required property var modelData
+            readonly property var t: overlay.flyTargets[modelData.id]
+            readonly property real e: overlay.morph
+            // the pie draws its icon inside the slice's icon box
+            readonly property real iconStart: (modelData.iconSize > 0 ? modelData.iconSize : 40) * 0.62
+            visible: !modelData.back && e > 0 && e < 1
+            opacity: t ? (e < 0.85 ? 1 : (1 - e) / 0.15) : Math.max(0, 1 - e * 2.5)
+            ControlsImpl.IconImage {
+                readonly property real size: fly.t ? fly.iconStart + (fly.t.iw - fly.iconStart) * fly.e : fly.iconStart * (1 - 0.5 * fly.e)
+                width: size; height: size
+                x: (fly.t ? fly.modelData.iconX + (fly.t.ix - fly.modelData.iconX) * fly.e : fly.modelData.iconX + (overlay.hubX - fly.modelData.iconX) * fly.e) - size / 2
+                y: (fly.t ? fly.modelData.iconY + (fly.t.iy - fly.modelData.iconY) * fly.e : fly.modelData.iconY + (overlay.hubY - fly.modelData.iconY) * fly.e) - size / 2
+                name: fly.modelData.icon
+                color: themePalette.text
+                sourceSize: Qt.size(64, 64)
+            }
+            Text {
+                text: fly.modelData.label
+                color: themePalette.text
+                font.pixelSize: 11 + (overlay.titleSize - 11) * fly.e
+                font.weight: 600
+                opacity: fly.t ? fly.e : 0 // the pie names only the aimed slice
+                readonly property real sx: fly.modelData.iconX - width / 2
+                readonly property real sy: fly.modelData.iconY + fly.iconStart / 2 + 2
+                x: sx + ((fly.t ? fly.t.tx : overlay.hubX - width / 2) - sx) * fly.e
+                y: sy + ((fly.t ? fly.t.ty - height / 2 : overlay.hubY) - sy) * fly.e
             }
         }
     }
