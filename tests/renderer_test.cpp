@@ -266,6 +266,23 @@ private Q_SLOTS:
 #endif
     }
 
+    // The first key morphs the pie into the panel (120 ms authored) and the
+    // best match is aimed 60 ms after that starts (motion study, "Typing
+    // searches"); both are times the effects speed (here 1).
+    void morphAndPreAim()
+    {
+        auto *overlay = m_root->property("overlay").value<QQuickItem *>();
+        QMetaObject::invokeMethod(m_search, "reset");
+        QTRY_COMPARE(overlay->property("morph").toReal(), 0.0);
+        QMetaObject::invokeMethod(m_search, "start", Q_ARG(QString, QStringLiteral("a")), Q_ARG(QString, QString()), Q_ARG(QString, QString()),
+                                  Q_ARG(QStringList, QStringList()));
+        QCOMPARE(overlay->property("aim").toReal(), 0.0);
+        QTRY_COMPARE(overlay->property("morph").toReal(), 1.0);
+        QTRY_COMPARE(overlay->property("aim").toReal(), 1.0);
+        QMetaObject::invokeMethod(m_search, "reset");
+        QTRY_COMPARE(overlay->property("morph").toReal(), 0.0);
+    }
+
     // The search plates are drawn at 1080p: on a lower screen they shrink
     // with it, to 0.8 at least (PLACEHOLDER); the results stay on the screen,
     // above the field when the pie was near the bottom.
@@ -280,7 +297,7 @@ private Q_SLOTS:
         QCOMPARE(overlay->property("panelHeight").toReal(), 400.0);
         QCOMPARE(overlay->property("panelWidth").toReal(), 400.0 * 1.35);
         // Without a published outer radius the pie as drawn is taken at the
-        // theme's rim factor (placeholder 1.129).
+        // theme's rim factor (ActiveTheme.outerRadiusFactor, 1.129 in Ember).
         overlay->setProperty("pieLevel", QVariantMap{{u"radius"_s, 200.0}, {u"spanStart"_s, 0.0}, {u"span"_s, 360.0}});
         QCOMPARE(overlay->property("panelHeight").toReal(), 2 * 200.0 * 1.129);
         overlay->setProperty("pieLevel", QVariantMap{{u"radius"_s, 200.0}, {u"outerRadius"_s, 200.0}, {u"spanStart"_s, 0.0}, {u"span"_s, 360.0}});

@@ -38,9 +38,38 @@ Item {
     /// which still selects the pie's slices (rule 2.44).
     signal quickSelect(string combination)
 
-    visible: opacity > 0
-    opacity: controller.active ? 1 : 0
-    Behavior on opacity { NumberAnimation { duration: 120 * overlay.motionScale } }
+    // The morph (motion study "Typing searches", authored values): the first
+    // key turns the hub into the field and the slices into the list in 120 ms,
+    // the best match is aimed 60 ms later; Backspace to the pie plays it back.
+    // Shown times are the authored ones times the effects speed.
+    property real morph: controller.active ? 1 : 0
+    Behavior on morph { NumberAnimation { duration: 120 * overlay.motionScale; easing.type: Easing.OutCubic } }
+    /// 0 until the best match is aimed (the pre-aim), then 1.
+    property real aim: 0
+    Timer {
+        id: aimDelay
+        interval: 60 * overlay.motionScale
+        onTriggered: aimIn.restart()
+    }
+    NumberAnimation { id: aimIn; target: overlay; property: "aim"; to: 1; duration: 60 * overlay.motionScale }
+    readonly property bool searching: controller.active
+    onSearchingChanged: {
+        if (searching) {
+            aimIn.stop()
+            aim = 0
+            aimDelay.restart()
+        }
+    }
+
+    visible: morph > 0
+    opacity: morph
+    // Grows out of the hub's place, the ring closing up around it.
+    transform: Scale {
+        origin.x: overlay.hubX
+        origin.y: overlay.hubY
+        xScale: 0.3 + 0.7 * overlay.morph
+        yScale: xScale
+    }
 
     ThemePalette { id: themePalette }
 
@@ -71,9 +100,9 @@ Item {
     // Width over height of the panel on the plate (p. 59).
     readonly property real plateRatio: 1.35
     // The pie as drawn reaches past the engine's radius (Ember's glass disc
-    // to 1.129 of it). PLACEHOLDER until the theme publishes its outer radius
-    // (a level's `outerRadius` is used when it carries one).
-    property real rimFactor: 1.129
+    // to 1.129 of it): the visible outer radius is the level's radius times
+    // ActiveTheme.outerRadiusFactor (themes#89); 1.129 until that is pinned.
+    readonly property real rimFactor: ActiveTheme.outerRadiusFactor > 0 ? ActiveTheme.outerRadiusFactor : 1.129
     readonly property real pieRadius: {
         if (!pieLevel || !(pieLevel.radius > 0)) {
             return 0
@@ -354,7 +383,7 @@ Item {
                             height: modelData.actionsShown ? Math.max(baseHeight, overlay.actionsRowHeight) : baseHeight
                             radius: overlay.cornerRadius
                             // The best match in the accent color, like an aimed slice (rule 2.46).
-                            color: modelData.best ? themePalette.highlight : "transparent"
+                            color: modelData.best ? Qt.alpha(themePalette.highlight, overlay.aim) : "transparent"
                             border.color: themePalette.text
                             border.width: modelData.selected && !modelData.best ? 2 : 0
                             opacity: modelData.enabled ? 1 : 0.4
@@ -383,7 +412,7 @@ Item {
                                     width: parent.width
                                     text: row.modelData.text
                                     elide: Text.ElideRight
-                                    color: row.modelData.best ? themePalette.highlightedText : themePalette.windowText
+                                    color: row.modelData.best ? Qt.tint(themePalette.windowText, Qt.alpha(themePalette.highlightedText, overlay.aim)) : themePalette.windowText
                                     font.pixelSize: row.modelData.answer ? overlay.answerSize : overlay.titleSize
                                     font.family: row.modelData.answer ? "monospace" : Qt.application.font.family
                                     font.weight: 600
@@ -393,7 +422,7 @@ Item {
                                     visible: text.length > 0
                                     text: row.modelData.subtext
                                     elide: Text.ElideRight
-                                    color: row.modelData.best ? themePalette.highlightedText : themePalette.placeholderText
+                                    color: row.modelData.best ? Qt.tint(themePalette.placeholderText, Qt.alpha(themePalette.highlightedText, overlay.aim)) : themePalette.placeholderText
                                     font.pixelSize: overlay.subtitleSize
                                 }
                             }
@@ -404,7 +433,7 @@ Item {
                                 anchors.rightMargin: overlay.margin
                                 y: (row.baseHeight - height) / 2
                                 text: row.modelData.shortcut
-                                color: row.modelData.best ? themePalette.highlightedText : themePalette.placeholderText
+                                color: row.modelData.best ? Qt.tint(themePalette.placeholderText, Qt.alpha(themePalette.highlightedText, overlay.aim)) : themePalette.placeholderText
                                 font.pixelSize: overlay.subtitleSize
                             }
                             // Its actions, a row of buttons (rule 2.46).
