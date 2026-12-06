@@ -99,6 +99,15 @@ call() {
     m="$1"; shift
     dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home "org.ticktock.Home.$m" "$@" 2>/dev/null | sed 's/^ *//; s/ *$//'
 }
+# A slice's point, once it exists: a ring that has only just opened has none
+# yet, and a loaded machine takes longer than any fixed sleep.
+slice_point() {
+    for _ in $(seq 1 40); do
+        p=$(call SlicePoint "string:$1")
+        [ -n "$p" ] && { sleep 0.3; echo "$p"; return; }
+        sleep 0.25
+    done
+}
 # One fake-input connection per gesture: each connection adds a fake pointer
 # device in KWin (tick-tock-input's tests/e2e).
 meta_at() { "$TT_FAKE" move "$1" "$2" sleep 300 key 125 sleep 900; }
@@ -533,8 +542,8 @@ echo "w_call=$(grep '^ShowAppActions' "$h/overview.log")" >>"$r"
 # the Games reel's item at its marker (Ash, first A to Z) by Shift+F10, then
 # Apps' Internet (a submenu) by a right-click.
 meta_at 500 400
-click_on "$(call SlicePoint string:Favorites)"
-pt=$(call SlicePoint string:Harbormaster)
+click_on "$(slice_point Favorites)"
+pt=$(slice_point Harbormaster)
 "$TT_FAKE" move $pt sleep 300 click right sleep 800
 echo "y_fav=$(grep '^ShowAppActions org.ticktock.Harbormaster' "$h/overview.log" | sed 's/^ShowAppActions //'),$(prop LastAction | cut -d' ' -f1-2),pt=$pt" >>"$r"
 "$TT_FAKE" key 1 sleep 400 key 1 sleep 600
@@ -549,8 +558,8 @@ echo "y_before=$(prop Control),$(prop Depth)" >>"$r"
 echo "y_reel=$(prop Control),$(grep -c '^ShowAppActions org.ticktock.game.Ash' "$h/overview.log")" >>"$r"
 "$TT_FAKE" key 1 sleep 400 key 1 sleep 400 key 1 sleep 600
 meta_at 500 400
-click_on "$(call SlicePoint string:Apps)"
-pt=$(call SlicePoint string:Internet)
+click_on "$(slice_point Apps)"
+pt=$(slice_point Internet)
 "$TT_FAKE" move $pt sleep 300 click right sleep 800
 echo "y_back=$(prop Depth),$(prop IsOpen),$(grep -c '^ShowAppActions' "$h/overview.log")" >>"$r"
 "$TT_FAKE" key 1 sleep 600
