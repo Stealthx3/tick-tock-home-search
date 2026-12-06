@@ -35,3 +35,7 @@ Done when (plan section 5.3): **every home slice works from every release 1 inpu
 5. Meta over a fullscreen video or game: the home pie opens above it.
 6. Power actions for real: Lock, Sleep, then Log out (save work first).
 7. Search a file name Baloo has indexed, here and in KRunner (Alt+Space): the same file results.
+
+## Re-run 2026-12-06 (Phase 7.6), main at PR #62
+
+The whole suite passes on the Dell in the integration build (`ctest -R home-search`: core, settings, overlay and the end-to-end test, 6 of 6), so every row above that names an e2e check still passes. Added since: Best match ranks a prefix match over a substring one and an open window above its app (unit tests, e2e); a crash loop stays down after 3 restarts in 60 s (PR #64); the overlay has roles and names for AT-SPI (PR #63). Rows marked hand check or not provable yet are unchanged. No failing row was found.
