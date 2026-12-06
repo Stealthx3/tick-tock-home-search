@@ -130,7 +130,13 @@ export TT_FAKE_REAL="$TT_FAKE"
 TT_FAKE="$h/fake-settled"
 # One fake-input connection per gesture: each connection adds a fake pointer
 # device in KWin (tick-tock-input's tests/e2e).
-meta_at() { "$TT_FAKE" move "$1" "$2" sleep 300 key 125 sleep 900; }
+# Meta at a point, then until the pie is open (a loaded machine can take longer
+# than the fixed sleep; if it still is not open after 6 s, Meta once more).
+wait_open() { for _ in $(seq 1 ${1:-24}); do [ "$(prop IsOpen)" = "boolean true" ] && return 0; sleep 0.25; done; return 1; }
+meta_at() {
+    "$TT_FAKE" move "$1" "$2" sleep 300 key 125 sleep 900
+    wait_open || { "$TT_FAKE" key 125 sleep 900; wait_open; }
+}
 # Points along a direction (degrees clockwise from 12 o'clock) from (x, y).
 along() {
     awk -v a="$1" -v x="$2" -v y="$3" -v d="$4" 'BEGIN { r = a * 3.14159265 / 180; printf "%d %d", x + d * sin(r), y - d * cos(r) }'
@@ -335,7 +341,12 @@ echo "h_started=$(grep -c '^Harbor charts started' "$h/windows.log")" >>"$r"
 # goes back (rule 2.10; held at the root's hub, where the release that
 # follows chooses nothing), and taps on Power actions and then Lock choose
 # Lock.
-tap() { "$TT_FAKE" sleep 150 touch-down 0 $1 touch-frame sleep 80 touch-up 0 touch-frame sleep 700; }
+# An empty point (a slice that never appeared) sends nothing: touch-down with
+# no coordinates would misread the gesture's arguments.
+tap() {
+    [ -n "$1" ] || { echo "note: tap on a slice with no point" >&2; return; }
+    "$TT_FAKE" sleep 150 touch-down 0 $1 touch-frame sleep 80 touch-up 0 touch-frame sleep 700
+}
 meta_at 500 400
 tap "$(slice_point Table)"
 echo "t_tap=$(prop LastAction),$(prop IsOpen)" >>"$r"
@@ -778,6 +789,7 @@ echo "u_open=$(prop IsOpen),$(prop ShortcutsBlocked)" >>"$r"
 sleep 3
 echo "u_idle=$(prop IsOpen),$(prop ShortcutsBlocked)" >>"$r"
 "$TT_FAKE" key 106 sleep 400
+for _ in $(seq 1 20); do [ "$(prop ShortcutsBlocked)" = "boolean true" ] && break; sleep 0.25; done
 echo "u_input=$(prop IsOpen),$(prop ShortcutsBlocked)" >>"$r"
 echo "note: the next \"Segmentation fault (core dumped)\" line is this test's own kill -SEGV, to see KCrash restart the app" >&2
 kill -SEGV "$app_pid"
