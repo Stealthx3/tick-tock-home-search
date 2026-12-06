@@ -783,7 +783,7 @@ echo "s_plain=$(describe)" >>"$r"
 # them again. A crash with the pie open restarts tick-tock-home (KCrash),
 # which unblocks them at start.
 owner() { dbus-send --session --print-reply=literal --dest=org.freedesktop.DBus / org.freedesktop.DBus.GetConnectionUnixProcessID string:org.ticktock.Home 2>/dev/null | awk '{print $NF}'; }
-QML_IMPORT_PATH="$TT_QMLPATH" TICKTOCK_INPUT_MATRIX="$TT_MATRIX" TICKTOCK_HOME_DRY_RUN=1 TICKTOCK_HOME_BLOCK_TIMEOUT_MS=2000 QT_FORCE_STDERR_LOGGING=1 "$TT_APP" >"$h/app3.log" 2>&1 &
+QML_IMPORT_PATH="$TT_QMLPATH" TICKTOCK_INPUT_MATRIX="$TT_MATRIX" TICKTOCK_HOME_DRY_RUN=1 TICKTOCK_HOME_BLOCK_TIMEOUT_MS=2000 TICKTOCK_HOME_TEST_CRASH=1 QT_FORCE_STDERR_LOGGING=1 "$TT_APP" >"$h/app3.log" 2>&1 &
 app_pid=$!
 for i in $(seq 1 50); do [ -n "$(owner)" ] && break; sleep 0.2; done
 sleep 1
@@ -795,8 +795,14 @@ echo "u_idle=$(prop IsOpen),$(prop ShortcutsBlocked)" >>"$r"
 "$TT_FAKE" key 106 sleep 400
 for _ in $(seq 1 20); do [ "$(prop ShortcutsBlocked)" = "boolean true" ] && break; sleep 0.25; done
 echo "u_input=$(prop IsOpen),$(prop ShortcutsBlocked)" >>"$r"
-echo "note: the next \"Segmentation fault (core dumped)\" line is this test's own kill -SEGV, to see KCrash restart the app" >&2
-kill -SEGV "$app_pid"
+# A real fault, not `kill -SEGV`: without DrKonqi (CI images) KCrash's handler
+# returns from a signal sent by kill and the process lives on. KCrash does not
+# restart a process that crashes within about 10 s of starting, so each crash
+# waits 11 s after the start.
+# (--print-reply: without it the call is not delivered before dbus-send exits.)
+crash() { sleep 11; dbus-send --session --print-reply --dest=org.ticktock.Home /Home org.ticktock.Home.CrashForTest >>"$h/crash.log" 2>&1 & }
+echo "note: the next \"Segmentation fault\" line is this test's own CrashForTest, to see KCrash restart the app" >&2
+crash
 new=""
 for i in $(seq 1 60); do new=$(owner); [ -n "$new" ] && [ "$new" != "$app_pid" ] && break; new=""; sleep 0.25; done
 sleep 1
@@ -809,9 +815,9 @@ loop=""
 cur="$new"
 for n in 2 3 4; do
     [ -n "$cur" ] || break
-    kill -SEGV "$cur" 2>/dev/null
+    crash
     nxt=""
-    for i in $(seq 1 40); do nxt=$(owner); [ -n "$nxt" ] && [ "$nxt" != "$cur" ] && break; nxt=""; sleep 0.25; done
+    for i in $(seq 1 80); do nxt=$(owner); [ -n "$nxt" ] && [ "$nxt" != "$cur" ] && break; nxt=""; sleep 0.25; done
     loop="$loop${loop:+,}$([ -n "$nxt" ] && echo up || echo down)"
     cur="$nxt"
 done
@@ -829,7 +835,7 @@ chmod +x "$home/session.sh"
 TT_DESCRIPTOR="$(cd "$(dirname "$0")/../.." && pwd)/src/host/homeapp/home.json" TT_GDB="${TICKTOCK_GDB:-}" TT_WAYLAND_DEBUG="${TICKTOCK_WAYLAND_DEBUG:-0}" TT_HOME="$home" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_MATRIX="$MATRIX" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" TT_PROBE="$PROBE" TT_FAKEWINDOWS="$FAKEWINDOWS" \
 XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache" XDG_RUNTIME_DIR="$home/runtime" \
 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 \
-    timeout 420 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
+    timeout 600 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
     --exit-with-session "$home/session.sh" >"$home/kwin.log" 2>&1
 
 # A crash may leave this build's drkonqi behind: only those started with this run's runtime dir.

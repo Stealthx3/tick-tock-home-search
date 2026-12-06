@@ -309,6 +309,15 @@ public Q_SLOTS:
         QMetaObject::invokeMethod(m_input, "modifierTapped", Q_ARG(QString, u"Meta"_s), Q_ARG(qreal, lx), Q_ARG(qreal, ly));
     }
 
+    /// Test only, and only when TICKTOCK_HOME_TEST_CRASH is set: a real fault
+    /// (a null write). `kill -SEGV` is not enough: where DrKonqi is missing,
+    /// KCrash's handler returns from it and the process lives on.
+    void CrashForTest()
+    {
+        if (qEnvironmentVariableIsSet("TICKTOCK_HOME_TEST_CRASH")) {
+            *static_cast<volatile int *>(nullptr) = 1;
+        }
+    }
     /// SummonAt for a context pie's hub (rule 1.5): the home hub shows
     /// "← targetName" and leads back to that pie (artbook plate hub-home;
     /// maintainer, 2026-12-04). Returns whether the home pie opened.
