@@ -311,6 +311,16 @@ private Q_SLOTS:
         QCOMPARE(d.best()->text, std::string("Videos"));
     }
 
+    void windowStaysAboveItsAppWithQuery()
+    {
+        // "tide": the app starts with it, its window's title only has it mid-word.
+        const Arrangement a = arrange({app("Tidewatch", "org.ticktock.Tidewatch", 100, 0), window("My notes on tide", "org.ticktock.Tidewatch", 90, 1)}, "tide");
+        QCOMPARE(a.best()->text, std::string("My notes on tide"));
+        QCOMPARE(a.groups.front().source, Source::Windows);
+        const Arrangement b = arrange({app("Tidewatch", "org.ticktock.Tidewatch", 100, 0), window("Chart", "org.ticktock.Tidewatch", 90, 1)}, "tide");
+        QCOMPARE(b.best()->text, std::string("Chart"));
+    }
+
     // ---- the field and its keys ----
 
     void typingAndBackToThePie()

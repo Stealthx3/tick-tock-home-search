@@ -220,3 +220,7 @@ The `Segmentation fault (core dumped)` in the e2e log, on the line with `TICKTOC
 ## Best match: a prefix match beats a substring match
 
 Found in the integration walk on the Dell: typing "d" made "Videos" (a Places result, mid-word match) the best match, above Downloads, Documents, Desktop and Dolphin. `arrange()` now takes the query: the generic best match is the first result in the best tier (name starts with the query, then a word starts with it, then the rest), and an app whose name starts with the query leads the first tier. Targets, Open with, answers and the web-last rule are unchanged. New unit test `prefixBeatsSubstringForBestMatch`. Built and tested on the Dell (core and overlay tests pass).
+
+## Best match: an open window still ranks above its app
+
+#61 put an app that starts with the query ahead of its own open window, which broke the e2e (window not found, window not above its app, windows group not first, a second Tidewatch started). A window now counts as good a match as its own app (`effectiveTier`), so it leads the app (rule 2.45). New unit test `windowStaysAboveItsAppWithQuery`. Full e2e passes on the Dell (6 of 6, with the shell's integration build).
