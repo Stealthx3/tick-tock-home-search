@@ -232,3 +232,6 @@ The field, list, sections and rows have roles and names, the icon tiles are igno
 ## e2e: touch steps and meta_at wait on state
 
 Ubuntu 26.04 CI failed the touch steps (a tap sent with no point, a pie not yet open after Meta) and `u_input` (read before the block returned). `meta_at` now waits until the pie is open (one more Meta after 6 s), `tap` sends nothing for an empty point, and `u_input` waits for the block. What they prove is unchanged.
+## Phase 7.2: a crash loop stays down
+
+`tick-tock-home` already restarted through KCrash. The guard (`crashguard.h`): a run that KCrash started (`KCRASH_AUTO_RESTARTED` set) appends its start time to `$XDG_RUNTIME_DIR/tick-tock/tick-tock-home.crashes`; when 3 restarts fall within 60 s the run starts without the AutoRestart flag and logs one line, so the next crash stays down (DrKonqi still reports). The file lives in the runtime directory: it survives a restart, not a logout. Tests: unit `crashGuardStopsALoop`; e2e step 15 crashes the app again and again (restarts 1 to 3 come back, the 4th crash stays down, 3 times recorded); the e2e teardown kills a leftover drkonqi of its own runtime dir only. KCrash does not restart a process that crashes very soon after start by itself in this setup; the guard is what stops the loop.

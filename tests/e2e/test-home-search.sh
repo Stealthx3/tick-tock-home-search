@@ -801,7 +801,23 @@ new=""
 for i in $(seq 1 60); do new=$(owner); [ -n "$new" ] && [ "$new" != "$app_pid" ] && break; new=""; sleep 0.25; done
 sleep 1
 echo "u_restarted=$([ -n "$new" ] && echo yes || echo no),$(prop IsOpen),$(prop ShortcutsBlocked)" >>"$r"
-[ -n "$new" ] && kill -TERM "$new" 2>/dev/null
+# 15. A crash loop stays down (Phase 7.2): KCrash restarts the app, and the
+# restarted run records its start in $XDG_RUNTIME_DIR/tick-tock/*.crashes; at the
+# 3rd restart within 60 s it no longer arms the restart. Crash it again and
+# again: restarts 2 and 3 come back, the 4th crash stays down.
+loop=""
+cur="$new"
+for n in 2 3 4; do
+    [ -n "$cur" ] || break
+    kill -SEGV "$cur" 2>/dev/null
+    nxt=""
+    for i in $(seq 1 40); do nxt=$(owner); [ -n "$nxt" ] && [ "$nxt" != "$cur" ] && break; nxt=""; sleep 0.25; done
+    loop="$loop${loop:+,}$([ -n "$nxt" ] && echo up || echo down)"
+    cur="$nxt"
+done
+sleep 1
+echo "u_loop=$loop,$(grep -c . "$XDG_RUNTIME_DIR/tick-tock/tick-tock-home.crashes" 2>/dev/null)" >>"$r"
+[ -n "$cur" ] && kill -TERM "$cur" 2>/dev/null
 
 # By pid too: the stand-in outlives the session's bus, and `jobs -p` finds
 # nothing in some shells (on the Dell, every run left one running).
@@ -816,6 +832,8 @@ KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 \
     timeout 420 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
     --exit-with-session "$home/session.sh" >"$home/kwin.log" 2>&1
 
+# A crash may leave this build's drkonqi behind: only those started with this run's runtime dir.
+for p in $(pgrep -x drkonqi); do tr '\0' '\n' <"/proc/$p/environ" 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$home/runtime" && kill "$p" 2>/dev/null; done
 echo "--- result"; cat "$home/result" 2>/dev/null
 echo "--- overlay for \"harb\""; cat "$home/results-harb.txt" 2>/dev/null; echo
 echo "--- KRunner for \"harb\""; cat "$home/krunner-harb.txt" 2>/dev/null
@@ -970,6 +988,7 @@ check 'u_idle=.*true,.*false$' "the safety timeout did not unblock global shortc
 check 'u_input=.*true,.*true$' "input after the timeout did not block global shortcuts again"
 if [ "${TICKTOCK_EXPECT_KCRASH:-0}" = 1 ]; then
     check 'u_restarted=yes,.*false,.*false$' "tick-tock-home was not restarted after a crash with global shortcuts unblocked"
+    check 'u_loop=up,up,down,3$' "a crash loop did not stay down after 3 restarts within 60 s (or a restart was missing)"
 fi
 if [ "${TICKTOCK_EXPECT_RECENT:-0}" = 1 ]; then
     check 'n_recent=app:org.ticktock.Harbormaster$' "Recent does not hold the app launched before"
