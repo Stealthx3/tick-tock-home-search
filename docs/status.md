@@ -197,3 +197,7 @@ Morph hand-off with the engine's hook (branch `search-contenthidden`, pie-engine
 ## e2e: wait on the sum's answer (Ubuntu 26.04 CI failure)
 
 The step "a sum answers as the best match" slept a fixed 2 s; on the loaded Ubuntu runner the calculator's answer arrived later, so `BestMatch` was empty, Enter had nothing to copy, the search stayed open, and the late copy then closed the pie under the Favorites stroke and the Table tap (five failures from one cause). The step now waits for `BestMatch` and for the pie to close, and closes the pie before moving on. Not caused by the morph or `slicesContentHidden`: the pie is visible at opacity 1 outside a search. Passes on the Dell with four busy loops running.
+
+## e2e: wait for a slice's point (Ubuntu 26.04 CI failure, second)
+
+Step 12a3 asked for Harbormaster's point right after clicking Favorites; on the loaded runner the ring had no layout yet, the point came back empty, the right-click went to nowhere, and the app-actions count was then one short for the next check (the Apps > Internet right-click itself worked). The step now waits for the point (`slice_point`). Test timing only; no product change.
