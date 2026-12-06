@@ -120,6 +120,24 @@ Item {
 
     ThemePalette { id: themePalette }
 
+    // Accessibility (Phase 7.1): the panel is a pane holding the search field
+    // and the result list; a change in the result count is announced politely.
+    Accessible.role: Accessible.Pane
+    Accessible.name: qsTr("Search")
+    Accessible.ignored: !controller.active
+    Timer {
+        id: countAnnouncer
+        interval: 500
+        onTriggered: if (overlay.controller.active && !overlay.controller.querying) {
+            const n = overlay.controller.resultCount
+            Accessible.announce(n === 0 ? qsTr("No results") : n === 1 ? qsTr("1 result") : qsTr("%1 results").arg(n))
+        }
+    }
+    Connections {
+        target: overlay.controller
+        function onGroupsChanged() { if (overlay.controller.query !== "") countAnnouncer.restart() }
+    }
+
     focus: controller.active
     Keys.onPressed: (event) => {
         // A key still held from the one that started the search repeats while
@@ -255,6 +273,12 @@ Item {
     Rectangle {
         id: field
         antialiasing: true
+        Accessible.role: Accessible.EditableText
+        Accessible.name: qsTr("Search")
+        Accessible.description: overlay.controller.query
+        Accessible.editable: true
+        Accessible.focusable: true
+        Accessible.focused: overlay.activeFocus
         opacity: overlay.morph
         transform: Scale { origin.x: overlay.hubX - field.x; origin.y: overlay.hubY - field.y; xScale: overlay.growth; yScale: overlay.growth }
         objectName: "field"
@@ -362,6 +386,8 @@ Item {
     Flickable {
         id: resultsView
         antialiasing: true
+        Accessible.role: Accessible.List
+        Accessible.name: qsTr("Results")
         opacity: overlay.morph
         transform: Scale { origin.x: overlay.hubX - resultsView.x; origin.y: overlay.hubY - resultsView.y; xScale: overlay.growth; yScale: overlay.growth }
         objectName: "results"
@@ -420,6 +446,8 @@ Item {
                     id: group
                     required property var modelData
                     required property int index
+                    Accessible.role: Accessible.Grouping
+                    Accessible.name: modelData.title
                     width: results.width
                     spacing: 0
 
@@ -431,6 +459,8 @@ Item {
                           required property int index
                           width: results.width
                           Text {
+                              Accessible.role: Accessible.Heading
+                              Accessible.name: text
                               visible: text.length > 0
                               width: parent.width
                               height: overlay.headerHeight
@@ -447,6 +477,12 @@ Item {
                           Rectangle {
                             id: row
                             antialiasing: true
+                            Accessible.role: Accessible.ListItem
+                            Accessible.name: modelData.text
+                            Accessible.description: modelData.subtext
+                            Accessible.selectable: true
+                            Accessible.selected: modelData.selected
+                            Accessible.focusable: false
                             readonly property var modelData: entry.modelData
                             readonly property int index: entry.index
                             width: results.width
@@ -463,6 +499,7 @@ Item {
                             Rectangle {
                                 id: tile
                                 antialiasing: true
+                                Accessible.ignored: true
                                 Component.onCompleted: if (row.modelData.sliceId) overlay.registerRow(row.modelData.sliceId, tile, label)
                                 x: overlay.margin
                                 y: (row.baseHeight - height) / 2
