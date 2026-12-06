@@ -335,7 +335,7 @@ void SearchController::rebuild()
         ranked.push_back(std::move(web));
     }
 
-    m_session.setArrangement(arrange(std::move(ranked)));
+    m_session.setArrangement(arrange(std::move(ranked), query));
 
     const Arrangement &a = m_session.arrangement();
     const QVariantList before = std::move(m_groups);

@@ -293,6 +293,24 @@ private Q_SLOTS:
         QVERIFY(!arrange({}).hasBest());
     }
 
+    void prefixBeatsSubstringForBestMatch()
+    {
+        // Typing "d": KRunner ranks "Videos" first, but only a mid-word match.
+        const std::vector<Result> ranked = {krunner("locations", "Places", "Videos", 90, 1, 0),
+                                            krunner("baloosearch", "Documents", "Downloads", 80, 0.9, 1),
+                                            krunner("baloosearch", "Documents", "Desktop", 80, 0.8, 2), app("Dolphin", "org.kde.dolphin", 100, 3)};
+        const Arrangement a = arrange(ranked, "d");
+        QCOMPARE(a.best()->text, std::string("Dolphin"));
+        // Without an app, the first prefix match wins, not the substring one.
+        const Arrangement b = arrange({ranked[0], ranked[1], ranked[2]}, "d");
+        QCOMPARE(b.best()->text, std::string("Downloads"));
+        // A word start beats a mid-word match, and with only substring matches the ranking stands.
+        const Arrangement c = arrange({krunner("locations", "Places", "Videos", 90, 1, 0), krunner("baloosearch", "Documents", "My Docs", 80, 0.9, 1)}, "d");
+        QCOMPARE(c.best()->text, std::string("My Docs"));
+        const Arrangement d = arrange({krunner("locations", "Places", "Videos", 90, 1, 0), krunner("baloosearch", "Documents", "Pictures", 80, 0.9, 1)}, "d");
+        QCOMPARE(d.best()->text, std::string("Videos"));
+    }
+
     // ---- the field and its keys ----
 
     void typingAndBackToThePie()

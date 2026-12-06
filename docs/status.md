@@ -216,3 +216,7 @@ Step 12a3 asked for Harbormaster's point right after clicking Favorites; on the 
 ## "tick-tock-home segfaults at compositor shutdown": it does not
 
 The `Segmentation fault (core dumped)` in the e2e log, on the line with `TICKTOCK_HOME_BLOCK_TIMEOUT_MS=2000`, is the test's own `kill -SEGV` (step 14: KCrash must restart the app and unblock the shortcuts); the log now says so. Checked on the Dell: all 130 cores of `tick-tock-home` there are signals sent by `kill`/`abort` (126 SEGV and 4 ABRT with `SI_TKILL`; the ABRTs are old start-ups with no display). A nested KWin that goes away under a running `tick-tock-home` (session ends, 6 s later): "The Wayland connection broke" and exit, no core.
+
+## Best match: a prefix match beats a substring match
+
+Found in the integration walk on the Dell: typing "d" made "Videos" (a Places result, mid-word match) the best match, above Downloads, Documents, Desktop and Dolphin. `arrange()` now takes the query: the generic best match is the first result in the best tier (name starts with the query, then a word starts with it, then the rest), and an app whose name starts with the query leads the first tier. Targets, Open with, answers and the web-last rule are unchanged. New unit test `prefixBeatsSubstringForBestMatch`. Built and tested on the Dell (core and overlay tests pass).
