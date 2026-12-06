@@ -77,8 +77,14 @@ Item {
         liveRows[id] = {tile: tile, title: title}
         captureTimer.restart()
     }
-    function unregisterRow(id) {
-        delete liveRows[id]
+    // A row that is gone is simply a null item here: the capture drops it,
+    // so no delegate has to call back into the overlay while it is torn down.
+    Component.onDestruction: {
+        captureTimer.stop()
+        aimDelay.stop()
+        aimIn.stop()
+        liveRows = ({})
+        flyTargets = ({})
     }
     Timer {
         id: captureTimer
@@ -90,6 +96,12 @@ Item {
             const out = {}
             for (const id in overlay.liveRows) {
                 const r = overlay.liveRows[id]
+                // A destroyed delegate's item is not null in JS, but it has no
+                // properties any more.
+                if (!r.tile || r.tile.width === undefined || !r.title || r.title.width === undefined) {
+                    delete overlay.liveRows[id] // its delegate is gone
+                    continue
+                }
                 // In the list's own coordinates: the final layout, whatever
                 // the growth is now.
                 const ip = r.tile.mapToItem(resultsView, r.tile.width / 2, r.tile.height / 2)
@@ -110,6 +122,13 @@ Item {
 
     focus: controller.active
     Keys.onPressed: (event) => {
+        // A key still held from the one that started the search repeats while
+        // the pie turns into the list: not typing (a late release looks like
+        // a repeat on a slow frame).
+        if (event.isAutoRepeat && overlay.morph < 1) {
+            event.accepted = true
+            return
+        }
         // The keyboard's context trigger (rule 2.18) on the selected row: an
         // app's opens its app-icon pie, at the field (interpretation).
         if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
@@ -445,19 +464,35 @@ Item {
                                 id: tile
                                 antialiasing: true
                                 Component.onCompleted: if (row.modelData.sliceId) overlay.registerRow(row.modelData.sliceId, tile, label)
-                                Component.onDestruction: if (row.modelData.sliceId) overlay.unregisterRow(row.modelData.sliceId)
                                 x: overlay.margin
                                 y: (row.baseHeight - height) / 2
                                 width: overlay.iconTile; height: overlay.iconTile
                                 radius: overlay.iconTileRadius
                                 color: themePalette.button
-                                ControlsImpl.IconImage {
+                                // Looking an icon up in the theme is the dearest part of a
+                                // row (about 85% of building the list): a row's icon is built
+                                // a few frames after its text, one row after the other, so the
+                                // first key and each key after it stay quick. The slices' rows
+                                // (the ones the pie's icons fly to) have theirs at once.
+                                Loader {
+                                    id: iconLoader
+                                    property bool ready: !!row.modelData.sliceId
                                     anchors.centerIn: parent
                                     width: parent.width * 0.7; height: width
-                                    name: row.modelData.icon
-                                    sourceSize: Qt.size(width, height)
-                                    smooth: true
-                                    mipmap: true // drawn scaled while the panel grows
+                                    active: ready
+                                    sourceComponent: Component {
+                                        ControlsImpl.IconImage {
+                                            name: row.modelData.icon
+                                            sourceSize: Qt.size(width, height)
+                                            smooth: true
+                                            mipmap: true // drawn scaled while the panel grows
+                                        }
+                                    }
+                                    Timer {
+                                        running: !iconLoader.ready
+                                        interval: 24 + 16 * (group.index * 3 + entry.index)
+                                        onTriggered: iconLoader.ready = true
+                                    }
                                 }
                             }
                             Column {
@@ -493,42 +528,47 @@ Item {
                                 color: row.modelData.best ? Qt.tint(themePalette.placeholderText, Qt.alpha(themePalette.highlightedText, overlay.aim)) : themePalette.placeholderText
                                 font.pixelSize: overlay.subtitleSize
                             }
-                            // Its actions, a row of buttons (rule 2.46).
-                            Row {
-                                visible: row.modelData.actionsShown
+                            // Its actions, a row of buttons (rule 2.46): built only for the
+                            // selected row, not for every row on every key.
+                            Loader {
+                                active: row.modelData.actionsShown
                                 x: overlay.margin; y: row.height - overlay.gap - overlay.buttonHeight
+                                sourceComponent: Component {
+                                  Row {
                                 spacing: 6
-                                Repeater {
-                                    model: row.modelData.actions
-                                    delegate: Rectangle {
-                                        antialiasing: true
-                                        required property string modelData
-                                        required property int index
-                                        height: overlay.buttonHeight
-                                        width: actionRow.width + 20 * overlay.plateScale
-                                        radius: overlay.iconTileRadius
-                                        color: index === row.modelData.actionIndex ? themePalette.highlight : themePalette.button
-                                        border.color: themePalette.mid
-                                        Row {
-                                            id: actionRow
-                                            anchors.centerIn: parent
-                                            spacing: 6 * overlay.plateScale
-                                            readonly property color ink: parent.index === row.modelData.actionIndex ? themePalette.highlightedText : themePalette.buttonText
-                                            ControlsImpl.IconImage {
-                                                width: name.length > 0 ? overlay.subtitleSize : 0; height: overlay.subtitleSize
-                                                name: row.modelData.actionIcons[actionRow.parent.index] || ""
-                                                color: actionRow.ink
-                                                sourceSize: Qt.size(overlay.subtitleSize, overlay.subtitleSize)
-                                                smooth: true
-                                                mipmap: true // drawn scaled while the panel grows
-                                            }
-                                            Text {
-                                                text: actionRow.parent.modelData
-                                                font.pixelSize: overlay.subtitleSize
-                                                color: actionRow.ink
-                                            }
-                                        }
-                                    }
+                                  Repeater {
+                                      model: row.modelData.actions
+                                      delegate: Rectangle {
+                                          antialiasing: true
+                                          required property string modelData
+                                          required property int index
+                                          height: overlay.buttonHeight
+                                          width: actionRow.width + 20 * overlay.plateScale
+                                          radius: overlay.iconTileRadius
+                                          color: index === row.modelData.actionIndex ? themePalette.highlight : themePalette.button
+                                          border.color: themePalette.mid
+                                          Row {
+                                              id: actionRow
+                                              anchors.centerIn: parent
+                                              spacing: 6 * overlay.plateScale
+                                              readonly property color ink: parent.index === row.modelData.actionIndex ? themePalette.highlightedText : themePalette.buttonText
+                                              ControlsImpl.IconImage {
+                                                  width: name.length > 0 ? overlay.subtitleSize : 0; height: overlay.subtitleSize
+                                                  name: row.modelData.actionIcons[actionRow.parent.index] || ""
+                                                  color: actionRow.ink
+                                                  sourceSize: Qt.size(overlay.subtitleSize, overlay.subtitleSize)
+                                                  smooth: true
+                                                  mipmap: true // drawn scaled while the panel grows
+                                              }
+                                              Text {
+                                                  text: actionRow.parent.modelData
+                                                  font.pixelSize: overlay.subtitleSize
+                                                  color: actionRow.ink
+                                              }
+                                          }
+                                      }
+                                  }
+                              }
                                 }
                             }
                             MouseArea {

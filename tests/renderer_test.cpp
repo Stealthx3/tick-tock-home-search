@@ -294,6 +294,85 @@ private Q_SLOTS:
         QVERIFY(overlay->property("flyTargets").toMap().contains(QStringLiteral("table")));
     }
 
+    // The overlay can go while a search is in flight: the morph running, rows
+    // registered, the capture timer pending. Nothing may touch a destroyed
+    // delegate or the destroyed overlay (a crash seen in the integration CI's
+    // context pies, 2026-12-06).
+    void teardownMidFlight()
+    {
+        for (int round = 0; round < 3; ++round) {
+            QQmlComponent c(&m_engine);
+            c.setData(R"(
+                import QtQuick
+                import org.ticktock.homesearch
+                Item {
+                    width: 1280; height: 800
+                    property alias search: search
+                    property alias overlay: overlay
+                    SearchController { id: search }
+                    SearchOverlay {
+                        id: overlay
+                        anchors.fill: parent
+                        controller: search
+                        hubX: 500; hubY: 400
+                        motionScale: 1
+                        pieLevel: ({radius: 200, outerRadius: 226, spanStart: 0, span: 360,
+                                    slices: [{id: "table", label: "Table", icon: "view-grid", iconX: 500, iconY: 300, iconSize: 40}]})
+                    }
+                })",
+                      QUrl());
+            std::unique_ptr<QObject> root(c.create());
+            QVERIFY2(root, qPrintable(c.errorString()));
+            auto *search = root->property("search").value<QObject *>();
+            auto *overlay = root->property("overlay").value<QQuickItem *>();
+            search->setProperty("shellMenu", m_search->property("shellMenu"));
+            QMetaObject::invokeMethod(search, "start", Q_ARG(QString, QStringLiteral("t")), Q_ARG(QString, QString()), Q_ARG(QString, QString()),
+                                      Q_ARG(QStringList, QStringList()));
+            // Gone at different moments: before the rows exist, with the
+            // capture pending, and mid-morph.
+            QTest::qWait(round == 0 ? 0 : round == 1 ? 10 : 60);
+            QCOMPARE(overlay->property("morph").toReal() <= 1.0, true);
+            root.reset();
+            QTest::qWait(60); // timers and animations that were pending must not fire into it
+        }
+    }
+
+    // Esc in the middle of the morph: the search ends and the morph goes back
+    // to the pie without ever sticking half-way.
+    void escapeMidMorph()
+    {
+        QQmlComponent c(&m_engine);
+        c.setData(R"(
+            import QtQuick
+            import org.ticktock.homesearch
+            Item {
+                width: 1280; height: 800
+                property alias search: search
+                property alias overlay: overlay
+                SearchController { id: search }
+                SearchOverlay { id: overlay; anchors.fill: parent; controller: search; hubX: 500; hubY: 400; motionScale: 1 }
+            })",
+                  QUrl());
+        std::unique_ptr<QObject> root(c.create());
+        QVERIFY2(root, qPrintable(c.errorString()));
+        auto *search = root->property("search").value<QObject *>();
+        auto *overlay = root->property("overlay").value<QQuickItem *>();
+        search->setProperty("shellMenu", m_search->property("shellMenu"));
+        QMetaObject::invokeMethod(search, "start", Q_ARG(QString, QStringLiteral("t")), Q_ARG(QString, QString()), Q_ARG(QString, QString()),
+                                  Q_ARG(QStringList, QStringList()));
+        QTest::qWait(40);
+        bool handled = false;
+        QMetaObject::invokeMethod(search, "keyPressed", Q_RETURN_ARG(bool, handled), Q_ARG(int, int(Qt::Key_Escape)), Q_ARG(QString, QString()), Q_ARG(int, 0));
+        QVERIFY(handled);
+        QVERIFY(!search->property("active").toBool());
+        QTRY_COMPARE(overlay->property("morph").toReal(), 0.0);
+        QVERIFY(!overlay->isVisible());
+        // And a search can start again from there.
+        QMetaObject::invokeMethod(search, "start", Q_ARG(QString, QStringLiteral("t")), Q_ARG(QString, QString()), Q_ARG(QString, QString()),
+                                  Q_ARG(QStringList, QStringList()));
+        QTRY_COMPARE(overlay->property("morph").toReal(), 1.0);
+    }
+
     // The search plates are drawn at 1080p: on a lower screen they shrink
     // with it, to 0.8 at least (PLACEHOLDER); the results stay on the screen,
     // above the field when the pie was near the bottom.
