@@ -228,3 +228,7 @@ Found in the integration walk on the Dell: typing "d" made "Videos" (a Places re
 ## Phase 7.1: the overlay has roles and names
 
 The field, list, sections and rows have roles and names, the icon tiles are ignored, and the result count is announced politely (docs/accessibility.md). Test: accessibleRolesAndNames.
+
+## e2e: touch steps and meta_at wait on state
+
+Ubuntu 26.04 CI failed the touch steps (a tap sent with no point, a pie not yet open after Meta) and `u_input` (read before the block returned). `meta_at` now waits until the pie is open (one more Meta after 6 s), `tap` sends nothing for an empty point, and `u_input` waits for the block. What they prove is unchanged.
