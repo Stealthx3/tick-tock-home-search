@@ -147,6 +147,20 @@ int matchTier(const std::string &text, const std::string &q)
     }
     return 2;
 }
+
+/// A window is as good a match as its own app: it ranks above that app (rule 2.45).
+int effectiveTier(const std::vector<Result> &ranked, const Result &r, const std::string &q)
+{
+    int tier = matchTier(r.text, q);
+    if (r.source == Source::Windows && !r.appId.empty()) {
+        for (const Result &o : ranked) {
+            if (o.source == Source::Apps && o.appId == r.appId) {
+                tier = std::min(tier, matchTier(o.text, q));
+            }
+        }
+    }
+    return tier;
+}
 } // namespace
 
 Arrangement arrange(std::vector<Result> ranked, const std::string &query)
@@ -196,12 +210,12 @@ Arrangement arrange(std::vector<Result> ranked, const std::string &query)
         if (!q.empty()) {
             // An app whose name starts with the query leads the prefix matches.
             best = firstEnabled([&](const Result &r) {
-                return r.source == Source::Apps && matchTier(r.text, q) == 0;
+                return (r.source == Source::Apps || r.source == Source::Windows) && effectiveTier(ranked, r, q) == 0;
             });
         }
         for (int tier = 0; tier <= 2 && !best; ++tier) {
             best = firstEnabled([&](const Result &r) {
-                return r.source != Source::Web && matchTier(r.text, q) == tier;
+                return r.source != Source::Web && effectiveTier(ranked, r, q) == tier;
             });
         }
     }
