@@ -18,7 +18,9 @@
 #include <QQmlComponent>
 #include <QStandardPaths>
 #include <QQmlEngine>
+#include <QAccessible>
 #include <QQuickItem>
+#include <QQuickWindow>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -122,6 +124,45 @@ private Q_SLOTS:
         QCOMPARE(slice.first().at(1).toString(), QString::fromLatin1(actions::ShowTable));
         QCOMPARE(close.size(), 1);
         QVERIFY(!m_search->property("active").toBool());
+    }
+
+    // Phase 7.1: the field, the list, the sections and the rows have roles and
+    // names for AT-SPI, and the decorative tiles are ignored.
+    void accessibleRolesAndNames()
+    {
+        QAccessible::setActive(true);
+        QQuickWindow window;
+        window.resize(1280, 800);
+        auto *rootItem = qobject_cast<QQuickItem *>(m_root.get());
+        QVERIFY(rootItem);
+        rootItem->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QMetaObject::invokeMethod(m_search, "start", Q_ARG(QString, QStringLiteral("t")), Q_ARG(QString, QString()), Q_ARG(QString, QString()));
+        QTRY_COMPARE(m_search->property("bestText").toString(), QStringLiteral("Table"));
+        auto *overlay = m_root->property("overlay").value<QQuickItem *>();
+        QTest::qWait(100);
+
+        QAccessibleInterface *top = QAccessible::queryAccessibleInterface(overlay);
+        QVERIFY(top);
+        QCOMPARE(top->text(QAccessible::Name), QStringLiteral("Search"));
+        QMap<QAccessible::Role, QStringList> seen;
+        auto walk = [&](auto &&self, QAccessibleInterface *i) -> void {
+            if (!i || i->state().invisible) {
+                return;
+            }
+            seen[i->role()] << i->text(QAccessible::Name);
+            for (int c = 0; c < i->childCount(); ++c) {
+                self(self, i->child(c));
+            }
+        };
+        walk(walk, top);
+        QVERIFY2(seen[QAccessible::EditableText].contains(QStringLiteral("Search")), "the field has no role and name");
+        QVERIFY2(seen[QAccessible::List].contains(QStringLiteral("Results")), "the list has no role and name");
+        QVERIFY2(seen[QAccessible::Grouping].contains(QStringLiteral("Home pie")), "the section has no role and name");
+        QVERIFY2(seen[QAccessible::ListItem].contains(QStringLiteral("Table")), "the row has no role and name");
+        rootItem->setParentItem(nullptr);
+        QMetaObject::invokeMethod(m_search, "reset");
     }
 
     void backspaceAndEscBringBackThePie()
