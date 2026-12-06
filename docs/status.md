@@ -201,3 +201,7 @@ The step "a sum answers as the best match" slept a fixed 2 s; on the loaded Ubun
 ## e2e: wait for a slice's point (Ubuntu 26.04 CI failure, second)
 
 Step 12a3 asked for Harbormaster's point right after clicking Favorites; on the loaded runner the ring had no layout yet, the point came back empty, the right-click went to nowhere, and the app-actions count was then one short for the next check (the Apps > Internet right-click itself worked). The step now waits for the point (`slice_point`). Test timing only; no product change.
+
+## e2e: every point and gesture waits on state
+
+`slice_point` (wait for a slice's layout point) now replaces every `call SlicePoint`, and `TT_FAKE` is wrapped in the session so each gesture, after its own sleeps, waits until `IsOpen`, `Depth`, `SearchActive`, `BestMatch`, `AimedLabel`, `Control` and `LastAction` stop changing (three quiet 150 ms polls, at most about 7 s) before the next read. Test only; a loaded runner no longer depends on a fixed time.
