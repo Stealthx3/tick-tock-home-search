@@ -96,11 +96,14 @@ struct Arrangement {
 ///    (rule 2.47), the target's own actions come before everything (rule
 ///    2.48), then its Open with apps (interpretation: they are the target's
 ///    actions too, the context pie's Open slice), and the web is the best match only when nothing else answered
-///    (rule 2.45: the web last).
+///    (rule 2.45: the web last). With a `query`, the generic best match is the
+///    first result in the best match tier: a name that starts with the query,
+///    then one with a word that does, then the rest (a name that only
+///    contains the query mid-word never beats a prefix match).
 /// 3. The best match's group comes first, then the others in Source order
 ///    (interpretation: the plates show the best match on top and the groups
 ///    in rule 2.45's order).
-Arrangement arrange(std::vector<Result> ranked);
+Arrangement arrange(std::vector<Result> ranked, const std::string &query = {});
 
 /// The leaves of `menu` (every level) whose label matches `query`, as results
 /// of `source`, best first: a label that starts with the query, then one with

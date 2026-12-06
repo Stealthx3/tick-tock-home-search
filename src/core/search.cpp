@@ -127,7 +127,29 @@ std::size_t Arrangement::size() const
     return n;
 }
 
-Arrangement arrange(std::vector<Result> ranked)
+namespace
+{
+/// 0: the text starts with the query, 1: a word does, 2: anything else.
+int matchTier(const std::string &text, const std::string &q)
+{
+    if (q.empty()) {
+        return 0;
+    }
+    const std::string t = lower(text);
+    if (startsWith(t, q)) {
+        return 0;
+    }
+    const auto pos = t.find(q);
+    for (auto at = pos; at != std::string::npos; at = t.find(q, at + 1)) {
+        if (at > 0 && !std::isalnum(static_cast<unsigned char>(t[at - 1]))) {
+            return 1;
+        }
+    }
+    return 2;
+}
+} // namespace
+
+Arrangement arrange(std::vector<Result> ranked, const std::string &query)
 {
     // 1. An open window ranks just above the app that owns it (rule 2.45):
     // move each such window in front of its app, keeping the rest in order.
@@ -170,9 +192,18 @@ Arrangement arrange(std::vector<Result> ranked)
     if (!best) {
         // The web comes last (rule 2.45), so it is the best match only when
         // nothing else answered.
-        best = firstEnabled([](const Result &r) {
-            return r.source != Source::Web;
-        });
+        const std::string q = lower(query);
+        if (!q.empty()) {
+            // An app whose name starts with the query leads the prefix matches.
+            best = firstEnabled([&](const Result &r) {
+                return r.source == Source::Apps && matchTier(r.text, q) == 0;
+            });
+        }
+        for (int tier = 0; tier <= 2 && !best; ++tier) {
+            best = firstEnabled([&](const Result &r) {
+                return r.source != Source::Web && matchTier(r.text, q) == tier;
+            });
+        }
     }
     if (!best) {
         best = firstEnabled([](const Result &) {
