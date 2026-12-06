@@ -272,10 +272,17 @@ echo "g2_after=$(prop SearchActive),$(prop IsOpen),$(prop Depth)" >>"$r"
 # 7c. Answers (rule 2.47, plate p. 60): a number starts the search like a
 # letter; a sum answers as the best match, and Enter copies it and closes.
 meta_at 500 400
-"$TT_FAKE" type 2+3 sleep 2000
+"$TT_FAKE" type 2+3 sleep 500
+# Wait for the answer itself: the calculator runner can be slow on a loaded
+# machine (first use), and Enter before it arrives has nothing to copy.
+for i in $(seq 1 80); do [ -n "$(prop BestMatch)" ] && break; sleep 0.25; done
+sleep 0.3
 echo "i_best=$(prop BestMatch)" >>"$r"
 "$TT_FAKE" key 28 sleep 800
+for i in $(seq 1 20); do [ "$(prop IsOpen)" = "boolean false" ] && break; sleep 0.25; done
 echo "i_after=$(prop IsOpen),$(prop LastAction)" >>"$r"
+# Whatever happened, leave the pie closed so the next step starts clean.
+for i in 1 2 3; do [ "$(prop IsOpen)" = "boolean false" ] && break; "$TT_FAKE" key 1 sleep 500; done
 
 # 8. Touchpad (KWin's fake pointer reaches Qt as a touchpad): the pie
 # navigation rule's held path at each level (tick-tock-pie-engine#39; moving
