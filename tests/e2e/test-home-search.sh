@@ -108,6 +108,26 @@ slice_point() {
         sleep 0.25
     done
 }
+# Every gesture waits, after its own sleeps, until the pie's and the search's
+# state has stopped changing, so the reads that follow see the settled state
+# on a loaded machine too (not a fixed time).
+cat >"$h/fake-settled" <<'WRAP'
+#!/bin/sh
+"$TT_FAKE_REAL" "$@"; rc=$?
+snap() {
+    dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.freedesktop.DBus.Properties.GetAll \
+        string:org.ticktock.Home 2>/dev/null | tr -d ' \n' | sed 's/Zoom[^A-Z]*//g'
+}
+prev=$(snap); same=0
+for _ in $(seq 1 50); do
+    sleep 0.15; cur=$(snap)
+    if [ "$cur" = "$prev" ]; then same=$((same + 1)); [ "$same" -ge 2 ] && break; else same=0; prev="$cur"; fi
+done
+exit $rc
+WRAP
+chmod +x "$h/fake-settled"
+export TT_FAKE_REAL="$TT_FAKE"
+TT_FAKE="$h/fake-settled"
 # One fake-input connection per gesture: each connection adds a fake pointer
 # device in KWin (tick-tock-input's tests/e2e).
 meta_at() { "$TT_FAKE" move "$1" "$2" sleep 300 key 125 sleep 900; }
@@ -317,15 +337,15 @@ echo "h_started=$(grep -c '^Harbor charts started' "$h/windows.log")" >>"$r"
 # Lock.
 tap() { "$TT_FAKE" sleep 150 touch-down 0 $1 touch-frame sleep 80 touch-up 0 touch-frame sleep 700; }
 meta_at 500 400
-tap "$(call SlicePoint string:Table)"
+tap "$(slice_point Table)"
 echo "t_tap=$(prop LastAction),$(prop IsOpen)" >>"$r"
 meta_at 500 400
-tap "$(call SlicePoint 'string:Power actions')"
+tap "$(slice_point 'Power actions')"
 echo "t_ring=$(prop Depth),$(prop IsOpen)" >>"$r"
 "$TT_FAKE" sleep 150 touch-down 0 500 400 touch-frame sleep 1200 touch-up 0 touch-frame sleep 700
 echo "t_hold=$(prop Depth),$(prop IsOpen)" >>"$r"
-tap "$(call SlicePoint 'string:Power actions')"
-tap "$(call SlicePoint string:Lock)"
+tap "$(slice_point 'Power actions')"
+tap "$(slice_point Lock)"
 echo "t_lock=$(prop LastAction),$(prop IsOpen)" >>"$r"
 
 # 8c. A level of more than eight opens as the controls' A to Z reel in the
@@ -334,22 +354,22 @@ echo "t_lock=$(prop LastAction),$(prop IsOpen)" >>"$r"
 # apps too; Esc (Back) closes the reel and brings back the Apps ring.
 click_on() { "$TT_FAKE" move $1 sleep 200 click left sleep 800; }
 meta_at 500 400
-click_on "$(call SlicePoint string:Apps)"
-click_on "$(call SlicePoint string:Games)"
+click_on "$(slice_point Apps)"
+click_on "$(slice_point Games)"
 echo "r_games=$(prop Control),$(prop IsOpen)" >>"$r"
 "$TT_FAKE" key 28 sleep 900
 echo "r_pick=$(prop LastAction),$(prop Control),$(prop IsOpen)" >>"$r"
 # Scrolling turns the reel in the home pie opened by Meta: after scrolling
 # down, Enter picks another game than the first.
 meta_at 500 400
-click_on "$(call SlicePoint string:Apps)"
-click_on "$(call SlicePoint string:Games)"
+click_on "$(slice_point Apps)"
+click_on "$(slice_point Games)"
 "$TT_FAKE" move 500 400 sleep 200 wheel 15 sleep 200 wheel 15 sleep 200 wheel 15 sleep 900
 "$TT_FAKE" key 28 sleep 900
 echo "r_wheel=$(prop LastAction),$(prop IsOpen)" >>"$r"
 meta_at 500 400
-click_on "$(call SlicePoint string:Apps)"
-click_on "$(call SlicePoint 'string:All apps')"
+click_on "$(slice_point Apps)"
+click_on "$(slice_point 'All apps')"
 echo "r_all=$(prop Control)" >>"$r"
 "$TT_FAKE" key 1 sleep 900
 echo "r_back=$(prop Control),$(prop Depth),$(prop IsOpen)" >>"$r"
@@ -471,7 +491,7 @@ echo "p_overview=$(cat "$h/overview.log" 2>/dev/null | tr '\n' '|')" >>"$r"
 # the context pie of what is where the home pie was, with the input in use
 # (context-pies' ShowContextAt).
 meta_at 500 400
-click_on "$(call SlicePoint string:Context)"
+click_on "$(slice_point Context)"
 echo "k_action=$(prop LastAction),$(prop IsOpen)" >>"$r"
 sleep 0.5
 echo "k_call=$(grep '^ShowContextAt' "$h/overview.log")" >>"$r"
@@ -497,8 +517,8 @@ for row in mouse keys touch; do
         [ $row = keys ] && [ "$slice" = Music ] && continue
         meta_at 500 400
         case $row in
-        mouse) click_on "$(call SlicePoint "string:$slice")" ;;
-        touch) tap "$(call SlicePoint "string:$slice")" ;;
+        mouse) click_on "$(slice_point "$slice")" ;;
+        touch) tap "$(slice_point "$slice")" ;;
         keys) aim "$slice"; "$TT_FAKE" key 28 sleep 800 ;;
         esac
         line="$line$slice:$(outcome);"
@@ -510,16 +530,16 @@ done
 # right-click goes back a level, then closes. By touch: a tap on the parent
 # node goes back.
 meta_at 500 400
-click_on "$(call SlicePoint 'string:Power actions')"
+click_on "$(slice_point 'Power actions')"
 click_on "500 400"
 echo "bk_node=$(outcome)" >>"$r"
-click_on "$(call SlicePoint 'string:Power actions')"
+click_on "$(slice_point 'Power actions')"
 "$TT_FAKE" move 500 400 sleep 300 click right sleep 800
 echo "bk_right=$(outcome)" >>"$r"
 "$TT_FAKE" move 500 400 sleep 300 click right sleep 800
 echo "bk_close=$(prop IsOpen)" >>"$r"
 meta_at 500 400
-tap "$(call SlicePoint 'string:Power actions')"
+tap "$(slice_point 'Power actions')"
 tap "500 400"
 echo "bk_tap=$(outcome)" >>"$r"
 close_pie
