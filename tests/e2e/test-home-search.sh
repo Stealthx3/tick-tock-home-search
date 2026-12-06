@@ -779,6 +779,7 @@ sleep 3
 echo "u_idle=$(prop IsOpen),$(prop ShortcutsBlocked)" >>"$r"
 "$TT_FAKE" key 106 sleep 400
 echo "u_input=$(prop IsOpen),$(prop ShortcutsBlocked)" >>"$r"
+echo "note: the next \"Segmentation fault (core dumped)\" line is this test's own kill -SEGV, to see KCrash restart the app" >&2
 kill -SEGV "$app_pid"
 new=""
 for i in $(seq 1 60); do new=$(owner); [ -n "$new" ] && [ "$new" != "$app_pid" ] && break; new=""; sleep 0.25; done

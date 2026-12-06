@@ -205,3 +205,14 @@ Step 12a3 asked for Harbormaster's point right after clicking Favorites; on the 
 ## e2e: every point and gesture waits on state
 
 `slice_point` (wait for a slice's layout point) now replaces every `call SlicePoint`, and `TT_FAKE` is wrapped in the session so each gesture, after its own sleeps, waits until `IsOpen`, `Depth`, `SearchActive`, `BestMatch`, `AimedLabel`, `Control` and `LastAction` stop changing (three quiet 150 ms polls, at most about 7 s) before the next read. Test only; a loaded runner no longer depends on a fixed time.
+
+## The first key stays quick; the overlay survives its own teardown
+
+- **Cost of the first key, measured** (the context-pies host in an Arch container, gdb, no GPU): building the result rows took about 320 ms of the 380 ms `start()` took, and 85% of a row was its icon (the theme lookup). A row's icon is now built a few frames after its text, one row after the other (a slice's row, which the pie's icon flies to, at once); `start()` takes about 80 ms there (55 ms of it KRunner starting its runners, left as it is), and the host's main-thread stalls around the first key dropped from 2 to 3.5 s to 0.5 to 1 s (gdb and software GL slow everything).
+- **The flake that came with it:** context-pies' `esc-brings-the-pie-back` failed 5 of 8 runs there since the flying slices (a late key release looked like a repeat, restarting the search); 0 of 8 now. A repeat of the key that started the search is ignored while the pie turns into the list; the pie's own `typed` should ignore `isAutoRepeat` too (context-pies).
+- **Teardown:** the flyers' capture no longer relies on rows telling the overlay they are gone (the overlay can be torn down first): dead rows are skipped, the overlay stops its timers when it goes. Guard tests: `teardownMidFlight` (the overlay deleted before the rows, with the capture pending, and mid-morph) and `escapeMidMorph`.
+- No segfault was reproduced on the Dell (native and Arch container); the CI backtrace is awaited.
+
+## "tick-tock-home segfaults at compositor shutdown": it does not
+
+The `Segmentation fault (core dumped)` in the e2e log, on the line with `TICKTOCK_HOME_BLOCK_TIMEOUT_MS=2000`, is the test's own `kill -SEGV` (step 14: KCrash must restart the app and unblock the shortcuts); the log now says so. Checked on the Dell: all 130 cores of `tick-tock-home` there are signals sent by `kill`/`abort` (126 SEGV and 4 ABRT with `SI_TKILL`; the ABRTs are old start-ups with no display). A nested KWin that goes away under a running `tick-tock-home` (session ends, 6 s later): "The Wayland connection broke" and exit, no core.
