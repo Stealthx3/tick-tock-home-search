@@ -702,6 +702,8 @@ echo "l_default=$(call Menu | tr -d ' \n' | grep -c '"id":"music"')" >>"$r"
 # (needs tick-tock-pie-engine #52). Refused (x = 300), home stays open and the
 # hub leads back no more.
 echo "w_open=$(call SummonFromContext int32:640 int32:300 string:trip-photos.zip),$(prop IsOpen)" >>"$r"
+sleep 1
+echo "w_hub=$(prop HubDescription)" >>"$r"
 "$TT_FAKE" move 640 300 sleep 300 click left sleep 800
 echo "w_back=$(grep -c '^ReopenLast 640 300' "$h/overview.log"),$(prop IsOpen)" >>"$r"
 "$TT_FAKE" key 1 sleep 600
@@ -872,6 +874,7 @@ check 'l_set=1,1,0$' "the home menu did not follow ticktockrc [Layouts] home"
 check 'l_open=boolean true$' "the arranged home pie did not open"
 check 'l_default=1$' "the home menu is not the default again without [Layouts] home"
 check 'w_open=boolean true,boolean true$' "SummonFromContext did not open the home pie"
+check 'w_hub=← trip-photos.zip$' "the home hub did not read \"← trip-photos.zip\" when opened from a context pie"
 check 'w_back=1,boolean true$' "the home hub did not ask context pies to reopen"
 check 'w_gone=1$' "the hub led back again after ReopenLast refused"
 check 'k_action=home.context at=500,400 input=[a-z]*,boolean false$' "Context did not close the home pie and ask for the context pie at 500,400"
