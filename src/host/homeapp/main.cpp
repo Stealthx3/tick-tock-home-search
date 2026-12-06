@@ -165,6 +165,7 @@ class HomeHost : public QObject, protected QDBusContext
     Q_PROPERTY(QString BestMatch READ bestMatch)
     Q_PROPERTY(QString Results READ results)
     Q_PROPERTY(QString AimedLabel READ aimedLabel)
+    Q_PROPERTY(QString HubDescription READ hubDescription)
     Q_PROPERTY(int Depth READ depth)
     Q_PROPERTY(QString Control READ control)
     Q_PROPERTY(QString PieShape READ pieShape)
@@ -237,6 +238,12 @@ public:
     QString aimedLabel() const
     {
         return m_controller->property("aimedIndex").toInt() >= 0 ? m_controller->property("hubLabel").toString() : QString();
+    }
+    /// Test hook: the hub's second line now, "← <target>" at rest when the home pie
+    /// was opened from a context pie (SummonFromContext).
+    QString hubDescription() const
+    {
+        return m_controller->property("hubDescription").toString();
     }
     int depth() const
     {

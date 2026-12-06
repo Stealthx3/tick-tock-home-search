@@ -7,7 +7,7 @@ Release 1 plan task 7.5. Compared against artbook 5.13 (plates `desktop-1`, `hub
 | Plate | Result | What |
 |---|---|---|
 | desktop-1, home pie | differs | Shape, ring, aimed wedge and dimmed state match. Slices showed text; they now name the artbook's icons (`tt-*`, tick-tock-themes#60). Power actions and the category rings have no published icon and keep system icons. The plate's slice order (a web and a messages slice, Settings at 11) is not rule 1.5's; the rule is followed. Hub's second line ("Apps · Meta") is the engine's. |
-| hub-home | differs | Home in the same spot is context pies calling `SummonAt`; context pies sends the name (`SummonFromContext`); the hub's "← trip-photos.zip" needs tick-tock-pie-engine 77be6a8 or later. |
+| hub-home | fixed | Built (decided 2026-12-04): the pie engine's `PieController.backTarget` draws "← <target>" in the hub (engine #52, #55); home sets it in `SummonFromContext`; e2e step 12d4 checks the label (`HubDescription`) and the click back. This row was stale. Was:  Home in the same spot is context pies calling `SummonAt`; context pies sends the name (`SummonFromContext`); the hub's "← trip-photos.zip" needs tick-tock-pie-engine 77be6a8 or later. |
 | p. 59, typing swaps the pie | differs, fixed | Search glyph, hub button glyph and one plate behind the results added; row outlines removed. |
 | p. 60, grouped results | differs | "Enter switches" on the best row and the footer key hints are not built. |
 | p. 61, sums and units | matches | Large best-match answer; Enter copies. |
