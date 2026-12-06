@@ -224,3 +224,7 @@ Found in the integration walk on the Dell: typing "d" made "Videos" (a Places re
 ## Best match: an open window still ranks above its app
 
 #61 put an app that starts with the query ahead of its own open window, which broke the e2e (window not found, window not above its app, windows group not first, a second Tidewatch started). A window now counts as good a match as its own app (`effectiveTier`), so it leads the app (rule 2.45). New unit test `windowStaysAboveItsAppWithQuery`. Full e2e passes on the Dell (6 of 6, with the shell's integration build).
+
+## Phase 7.5 and 7.6
+
+artbook-walk.md and exit-check.md re-run on main; see their closing sections.
