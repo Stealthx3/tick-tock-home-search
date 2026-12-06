@@ -135,8 +135,9 @@ TT_FAKE="$h/fake-settled"
 wait_open() { for _ in $(seq 1 ${1:-24}); do [ "$(prop IsOpen)" = "boolean true" ] && return 0; sleep 0.25; done; return 1; }
 meta_at() {
     "$TT_FAKE" move "$1" "$2" sleep 300 key 125 sleep 900
-    wait_open || { "$TT_FAKE" key 125 sleep 900; wait_open; }
+    wait_open || { META_RETRIES=$((META_RETRIES + 1)); echo "retried Meta: the pie was not open 6 s after Meta at $1,$2 (retry $META_RETRIES)" >&2; "$TT_FAKE" key 125 sleep 900; wait_open; }
 }
+META_RETRIES=0
 # Points along a direction (degrees clockwise from 12 o'clock) from (x, y).
 along() {
     awk -v a="$1" -v x="$2" -v y="$3" -v d="$4" 'BEGIN { r = a * 3.14159265 / 180; printf "%d %d", x + d * sin(r), y - d * cos(r) }'
@@ -191,6 +192,9 @@ echo "s_after=$(prop Shortcuts | tr '\n' '|')|" >>"$r"
 
 # 1. Meta opens the home pie at the pointer, with its eight slices.
 meta_at 500 400
+# The first Meta opens the pie by itself, with no retry (a retry would hide a
+# real failure on a slow machine).
+echo "a_retry=$META_RETRIES" >>"$r"
 echo "a_summon=$(prop LastSummon)" >>"$r"
 # Where the first pie after start is drawn, not only where it was asked for:
 # a whole pie centred on the pointer (on the Dell, the first one opened in the
@@ -819,6 +823,7 @@ echo "--- overlay for \"tidewatch\""; cat "$home/results-tidewatch.txt" 2>/dev/n
 ok=1
 check() { grep -q "^$1" "$home/result" 2>/dev/null || { echo "FAIL: $2"; ok=0; }; }
 check 'a_summon=500,400$' "Meta did not open the home pie at the pointer (500,400)"
+check 'a_retry=0$' "the first Meta did not open the home pie without a retry"
 check 'a_open=.*true' "Meta did not open the home pie"
 check 'a_shape=full [0-9.]* 500,400 hub' "the first home pie was not drawn whole at the pointer (500,400)"
 check 'o_moved=,renamed,FavoriteApps=org.ticktock.Harbormaster,org.ticktock.Tidewatch$' "the old tick-tock-homerc was not moved into ticktockrc [Home]"
