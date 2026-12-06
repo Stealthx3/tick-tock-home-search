@@ -212,3 +212,7 @@ Step 12a3 asked for Harbormaster's point right after clicking Favorites; on the 
 - **The flake that came with it:** context-pies' `esc-brings-the-pie-back` failed 5 of 8 runs there since the flying slices (a late key release looked like a repeat, restarting the search); 0 of 8 now. A repeat of the key that started the search is ignored while the pie turns into the list; the pie's own `typed` should ignore `isAutoRepeat` too (context-pies).
 - **Teardown:** the flyers' capture no longer relies on rows telling the overlay they are gone (the overlay can be torn down first): dead rows are skipped, the overlay stops its timers when it goes. Guard tests: `teardownMidFlight` (the overlay deleted before the rows, with the capture pending, and mid-morph) and `escapeMidMorph`.
 - No segfault was reproduced on the Dell (native and Arch container); the CI backtrace is awaited.
+
+## "tick-tock-home segfaults at compositor shutdown": it does not
+
+The `Segmentation fault (core dumped)` in the e2e log, on the line with `TICKTOCK_HOME_BLOCK_TIMEOUT_MS=2000`, is the test's own `kill -SEGV` (step 14: KCrash must restart the app and unblock the shortcuts); the log now says so. Checked on the Dell: all 130 cores of `tick-tock-home` there are signals sent by `kill`/`abort` (126 SEGV and 4 ABRT with `SI_TKILL`; the ABRTs are old start-ups with no display). A nested KWin that goes away under a running `tick-tock-home` (session ends, 6 s later): "The Wayland connection broke" and exit, no core.
