@@ -41,6 +41,8 @@
 
 #ifdef TICKTOCK_HOME_HAS_KCRASH
 #include <KCrash>
+#include "crashguard.h"
+#include <QDateTime>
 #endif
 
 #ifdef TICKTOCK_HOME_HAS_ACTIVITIES_STATS
@@ -314,6 +316,15 @@ public Q_SLOTS:
         QMetaObject::invokeMethod(m_input, "modifierTapped", Q_ARG(QString, u"Meta"_s), Q_ARG(qreal, lx), Q_ARG(qreal, ly));
     }
 
+    /// Test only, and only when TICKTOCK_HOME_TEST_CRASH is set: a real fault
+    /// (a null write). `kill -SEGV` is not enough: where DrKonqi is missing,
+    /// KCrash's handler returns from it and the process lives on.
+    void CrashForTest()
+    {
+        if (qEnvironmentVariableIsSet("TICKTOCK_HOME_TEST_CRASH")) {
+            *static_cast<volatile int *>(nullptr) = 1;
+        }
+    }
     /// SummonAt for a context pie's hub (rule 1.5): the home hub shows
     /// "← targetName" and leads back to that pie (artbook plate hub-home;
     /// maintainer, 2026-12-04). Returns whether the home pie opened.
@@ -944,8 +955,17 @@ int main(int argc, char **argv)
     // Restarted after a crash, as plasmashell is: the new run unblocks the
     // global shortcuts a pie may have left blocked and takes Meta again
     // (shortcutowner.h).
+    // A crash loop stays down: 3 restarts within 60 s and this run no longer
+    // arms the restart (crashguard.h); DrKonqi still reports.
     KCrash::initialize();
-    KCrash::setFlags(KCrash::AutoRestart);
+    const QString runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    if (runtime.isEmpty()
+        || TickTockHome::allowAutoRestart(runtime + u"/tick-tock/tick-tock-home.crashes"_s, QDateTime::currentSecsSinceEpoch(),
+                                          qEnvironmentVariableIsSet("KCRASH_AUTO_RESTARTED"))) {
+        KCrash::setFlags(KCrash::AutoRestart);
+    } else {
+        qWarning("tick-tock-home: restarted 3 times within 60 s; KCrash auto-restart is off for this run, so the next crash stays down");
+    }
 #endif
 
     QQmlApplicationEngine engine;

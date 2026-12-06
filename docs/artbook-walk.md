@@ -7,9 +7,9 @@ Release 1 plan task 7.5. Compared against artbook 5.13 (plates `desktop-1`, `hub
 | Plate | Result | What |
 |---|---|---|
 | desktop-1, home pie | differs | Shape, ring, aimed wedge and dimmed state match. Slices showed text; they now name the artbook's icons (`tt-*`, tick-tock-themes#60). Power actions and the category rings have no published icon and keep system icons. The plate's slice order (a web and a messages slice, Settings at 11) is not rule 1.5's; the rule is followed. Hub's second line ("Apps · Meta") is the engine's. |
-| hub-home | fixed | Built (decided 2026-12-04): the pie engine's `PieController.backTarget` draws "← <target>" in the hub (engine #52, #55); home sets it in `SummonFromContext`; e2e step 12d4 checks the label (`HubDescription`) and the click back. This row was stale. Was:  Home in the same spot is context pies calling `SummonAt`; context pies sends the name (`SummonFromContext`); the hub's "← trip-photos.zip" needs tick-tock-pie-engine 77be6a8 or later. |
+| hub-home | matches | Built (decided 2026-12-04): the pie engine's `PieController.backTarget` draws "← <target>" in the hub; home sets it in `SummonFromContext`; e2e step 12d4 checks the label and the click back (PR #66). Was:  Home in the same spot is context pies calling `SummonAt`; context pies sends the name (`SummonFromContext`); the hub's "← trip-photos.zip" needs tick-tock-pie-engine 77be6a8 or later. |
 | p. 59, typing swaps the pie | differs, fixed | Search glyph, hub button glyph and one plate behind the results added; row outlines removed. |
-| p. 60, grouped results | differs | "Enter switches" on the best row and the footer key hints are not built. |
+| p. 60, grouped results | decided | maintainer, 2026-12-04 (see Decided below): no "Enter switches" hint and no footer key hints. Was:  "Enter switches" on the best row and the footer key hints are not built. |
 | p. 61, sums and units | matches | Large best-match answer; Enter copies. |
 | p. 62, target chip | matches | Chip after the query; target's actions first. |
 | p. 63, row actions and back | matches | Buttons on Right; Backspace and Esc bring back the pie. |
@@ -21,8 +21,8 @@ Not checked by picture: pp. 61 to 63 are judged from the code and tests. The `tt
 | Motion (study) | Ours | Result |
 |---|---|---|
 | Summon (summon) | the engine's bloom | engine's |
-| Typing searches: hub to field, slices give way, 120 ms | overlay fades in over 120 ms, pie hides at once | differs: no hub-to-field morph (a guess in the study) |
-| Best match pre-aimed, 60 ms | selected at once | differs by 60 ms |
+| Typing searches: hub to field, slices give way, 120 ms | overlay fades in over 120 ms, pie hides at once | fixed: the field now morphs out of the hub over 160 ms (PR #50 to #56; the pie slices give way as it grows) |
+| Best match pre-aimed, 60 ms | selected at once | fixed: the best match is pre-aimed 60 ms after the results (`aim` timer, PR #53) |
 | Backspace past the first letter | restores the pie | matches |
 | Home and context swap: slices fold into the hub, 90 ms | home pie closes, context pie blooms | lacks the fold (engine and context pies) |
 | Reel: spin, letter tap, fold | tick-tock-controls' reel | controls' |
@@ -75,3 +75,12 @@ Nothing missing: typing, Up, Down, Tab, Right, Left, Enter, Backspace, Esc, the 
 
 - **Ring or list.** The motion study has the slices become results around a closing ring, best at 12 o'clock; plates 59–63 and rules 2.45, 2.46 are a list ("rows", Up and Down). No ring of results or "N more" is on these pages. Proposed: the list; the morph goes from pie to panel.
 - **Size (rule 2.44, shell#58).** The plates' panel is wider than the pie. Proposed: the panel stays within the replaced pie's box (diameter, or the fan's bounding box) at its zoom, text scaled with it, results scrolling.
+
+## Close-out (2026-12-06, Phase 7.5)
+
+Re-checked against main: the rows above now read matches, fixed or decided, except these, which still differ and are not ours to settle in code:
+
+- desktop-1: Power actions and the category rings have no published icon (themes); the plate's slice order question stays with the integration session.
+- Home and context swap: the 90 ms fold of slices into the hub (pie engine and context pies).
+
+No live screenshot walk was repeated for this close-out; the fixed rows rest on the unit and end-to-end tests (`morphAndPreAim`, e2e search steps).

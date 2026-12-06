@@ -130,7 +130,14 @@ export TT_FAKE_REAL="$TT_FAKE"
 TT_FAKE="$h/fake-settled"
 # One fake-input connection per gesture: each connection adds a fake pointer
 # device in KWin (tick-tock-input's tests/e2e).
-meta_at() { "$TT_FAKE" move "$1" "$2" sleep 300 key 125 sleep 900; }
+# Meta at a point, then until the pie is open (a loaded machine can take longer
+# than the fixed sleep; if it still is not open after 6 s, Meta once more).
+wait_open() { for _ in $(seq 1 ${1:-24}); do [ "$(prop IsOpen)" = "boolean true" ] && return 0; sleep 0.25; done; return 1; }
+meta_at() {
+    "$TT_FAKE" move "$1" "$2" sleep 300 key 125 sleep 900
+    wait_open || { META_RETRIES=$((META_RETRIES + 1)); echo "retried Meta: the pie was not open 6 s after Meta at $1,$2 (retry $META_RETRIES)" >&2; "$TT_FAKE" key 125 sleep 900; wait_open; }
+}
+META_RETRIES=0
 # Points along a direction (degrees clockwise from 12 o'clock) from (x, y).
 along() {
     awk -v a="$1" -v x="$2" -v y="$3" -v d="$4" 'BEGIN { r = a * 3.14159265 / 180; printf "%d %d", x + d * sin(r), y - d * cos(r) }'
@@ -185,6 +192,9 @@ echo "s_after=$(prop Shortcuts | tr '\n' '|')|" >>"$r"
 
 # 1. Meta opens the home pie at the pointer, with its eight slices.
 meta_at 500 400
+# The first Meta opens the pie by itself, with no retry (a retry would hide a
+# real failure on a slow machine).
+echo "a_retry=$META_RETRIES" >>"$r"
 echo "a_summon=$(prop LastSummon)" >>"$r"
 # Where the first pie after start is drawn, not only where it was asked for:
 # a whole pie centred on the pointer (on the Dell, the first one opened in the
@@ -335,7 +345,12 @@ echo "h_started=$(grep -c '^Harbor charts started' "$h/windows.log")" >>"$r"
 # goes back (rule 2.10; held at the root's hub, where the release that
 # follows chooses nothing), and taps on Power actions and then Lock choose
 # Lock.
-tap() { "$TT_FAKE" sleep 150 touch-down 0 $1 touch-frame sleep 80 touch-up 0 touch-frame sleep 700; }
+# An empty point (a slice that never appeared) sends nothing: touch-down with
+# no coordinates would misread the gesture's arguments.
+tap() {
+    [ -n "$1" ] || { echo "note: tap on a slice with no point" >&2; return; }
+    "$TT_FAKE" sleep 150 touch-down 0 $1 touch-frame sleep 80 touch-up 0 touch-frame sleep 700
+}
 meta_at 500 400
 tap "$(slice_point Table)"
 echo "t_tap=$(prop LastAction),$(prop IsOpen)" >>"$r"
@@ -770,7 +785,7 @@ echo "s_plain=$(describe)" >>"$r"
 # them again. A crash with the pie open restarts tick-tock-home (KCrash),
 # which unblocks them at start.
 owner() { dbus-send --session --print-reply=literal --dest=org.freedesktop.DBus / org.freedesktop.DBus.GetConnectionUnixProcessID string:org.ticktock.Home 2>/dev/null | awk '{print $NF}'; }
-QML_IMPORT_PATH="$TT_QMLPATH" TICKTOCK_INPUT_MATRIX="$TT_MATRIX" TICKTOCK_HOME_DRY_RUN=1 TICKTOCK_HOME_BLOCK_TIMEOUT_MS=2000 QT_FORCE_STDERR_LOGGING=1 "$TT_APP" >"$h/app3.log" 2>&1 &
+QML_IMPORT_PATH="$TT_QMLPATH" TICKTOCK_INPUT_MATRIX="$TT_MATRIX" TICKTOCK_HOME_DRY_RUN=1 TICKTOCK_HOME_BLOCK_TIMEOUT_MS=2000 TICKTOCK_HOME_TEST_CRASH=1 QT_FORCE_STDERR_LOGGING=1 "$TT_APP" >"$h/app3.log" 2>&1 &
 app_pid=$!
 for i in $(seq 1 50); do [ -n "$(owner)" ] && break; sleep 0.2; done
 sleep 1
@@ -780,14 +795,37 @@ echo "u_open=$(prop IsOpen),$(prop ShortcutsBlocked)" >>"$r"
 sleep 3
 echo "u_idle=$(prop IsOpen),$(prop ShortcutsBlocked)" >>"$r"
 "$TT_FAKE" key 106 sleep 400
+for _ in $(seq 1 20); do [ "$(prop ShortcutsBlocked)" = "boolean true" ] && break; sleep 0.25; done
 echo "u_input=$(prop IsOpen),$(prop ShortcutsBlocked)" >>"$r"
-echo "note: the next \"Segmentation fault (core dumped)\" line is this test's own kill -SEGV, to see KCrash restart the app" >&2
-kill -SEGV "$app_pid"
+# A real fault, not `kill -SEGV`: without DrKonqi (CI images) KCrash's handler
+# returns from a signal sent by kill and the process lives on. KCrash does not
+# restart a process that crashes within about 10 s of starting, so each crash
+# waits 11 s after the start.
+# (--print-reply: without it the call is not delivered before dbus-send exits.)
+crash() { sleep 11; dbus-send --session --print-reply --dest=org.ticktock.Home /Home org.ticktock.Home.CrashForTest >>"$h/crash.log" 2>&1 & }
+echo "note: the next \"Segmentation fault\" line is this test's own CrashForTest, to see KCrash restart the app" >&2
+crash
 new=""
 for i in $(seq 1 60); do new=$(owner); [ -n "$new" ] && [ "$new" != "$app_pid" ] && break; new=""; sleep 0.25; done
 sleep 1
 echo "u_restarted=$([ -n "$new" ] && echo yes || echo no),$(prop IsOpen),$(prop ShortcutsBlocked)" >>"$r"
-[ -n "$new" ] && kill -TERM "$new" 2>/dev/null
+# 15. A crash loop stays down (Phase 7.2): KCrash restarts the app, and the
+# restarted run records its start in $XDG_RUNTIME_DIR/tick-tock/*.crashes; at the
+# 3rd restart within 60 s it no longer arms the restart. Crash it again and
+# again: restarts 2 and 3 come back, the 4th crash stays down.
+loop=""
+cur="$new"
+for n in 2 3 4; do
+    [ -n "$cur" ] || break
+    crash
+    nxt=""
+    for i in $(seq 1 80); do nxt=$(owner); [ -n "$nxt" ] && [ "$nxt" != "$cur" ] && break; nxt=""; sleep 0.25; done
+    loop="$loop${loop:+,}$([ -n "$nxt" ] && echo up || echo down)"
+    cur="$nxt"
+done
+sleep 1
+echo "u_loop=$loop,$(grep -c . "$XDG_RUNTIME_DIR/tick-tock/tick-tock-home.crashes" 2>/dev/null)" >>"$r"
+[ -n "$cur" ] && kill -TERM "$cur" 2>/dev/null
 
 # By pid too: the stand-in outlives the session's bus, and `jobs -p` finds
 # nothing in some shells (on the Dell, every run left one running).
@@ -799,9 +837,11 @@ chmod +x "$home/session.sh"
 TT_DESCRIPTOR="$(cd "$(dirname "$0")/../.." && pwd)/src/host/homeapp/home.json" TT_GDB="${TICKTOCK_GDB:-}" TT_WAYLAND_DEBUG="${TICKTOCK_WAYLAND_DEBUG:-0}" TT_HOME="$home" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_MATRIX="$MATRIX" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" TT_PROBE="$PROBE" TT_FAKEWINDOWS="$FAKEWINDOWS" \
 XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache" XDG_RUNTIME_DIR="$home/runtime" \
 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 \
-    timeout 420 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
+    timeout 600 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
     --exit-with-session "$home/session.sh" >"$home/kwin.log" 2>&1
 
+# A crash may leave this build's drkonqi behind: only those started with this run's runtime dir.
+for p in $(pgrep -x drkonqi); do tr '\0' '\n' <"/proc/$p/environ" 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$home/runtime" && kill "$p" 2>/dev/null; done
 echo "--- result"; cat "$home/result" 2>/dev/null
 echo "--- overlay for \"harb\""; cat "$home/results-harb.txt" 2>/dev/null; echo
 echo "--- KRunner for \"harb\""; cat "$home/krunner-harb.txt" 2>/dev/null
@@ -809,6 +849,7 @@ echo "--- overlay for \"tidewatch\""; cat "$home/results-tidewatch.txt" 2>/dev/n
 ok=1
 check() { grep -q "^$1" "$home/result" 2>/dev/null || { echo "FAIL: $2"; ok=0; }; }
 check 'a_summon=500,400$' "Meta did not open the home pie at the pointer (500,400)"
+check 'a_retry=0$' "the first Meta did not open the home pie without a retry"
 check 'a_open=.*true' "Meta did not open the home pie"
 check 'a_shape=full [0-9.]* 500,400 hub' "the first home pie was not drawn whole at the pointer (500,400)"
 check 'o_moved=,renamed,FavoriteApps=org.ticktock.Harbormaster,org.ticktock.Tidewatch$' "the old tick-tock-homerc was not moved into ticktockrc [Home]"
@@ -956,6 +997,7 @@ check 'u_idle=.*true,.*false$' "the safety timeout did not unblock global shortc
 check 'u_input=.*true,.*true$' "input after the timeout did not block global shortcuts again"
 if [ "${TICKTOCK_EXPECT_KCRASH:-0}" = 1 ]; then
     check 'u_restarted=yes,.*false,.*false$' "tick-tock-home was not restarted after a crash with global shortcuts unblocked"
+    check 'u_loop=up,up,down,3$' "a crash loop did not stay down after 3 restarts within 60 s (or a restart was missing)"
 fi
 if [ "${TICKTOCK_EXPECT_RECENT:-0}" = 1 ]; then
     check 'n_recent=app:org.ticktock.Harbormaster$' "Recent does not hold the app launched before"
