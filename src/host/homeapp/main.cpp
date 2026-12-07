@@ -526,9 +526,47 @@ public Q_SLOTS:
 
 private:
     // The escape hatch (maintainer, 2026-12-04; plan 7.2): choosing Table also
-    // restarts The Timepiece, through systemd so that a hung one goes too.
+    // restarts The Timepiece, through systemd so that a hung one goes too, but
+    // only one that does not answer (LW-04): a restarted Timepiece maps its
+    // window, and KWin then leaves the desktop it was just asked to show.
+    // When it is restarted, the desktop is shown again once it is back.
     // Without the unit (a nested session, a start without systemd) nothing
     // happens.
+    void restartTimepieceIfHung()
+    {
+        const QString service = u"org.ticktock.Timepiece"_s;
+        // A property, answered on The Timepiece's own thread: a hung one
+        // does not answer it (D-Bus's own Ping would still be answered).
+        QDBusMessage get = QDBusMessage::createMethodCall(service, u"/Timepiece"_s, u"org.freedesktop.DBus.Properties"_s, u"Get"_s);
+        get << service << u"Presence"_s;
+        auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(get, 2000), this);
+        connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, service](QDBusPendingCallWatcher *w) {
+            w->deleteLater();
+            if (!w->isError()) {
+                qInfo("tick-tock-home: The Timepiece answers: not restarted");
+                return;
+            }
+            qInfo("tick-tock-home: The Timepiece does not answer (%s)", qPrintable(w->error().message()));
+            // Shown again once it is back on the bus and has had time to map
+            // its window (KWin leaves the desktop then); given up after 15 s.
+            auto *back = new QDBusServiceWatcher(service, QDBusConnection::sessionBus(), QDBusServiceWatcher::WatchForRegistration, this);
+            connect(back, &QDBusServiceWatcher::serviceRegistered, this, [this, back] {
+                back->deleteLater();
+                QTimer::singleShot(1000, this, [this] {
+                    qInfo("tick-tock-home: The Timepiece is back: the Table again");
+                    showDesktop();
+                });
+            });
+            QTimer::singleShot(15000, back, &QObject::deleteLater);
+            restartTimepiece();
+        });
+    }
+    void showDesktop()
+    {
+        QDBusMessage call = QDBusMessage::createMethodCall(u"org.kde.KWin"_s, u"/KWin"_s, u"org.kde.KWin"_s, u"showDesktop"_s);
+        call << true;
+        QDBusConnection::sessionBus().asyncCall(call);
+    }
     void restartTimepiece()
     {
         const QString unit = u"app-org.ticktock.Timepiece@autostart.service"_s;
@@ -619,6 +657,12 @@ private Q_SLOTS:
             // nothing there that gives a menu, nothing opens.
             const QString input = m_input->property("activeInput").toString();
             m_lastAction += u" at=%1,%2 input=%3"_s.arg(m_homePoint.x()).arg(m_homePoint.y()).arg(input);
+            // The home pie's own full-screen window is still up while it
+            // closes, and the context pies would find it at that spot (LW-02):
+            // it goes first, and the compositor has seen it go (a round trip)
+            // before they look.
+            m_window->hide();
+            QGuiApplication::sync();
             QDBusMessage call = QDBusMessage::createMethodCall(u"org.ticktock.ContextPies"_s, u"/ContextPies"_s, u"org.ticktock.ContextPies"_s,
                                                                u"ShowContextAt"_s);
             call << m_homePoint.x() << m_homePoint.y() << input;
@@ -633,10 +677,8 @@ private Q_SLOTS:
         } else if (type == QLatin1String(actions::ShowTable)) {
             // Interpretation: until tick-tock-table exists, the Table is
             // Plasma's desktop, and KWin shows it.
-            QDBusMessage call = QDBusMessage::createMethodCall(u"org.kde.KWin"_s, u"/KWin"_s, u"org.kde.KWin"_s, u"showDesktop"_s);
-            call << true;
-            QDBusConnection::sessionBus().asyncCall(call);
-            restartTimepiece(); // after, so it happens behind the Table
+            showDesktop();
+            restartTimepieceIfHung(); // after, so it happens behind the Table
         } else if (type.startsWith("power."_L1)) {
             if (m_dryRun) {
                 qInfo("tick-tock-home: TICKTOCK_HOME_DRY_RUN: %s not run", qPrintable(type));

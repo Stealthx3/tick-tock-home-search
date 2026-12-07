@@ -8,10 +8,18 @@
 // and ShowAppActions (context-pies#49), and appends "ShowOverview <source>",
 // "ShowContextAt <x> <y> <input>" or "ShowAppActions <app> <x> <y>" to the
 // log file for each call. It also stands in for systemd's user manager on the
-// test's private bus: RestartUnit appends "RestartUnit <unit> <mode>".
+// test's private bus: RestartUnit appends "RestartUnit <unit> <mode>"; for
+// The Timepiece's unit it then does what a restarted Timepiece does to the
+// Table: KWin leaves the desktop it shows (its window maps), and
+// org.ticktock.Timepiece comes back (LW-04). ShowContextAt also logs whether
+// the home pie's window was still shown when it came (LW-02).
 
 #include <QCoreApplication>
 #include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusReply>
+#include <QDBusVariant>
+#include <QTimer>
 #include <QDBusObjectPath>
 #include <QFile>
 #include <QObject>
@@ -52,9 +60,15 @@ public:
 public Q_SLOTS:
     bool ShowContextAt(int x, int y, const QString &input)
     {
+        // The home pie calls without waiting: its window state can be asked now.
+        QDBusMessage get = QDBusMessage::createMethodCall(QStringLiteral("org.ticktock.Home"), QStringLiteral("/Home"),
+                                                          QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
+        get << QStringLiteral("org.ticktock.Home") << QStringLiteral("WindowVisible");
+        const QDBusReply<QDBusVariant> shown = QDBusConnection::sessionBus().call(get, QDBus::Block, 2000);
+        const QString home = !shown.isValid() ? QStringLiteral("unknown") : shown.value().variant().toBool() ? QStringLiteral("shown") : QStringLiteral("hidden");
         QFile f(m_log);
         if (f.open(QIODevice::Append)) {
-            f.write(QStringLiteral("ShowContextAt %1 %2 %3\n").arg(x).arg(y).arg(input).toUtf8());
+            f.write(QStringLiteral("ShowContextAt %1 %2 %3 home=%4\n").arg(x).arg(y).arg(input, home).toUtf8());
         }
         return true;
     }
@@ -80,6 +94,18 @@ private:
     QString m_log;
 };
 
+class FakeTimepiece : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.ticktock.Timepiece")
+    Q_PROPERTY(QString Presence READ presence)
+public:
+    QString presence() const
+    {
+        return QStringLiteral("placed");
+    }
+};
+
 class FakeSystemd : public QObject
 {
     Q_OBJECT
@@ -96,6 +122,18 @@ public Q_SLOTS:
         QFile f(m_log);
         if (f.open(QIODevice::Append)) {
             f.write(QStringLiteral("RestartUnit %1 %2\n").arg(name, mode).toUtf8());
+        }
+        if (name == QLatin1String("app-org.ticktock.Timepiece@autostart.service")) {
+            QTimer::singleShot(200, this, [] {
+                QDBusMessage leave = QDBusMessage::createMethodCall(QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"), QStringLiteral("org.kde.KWin"),
+                                                                    QStringLiteral("showDesktop"));
+                leave << false;
+                QDBusConnection::sessionBus().call(leave, QDBus::Block, 2000);
+                static FakeTimepiece timepiece;
+                auto bus = QDBusConnection::sessionBus();
+                bus.registerObject(QStringLiteral("/Timepiece"), &timepiece, QDBusConnection::ExportAllProperties);
+                bus.registerService(QStringLiteral("org.ticktock.Timepiece"));
+            });
         }
         return QDBusObjectPath(QStringLiteral("/org/freedesktop/systemd1/job/1"));
     }
