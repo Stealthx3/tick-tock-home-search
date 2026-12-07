@@ -7,6 +7,9 @@
 #include <KUriFilter>
 #endif
 #include <QDesktopServices>
+#include <QDir>
+#include <QFile>
+#include <QIcon>
 #include <QRegularExpression>
 #include <QUrl>
 #include <homemenu.h>
@@ -118,6 +121,30 @@ bool hasWebSearch()
 {
     static const bool has = !webSearchUrl(u"tick"_s).isEmpty();
     return has;
+}
+
+/// The icon a row shows: KRunner's, or when the theme lacks it a generic one
+/// for its source, as the home pie does for an app (HS-20).
+QString shownIcon(const QString &name, Source source)
+{
+    if (!name.isEmpty() && (QDir::isAbsolutePath(name) ? QFile::exists(name) : QIcon::hasThemeIcon(name))) {
+        return name;
+    }
+    switch (source) {
+    case Source::Apps:
+    case Source::OpenWith:
+        return u"application-x-executable"_s;
+    case Source::Windows:
+        return u"window"_s;
+    case Source::Files:
+        return u"text-x-generic"_s;
+    case Source::Web:
+        return u"tt-search"_s;
+    case Source::Other: // another runner's result (a D-Bus runner's)
+        return u"system-run"_s;
+    default:
+        return name;
+    }
 }
 
 /// What a row says it is (plates pp. 59 to 62); other sources keep KRunner's
@@ -290,7 +317,7 @@ void SearchController::rebuild()
             r.source = sourceOfRunner(runner, r.category);
             r.text = s(i.data(Qt::DisplayRole).toString());
             r.subtext = s(i.data(KRunner::ResultsModel::SubtextRole).toString());
-            r.icon = s(m.iconName());
+            r.icon = s(shownIcon(m.iconName(), r.source));
             r.categoryRelevance = i.data(KRunner::ResultsModel::CategoryRelevanceRole).toDouble();
             r.relevance = i.data(KRunner::ResultsModel::RelevanceRole).toDouble();
             r.enabled = i.data(KRunner::ResultsModel::EnabledRole).toBool();
@@ -530,8 +557,15 @@ void SearchController::apply(const Outcome &o)
         const QString query = q(r.actionArgs.at("query"));
         const QString group = q(sourceTitle(r.source));
         const QString text = q(r.text);
+        // No address for this query (no search engine for it): the overlay
+        // stays, rather than closing on nothing (HS-12).
+        const QUrl url = webSearchUrl(query);
+        if (url.isEmpty()) {
+            qCWarning(lcSearch) << "no web search address for" << query;
+            return;
+        }
         reset();
-        QDesktopServices::openUrl(webSearchUrl(query));
+        QDesktopServices::openUrl(url);
         Q_EMIT ran(group, text);
         Q_EMIT closeRequested();
         return;
