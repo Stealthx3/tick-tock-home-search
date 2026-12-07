@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "search.h"
+#include "textfold.h"
 
 #include <algorithm>
 #include <cctype>
@@ -14,12 +15,10 @@ namespace ticktock::homesearch
 
 namespace
 {
-std::string lower(std::string s)
+// Case-insensitive beyond ASCII: "é" finds "Écran" (HS-11).
+std::string lower(const std::string &s)
 {
-    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
-        return char(std::tolower(c));
-    });
-    return s;
+    return foldCase(s);
 }
 
 bool startsWith(const std::string &s, const std::string &prefix)
@@ -141,7 +140,8 @@ int matchTier(const std::string &text, const std::string &q)
     }
     const auto pos = t.find(q);
     for (auto at = pos; at != std::string::npos; at = t.find(q, at + 1)) {
-        if (at > 0 && !std::isalnum(static_cast<unsigned char>(t[at - 1]))) {
+        // A byte of a UTF-8 letter (0x80 and up) is part of a word too.
+        if (at > 0 && static_cast<unsigned char>(t[at - 1]) < 0x80 && !std::isalnum(static_cast<unsigned char>(t[at - 1]))) {
             return 1;
         }
     }

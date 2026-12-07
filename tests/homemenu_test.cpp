@@ -8,6 +8,7 @@
 // arrow keys and Enter on the keyboard (child rings), and the quick-selects.
 
 #include "homemenu.h"
+#include "textfold.h"
 
 #include <menuformat.h>
 #include <statemachine.h>
@@ -650,6 +651,23 @@ private Q_SLOTS:
         for (const char *side : {"", "up", "Top", "center", "top left"}) {
             QVERIFY2(!fanToward(side), side);
         }
+    }
+
+    // HS-11: A to Z as a reader expects it, accents and capitals aside.
+    void allAppsSortBeyondAscii()
+    {
+        HomeEnvironment env;
+        env.apps = {{"z", "Zed", "", "", {"Utility"}}, {"e", "Écran", "", "", {"Utility"}}, {"a", "apple", "", "", {"Utility"}},
+                    {"l", "Łódź maps", "", "", {"Utility"}}, {"s", "Straße", "", "", {"Utility"}}, {"m", "Mail", "", "", {"Utility"}}};
+        const Menu menu = homeMenu(env);
+        std::vector<std::string> labels;
+        for (const MenuItem &i : child(*child(menu.root, "apps"), "all")->items) {
+            labels.push_back(i.label);
+        }
+        QCOMPARE(labels, (std::vector<std::string>{"apple", "Écran", "Łódź maps", "Mail", "Straße", "Zed"}));
+        QCOMPARE(sortKey("ŁÓDŹ Straße Æsir"), std::string("lodz strasse aesir"));
+        QCOMPARE(foldCase("ÉCRAN Ÿ İ"), std::string("écran ÿ i"));
+        QCOMPARE(foldCase(std::string("\xff\xc3")), std::string("\xff\xc3")); // not UTF-8: left as it is
     }
 };
 
