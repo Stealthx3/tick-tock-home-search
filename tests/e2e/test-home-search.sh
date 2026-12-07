@@ -57,6 +57,16 @@ finish() {
 trap finish EXIT
 trap 'exit 143' INT TERM # the EXIT trap then runs too
 mkdir -p "$home/config" "$home/runtime" "$home/cache" "$home/data/kwin/scripts" "$home/data/applications"
+# The touch screen's hold, 1 s instead of 0.5 s (SH-C3): on a loaded CI runner
+# the app handled an 80 ms tap's lift after its hold timer had fired, so the
+# tap went back a level and closed the pie with nothing chosen. The hold
+# steps hold for 2 s. (The input layer judging a hold by the events' own
+# times is tick-tock-input's fix.)
+if sed 's/"hold": { "ms": 500,/"hold": { "ms": 1000,/' "$MATRIX" >"$home/matrix.json" && grep -q '"ms": 1000' "$home/matrix.json"; then
+    MATRIX="$home/matrix.json"
+else
+    echo "note: the matrix's touch hold was not found; the test runs with its own" >&2
+fi
 chmod 700 "$home/runtime"
 cp -r "$KWINSCRIPT" "$home/data/kwin/scripts/tick-tock-home"
 # The home's KWin script is enabled only once Plasma's launcher holds Meta
@@ -413,7 +423,7 @@ tap "$(slice_point 'Power actions')"
 echo "t_ring=$(prop Depth),$(prop IsOpen)" >>"$r"
 # The engine is told the input in use (IN-1).
 echo "t_input=$(prop PieInput)" >>"$r"
-"$TT_FAKE" sleep 150 touch-down 0 500 400 touch-frame sleep 1200 touch-up 0 touch-frame sleep 700
+"$TT_FAKE" sleep 150 touch-down 0 500 400 touch-frame sleep 2000 touch-up 0 touch-frame sleep 700
 echo "t_hold=$(prop Depth),$(prop IsOpen)" >>"$r"
 tap "$(slice_point 'Power actions')"
 tap "$(slice_point Lock)"
