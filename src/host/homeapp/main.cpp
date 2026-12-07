@@ -311,6 +311,17 @@ public:
     {
         m_shortcutOwner = owner;
     }
+    /// Builds the home menu once at start, while nobody waits (HS-13): the
+    /// first look at the apps (KService's cache), their icons (the icon
+    /// theme's index), the activity history and the settings modules made the
+    /// first Meta three to four times slower than the ones after it.
+    void prewarm()
+    {
+        QElapsedTimer clock;
+        clock.start();
+        const std::string json = ticktock::pieengine::writeMenu(currentHomeMenu(), false);
+        qInfo("tick-tock-home: home menu ready in %lld ms (%zu bytes)", clock.elapsed(), json.size());
+    }
     /// Test hook: the open pie's remembered-zoom key and its zoom ("home 1.25").
     QString zoom() const
     {
@@ -1079,6 +1090,7 @@ int main(int argc, char **argv)
     QObject *controller = window->property("controller").value<QObject *>();
     shortcuts.watchPie(controller, window->property("search").value<QObject *>());
     host.setShortcutOwner(&shortcuts);
+    QTimer::singleShot(300, &host, &HomeHost::prewarm);
     QDBusServiceWatcher watcher(u"org.kde.plasmashell"_s, bus, QDBusServiceWatcher::WatchForRegistration);
     watcher.addWatchedService(u"org.kde.kglobalaccel"_s);
     QTimer retake;
