@@ -276,6 +276,9 @@ std::vector<Result> searchMenu(const Menu &menu, const std::string &query, Sourc
     std::vector<Found> found;
     std::vector<std::string> path;
     std::vector<std::string> labels;
+    // The icons of the rings on the way down: a slice that ships none (an
+    // app's own action, Qt's "Copy Link Location") shows its ring's (LW-64).
+    std::vector<std::string> icons;
 
     // A submenu with something to choose in it (the shell's own pies only:
     // choosing it opens the pie there, LW-57).
@@ -290,7 +293,9 @@ std::vector<Result> searchMenu(const Menu &menu, const std::string &query, Sourc
             const bool submenu = child.isSubmenu();
             if (submenu) {
                 labels.push_back(child.label);
+                icons.push_back(child.icon.empty() && !icons.empty() ? icons.back() : child.icon);
                 self(self, child);
+                icons.pop_back();
                 labels.pop_back();
             }
             if ((submenu && source == Source::Shell && child.enabled && choosable(choosable, child))
@@ -316,7 +321,7 @@ std::vector<Result> searchMenu(const Menu &menu, const std::string &query, Sourc
                     if (r.subtext.empty()) {
                         r.subtext = child.description;
                     }
-                    r.icon = child.icon;
+                    r.icon = !child.icon.empty() || icons.empty() ? child.icon : icons.back();
                     r.shortcut = child.shortcut;
                     r.path = path;
                     for (const std::string &part : path) {

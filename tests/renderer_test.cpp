@@ -162,6 +162,10 @@ private Q_SLOTS:
         QVERIFY(!isSearchKey(QStringLiteral("t"), Qt::MetaModifier)); // a quick-select (rule 2.35)
         QVERIFY(!isSearchKey(QStringLiteral("t"), Qt::ControlModifier));
         QVERIFY(!isSearchKey(QStringLiteral(" "), 0));
+        // LW-79: a path search keeps its first "/" or "~".
+        QVERIFY(isSearchKey(QStringLiteral("/"), 0));
+        QVERIFY(isSearchKey(QStringLiteral("~"), Qt::ShiftModifier));
+        QVERIFY(!isSearchKey(QStringLiteral("/"), Qt::ControlModifier));
         QVERIFY(!isSearchKey(QString(), 0));
         QString combo;
         QMetaObject::invokeMethod(m_search, "combination", Q_RETURN_ARG(QString, combo), Q_ARG(int, Qt::Key_T), Q_ARG(int, int(Qt::MetaModifier)));
@@ -356,6 +360,24 @@ private Q_SLOTS:
         QCOMPARE(shownAtEnter, u"qqtest alpha"_s);
         QCOMPARE(qApp->property("fakeRunnerRan").toString(), u"qqtest alpha"_s);
         QCOMPARE(ran.first().at(1).toString(), u"qqtest alpha"_s);
+        t.root.reset();
+    }
+
+    // LW-64: a match with no title is no row (an "Open windows" group with
+    // an empty row).
+    void untitledMatchesAreNoRows()
+    {
+        Isolated t;
+        QVERIFY(isolated(t));
+        QMetaObject::invokeMethod(t.search, "start", Q_ARG(QString, u"qqempty"_s), Q_ARG(QString, QString()), Q_ARG(QString, QString()),
+                                  Q_ARG(QStringList, QStringList()));
+        QTRY_COMPARE(t.search->property("bestText").toString(), u"qqtest named"_s);
+        QTest::qWait(200);
+        for (const QVariant &g : t.search->property("groups").toList()) {
+            for (const QVariant &row : g.toMap().value(u"rows"_s).toList()) {
+                QVERIFY2(!row.toMap().value(u"text"_s).toString().isEmpty(), "a row with no title");
+            }
+        }
         t.root.reset();
     }
 

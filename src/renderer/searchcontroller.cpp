@@ -212,7 +212,9 @@ bool SearchController::isSearchKey(const QString &text, int modifiers) const
     if (Qt::KeyboardModifiers(modifiers) & quickSelectModifiers) {
         return false;
     }
-    return !text.isEmpty() && text.at(0).isLetterOrNumber();
+    // A path's first character starts it too, so "/etc" and "~/Maps" keep
+    // their slash and tilde (LW-79; no input row binds them).
+    return !text.isEmpty() && (text.at(0).isLetterOrNumber() || text.at(0) == u'/' || text.at(0) == u'~');
 }
 
 QString SearchController::combination(int key, int modifiers) const
@@ -325,6 +327,9 @@ void SearchController::rebuild()
             r.category = s(i.data(KRunner::ResultsModel::CategoryRole).toString());
             r.source = sourceOfRunner(runner, r.category);
             r.text = s(i.data(Qt::DisplayRole).toString());
+            if (r.text.empty()) {
+                continue; // a match with no title (a window KWin has not named yet) is no row (LW-64)
+            }
             r.subtext = s(i.data(KRunner::ResultsModel::SubtextRole).toString());
             r.icon = s(shownIcon(m.iconName(), r.source));
             r.categoryRelevance = i.data(KRunner::ResultsModel::CategoryRelevanceRole).toDouble();

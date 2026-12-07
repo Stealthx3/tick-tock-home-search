@@ -69,8 +69,9 @@ public:
     explicit SearchController(QObject *parent = nullptr);
     ~SearchController() override;
 
-    /// Whether a key typed into an open pie starts the search: a letter or a
-    /// number with no Ctrl, Alt or Meta (rules 2.35 and 2.44).
+    /// Whether a key typed into an open pie starts the search: a letter, a
+    /// number, or a path's "/" or "~" (LW-79), with no Ctrl, Alt or Meta
+    /// (rules 2.35 and 2.44).
     Q_INVOKABLE bool isSearchKey(const QString &text, int modifiers) const;
     /// A key combination as Qt writes it ("Meta+T"), for quick-selects.
     Q_INVOKABLE QString combination(int key, int modifiers) const;
