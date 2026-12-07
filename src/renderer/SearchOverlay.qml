@@ -130,12 +130,39 @@ Item {
         interval: 500
         onTriggered: if (overlay.controller.active && !overlay.controller.querying) {
             const n = overlay.controller.resultCount
-            Accessible.announce(n === 0 ? qsTr("No results") : n === 1 ? qsTr("1 result") : qsTr("%1 results").arg(n))
+            overlay.Accessible.announce(n === 0 ? qsTr("No results") : n === 1 ? qsTr("1 result") : qsTr("%1 results").arg(n))
         }
     }
     Connections {
         target: overlay.controller
         function onGroupsChanged() { if (overlay.controller.query !== "") countAnnouncer.restart() }
+        function onSelectionChanged() {
+            const now = overlay.controller.selectedIndex + "/" + overlay.controller.actionIndex
+            if (now !== selectionAnnouncer.last) {
+                selectionAnnouncer.last = now
+                selectionAnnouncer.restart()
+            }
+        }
+    }
+    // Up, Down, Tab and the actions move no keyboard focus (the field keeps
+    // it): the row or action now selected is announced instead (HS-04).
+    Timer {
+        id: selectionAnnouncer
+        property string last
+        interval: 150
+        onTriggered: {
+            const c = overlay.controller
+            if (!c.active || c.selectedGroup < 0) {
+                return
+            }
+            const row = c.groups[c.selectedGroup].rows[c.selectedRow]
+            if (c.actionsShown && c.actionIndex >= 0) {
+                overlay.Accessible.announce(qsTr("%1, action of %2").arg(row.actions[c.actionIndex]).arg(row.text))
+                return
+            }
+            const what = row.subtext.length > 0 ? row.text + ", " + row.subtext : row.text
+            overlay.Accessible.announce(qsTr("%1, %2 of %3").arg(what).arg(c.selectedIndex + 1).arg(c.resultCount))
+        }
     }
 
     focus: controller.active
@@ -327,6 +354,8 @@ Item {
             }
             Rectangle { // the target's chip (rule 2.48); its size is not on the plates (PLACEHOLDER)
                 antialiasing: true
+                Accessible.role: Accessible.StaticText
+                Accessible.name: qsTr("Searching in %1").arg(overlay.controller.chip)
                 visible: overlay.controller.chip.length > 0
                 height: overlay.buttonHeight
                 width: chipText.implicitWidth + 20 * overlay.plateScale
@@ -347,7 +376,11 @@ Item {
         // The small hub button: back to the pie (rule 2.49), the field's
         // inner height.
         Rectangle {
+            objectName: "hubButton"
             antialiasing: true
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Back to the pie")
+            Accessible.onPressAction: overlay.controller.restore()
             width: overlay.fieldInner; height: overlay.fieldInner; radius: overlay.fieldInner / 2
             anchors.right: parent.right
             anchors.rightMargin: (overlay.fieldHeight - overlay.fieldInner) / 2
@@ -407,15 +440,17 @@ Item {
             // Indexed: for-of over the controller's lists gives nothing in
             // Qt 6.10.
             let top = 0, selTop = 0, selHeight = 0
-            const groups = overlay.controller.groups
+            const c = overlay.controller
+            const groups = c.groups
             for (let g = 0; g < groups.length; ++g) {
                 const rows = groups[g].rows
                 for (let i = 0; i < rows.length; ++i) {
                     const r = rows[i]
+                    const selected = g === c.selectedGroup && i === c.selectedRow
                     top += r.heading.length > 0 ? overlay.headerHeight : 0
                     const base = r.answer ? overlay.answerRowHeight : r.best ? overlay.bigRowHeight : overlay.rowHeight
-                    const h = r.actionsShown ? Math.max(base, overlay.actionsRowHeight) : base
-                    if (r.selected) {
+                    const h = selected && c.actionsShown ? Math.max(base, overlay.actionsRowHeight) : base
+                    if (selected) {
                         selTop = top
                         selHeight = h
                     }
@@ -476,23 +511,30 @@ Item {
                           }
                           Rectangle {
                             id: row
+                            objectName: "resultRow"
                             antialiasing: true
                             Accessible.role: Accessible.ListItem
                             Accessible.name: modelData.text
                             Accessible.description: modelData.subtext
                             Accessible.selectable: true
-                            Accessible.selected: modelData.selected
+                            Accessible.selected: selected
                             Accessible.focusable: false
                             readonly property var modelData: entry.modelData
                             readonly property int index: entry.index
+                            // The selection lives in the controller, not in the
+                            // rows: moving it rebuilds no delegate (HS-03).
+                            readonly property bool selected: group.index === overlay.controller.selectedGroup && index === overlay.controller.selectedRow
+                            readonly property bool actionsShown: selected && overlay.controller.actionsShown
+                            readonly property int actionIndex: selected ? overlay.controller.actionIndex : -1
                             width: results.width
                             readonly property real baseHeight: modelData.answer ? overlay.answerRowHeight : modelData.best ? overlay.bigRowHeight : overlay.rowHeight
-                            height: modelData.actionsShown ? Math.max(baseHeight, overlay.actionsRowHeight) : baseHeight
+                            height: actionsShown ? Math.max(baseHeight, overlay.actionsRowHeight) : baseHeight
                             radius: overlay.cornerRadius
-                            // The best match in the accent color, like an aimed slice (rule 2.46).
-                            color: modelData.best ? Qt.alpha(themePalette.highlight, overlay.aim) : "transparent"
-                            border.color: themePalette.text
-                            border.width: modelData.selected && !modelData.best ? 2 : 0
+                            // The selected row in the accent color, like an aimed
+                            // slice: the best match until the selection moves
+                            // (rule 2.46), then the row Enter runs, so one row
+                            // only is ever lit (LW-26).
+                            color: selected ? Qt.alpha(themePalette.highlight, overlay.aim) : "transparent"
                             opacity: modelData.enabled ? 1 : 0.4
 
                             // The icon tile.
@@ -541,7 +583,7 @@ Item {
                                     width: parent.width
                                     text: row.modelData.text
                                     elide: Text.ElideRight
-                                    color: row.modelData.best ? Qt.tint(themePalette.windowText, Qt.alpha(themePalette.highlightedText, overlay.aim)) : themePalette.windowText
+                                    color: row.selected ? Qt.tint(themePalette.windowText, Qt.alpha(themePalette.highlightedText, overlay.aim)) : themePalette.windowText
                                     font.pixelSize: row.modelData.answer ? overlay.answerSize : overlay.titleSize
                                     font.family: row.modelData.answer ? "monospace" : Qt.application.font.family
                                     font.weight: 600
@@ -551,7 +593,7 @@ Item {
                                     visible: text.length > 0
                                     text: row.modelData.subtext
                                     elide: Text.ElideRight
-                                    color: row.modelData.best ? Qt.tint(themePalette.placeholderText, Qt.alpha(themePalette.highlightedText, overlay.aim)) : themePalette.placeholderText
+                                    color: row.selected ? Qt.tint(themePalette.placeholderText, Qt.alpha(themePalette.highlightedText, overlay.aim)) : themePalette.placeholderText
                                     font.pixelSize: overlay.subtitleSize
                                 }
                             }
@@ -562,13 +604,13 @@ Item {
                                 anchors.rightMargin: overlay.margin
                                 y: (row.baseHeight - height) / 2
                                 text: row.modelData.shortcut
-                                color: row.modelData.best ? Qt.tint(themePalette.placeholderText, Qt.alpha(themePalette.highlightedText, overlay.aim)) : themePalette.placeholderText
+                                color: row.selected ? Qt.tint(themePalette.placeholderText, Qt.alpha(themePalette.highlightedText, overlay.aim)) : themePalette.placeholderText
                                 font.pixelSize: overlay.subtitleSize
                             }
                             // Its actions, a row of buttons (rule 2.46): built only for the
                             // selected row, not for every row on every key.
                             Loader {
-                                active: row.modelData.actionsShown
+                                active: row.actionsShown
                                 x: overlay.margin; y: row.height - overlay.gap - overlay.buttonHeight
                                 sourceComponent: Component {
                                   Row {
@@ -579,16 +621,19 @@ Item {
                                           antialiasing: true
                                           required property string modelData
                                           required property int index
+                                          Accessible.role: Accessible.Button
+                                          Accessible.name: modelData
+                                          Accessible.onPressAction: overlay.controller.runAction(index)
                                           height: overlay.buttonHeight
                                           width: actionRow.width + 20 * overlay.plateScale
                                           radius: overlay.iconTileRadius
-                                          color: index === row.modelData.actionIndex ? themePalette.highlight : themePalette.button
+                                          color: index === row.actionIndex ? themePalette.highlight : themePalette.button
                                           border.color: themePalette.mid
                                           Row {
                                               id: actionRow
                                               anchors.centerIn: parent
                                               spacing: 6 * overlay.plateScale
-                                              readonly property color ink: parent.index === row.modelData.actionIndex ? themePalette.highlightedText : themePalette.buttonText
+                                              readonly property color ink: parent.index === row.actionIndex ? themePalette.highlightedText : themePalette.buttonText
                                               ControlsImpl.IconImage {
                                                   width: name.length > 0 ? overlay.subtitleSize : 0; height: overlay.subtitleSize
                                                   name: row.modelData.actionIcons[actionRow.parent.index] || ""
@@ -602,6 +647,10 @@ Item {
                                                   font.pixelSize: overlay.subtitleSize
                                                   color: actionRow.ink
                                               }
+                                          }
+                                          MouseArea { // a click runs that action
+                                              anchors.fill: parent
+                                              onClicked: overlay.controller.runAction(parent.index)
                                           }
                                       }
                                   }

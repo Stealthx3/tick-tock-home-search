@@ -166,6 +166,7 @@ class HomeHost : public QObject, protected QDBusContext
     Q_PROPERTY(QString Query READ query)
     Q_PROPERTY(QString BestMatch READ bestMatch)
     Q_PROPERTY(QString Results READ results)
+    Q_PROPERTY(int SelectedResult READ selectedResult)
     Q_PROPERTY(QString AimedLabel READ aimedLabel)
     Q_PROPERTY(QString HubDescription READ hubDescription)
     Q_PROPERTY(int Depth READ depth)
@@ -236,6 +237,11 @@ public:
         QString out;
         QMetaObject::invokeMethod(m_search, "describe", Q_RETURN_ARG(QString, out));
         return out;
+    }
+    /// Test hook: the selected result's line in Results, counted from 0 (-1: none).
+    int selectedResult() const
+    {
+        return m_search->property("selectedIndex").toInt();
     }
     QString aimedLabel() const
     {

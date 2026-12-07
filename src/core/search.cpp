@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <utility>
 
 using ticktock::pieengine::Menu;
 using ticktock::pieengine::MenuItem;
@@ -302,6 +303,9 @@ std::vector<Result> searchMenu(const Menu &menu, const std::string &query, Sourc
                     r.icon = child.icon;
                     r.shortcut = child.shortcut;
                     r.path = path;
+                    for (const std::string &part : path) {
+                        r.id += (r.id.empty() ? "" : "/") + part;
+                    }
                     r.actionType = child.action.type;
                     r.actionArgs = child.action.args;
                     found.push_back({score, found.size(), std::move(r)});
@@ -355,27 +359,71 @@ void SearchSession::selectBest()
     m_action = 0;
 }
 
+namespace
+{
+bool sameResult(const Result &a, const Result &b)
+{
+    if (!a.id.empty() || !b.id.empty()) {
+        return a.source == b.source && a.id == b.id;
+    }
+    return a.source == b.source && a.text == b.text && a.subtext == b.subtext;
+}
+} // namespace
+
+int SearchSession::selectedIndex() const
+{
+    if (!selected()) {
+        return -1;
+    }
+    std::size_t n = 0;
+    for (std::size_t g = 0; g < m_group; ++g) {
+        n += m_arrangement.groups[g].results.size();
+    }
+    return int(n + m_row);
+}
+
 void SearchSession::setArrangement(Arrangement arrangement)
 {
+    // The selected result, and which of the results equal to it it is (the
+    // second of three windows titled alike stays the second).
     std::optional<Result> keep;
+    std::size_t occurrence = 0;
     if (m_moved && selected()) {
         keep = *selected();
+        const std::size_t at = std::size_t(selectedIndex());
+        std::size_t i = 0;
+        for (const Group &group : m_arrangement.groups) {
+            for (const Result &r : group.results) {
+                if (i++ < at && sameResult(r, *keep)) {
+                    ++occurrence;
+                }
+            }
+        }
     }
     m_arrangement = std::move(arrangement);
     if (keep) {
-        for (std::size_t g = 0; g < m_arrangement.groups.size(); ++g) {
+        std::size_t seen = 0;
+        std::optional<std::pair<std::size_t, std::size_t>> found;
+        for (std::size_t g = 0; g < m_arrangement.groups.size() && !(found && seen > occurrence); ++g) {
             const auto &rs = m_arrangement.groups[g].results;
             for (std::size_t r = 0; r < rs.size(); ++r) {
-                if (rs[r].source == keep->source && rs[r].text == keep->text && rs[r].subtext == keep->subtext) {
-                    m_group = g;
-                    m_row = r;
-                    if (m_actionsShown && m_action >= int(rs[r].actions.size())) {
-                        m_actionsShown = false;
-                        m_action = 0;
+                if (sameResult(rs[r], *keep)) {
+                    found = {g, r}; // the last one there is, if fewer are left
+                    if (seen++ == occurrence) {
+                        break;
                     }
-                    return;
                 }
             }
+        }
+        if (found) {
+            m_group = found->first;
+            m_row = found->second;
+            const auto &now = m_arrangement.groups[m_group].results[m_row];
+            if (m_actionsShown && m_action >= int(now.actions.size())) {
+                m_actionsShown = false;
+                m_action = 0;
+            }
+            return;
         }
     }
     selectBest();
@@ -408,6 +456,16 @@ Outcome SearchSession::activate(std::size_t group, std::size_t row)
     m_moved = true;
     m_actionsShown = false;
     m_action = 0;
+    return runSelected();
+}
+
+Outcome SearchSession::activateAction(int action)
+{
+    const Result *r = selected();
+    if (!m_actionsShown || !r || action < 0 || action >= int(r->actions.size())) {
+        return {};
+    }
+    m_action = action;
     return runSelected();
 }
 
@@ -580,6 +638,7 @@ std::vector<Result> searchOpenWith(const std::vector<OpenWithApp> &apps, const s
         r.subtext = app.genericName;
         r.icon = app.icon;
         r.appId = app.id;
+        r.id = app.id;
         found.push_back({sc, std::move(r)});
     }
     std::stable_sort(found.begin(), found.end(), [](const Found &a, const Found &b) {

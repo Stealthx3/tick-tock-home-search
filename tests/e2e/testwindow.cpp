@@ -6,7 +6,8 @@
 // appends "<title> active" or "<title> inactive" to the log file whenever it
 // gains or loses activation, and "<title> started" when it starts. With an
 // app id, the window belongs to that app's desktop file, so KWin and KRunner
-// see it as an open window of the app.
+// see it as an open window of the app. Each line ends with the process id, so
+// windows with one title can be told apart.
 
 #include <QFile>
 #include <QGuiApplication>
@@ -30,7 +31,7 @@ public:
         setTitle(title);
         resize(400, 300);
         connect(this, &QWindow::activeChanged, this, [this] {
-            note(m_log, this->title() + (isActive() ? QStringLiteral(" active") : QStringLiteral(" inactive")));
+            note(m_log, this->title() + (isActive() ? QStringLiteral(" active ") : QStringLiteral(" inactive ")) + QString::number(QCoreApplication::applicationPid()));
         });
     }
 
@@ -54,7 +55,7 @@ int main(int argc, char **argv)
         QGuiApplication::setDesktopFileName(QString::fromLocal8Bit(argv[3]));
     }
     TestWindow w(QString::fromLocal8Bit(argv[1]), QString::fromLocal8Bit(argv[2]));
-    note(QString::fromLocal8Bit(argv[2]), w.title() + QStringLiteral(" started"));
+    note(QString::fromLocal8Bit(argv[2]), w.title() + QStringLiteral(" started ") + QString::number(QCoreApplication::applicationPid()));
     w.show();
     return app.exec();
 }

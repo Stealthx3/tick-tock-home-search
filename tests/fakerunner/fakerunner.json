@@ -1,0 +1,9 @@
+{
+    "KPlugin": {
+        "Description": "Answers renderer_test's query in two bursts",
+        "EnabledByDefault": true,
+        "Id": "ticktock_fakerunner",
+        "Name": "Tick-Tock test runner"
+    },
+    "X-Plasma-API-Minimum-Version": "2.0"
+}

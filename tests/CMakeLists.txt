@@ -38,6 +38,12 @@ if(TICKTOCK_BUILD_RENDERER)
     endif()
     set_tests_properties(tick-tock-home-search.renderer.overlay PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     add_dependencies(tick-tock-home-search.renderer.overlay TickTockHomeSearchQml)
+    # A runner that answers in two bursts (HS-02), loaded by its file, never installed.
+    add_library(ticktock_fakerunner MODULE fakerunner/fakerunner.cpp)
+    target_link_libraries(ticktock_fakerunner PRIVATE KF6::Runner)
+    target_link_libraries(tick-tock-home-search.renderer.overlay KF6::Runner)
+    target_compile_definitions(tick-tock-home-search.renderer.overlay PRIVATE FAKE_RUNNER="$<TARGET_FILE:ticktock_fakerunner>")
+    add_dependencies(tick-tock-home-search.renderer.overlay ticktock_fakerunner)
 
     # The check-first probe (tests/probe): what KRunner's own model returns.
     add_executable(ticktock-krunner-probe probe/krunner-probe.cpp)
