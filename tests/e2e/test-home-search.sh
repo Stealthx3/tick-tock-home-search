@@ -329,6 +329,16 @@ echo "g2_search=$(prop SearchActive)" >>"$r"
 echo "g2_after=$(prop SearchActive),$(prop IsOpen),$(prop Depth)" >>"$r"
 "$TT_FAKE" key 1 sleep 300 key 1 sleep 500
 
+# 7b2. A ring of the home pie is found by the search (LW-57): "favo", then
+# Enter brings back the pie open at Favorites.
+meta_at 500 400
+"$TT_FAKE" type favo sleep 800
+for i in $(seq 1 24); do [ "$(prop BestMatch)" = "Favorites" ] && break; sleep 0.25; done
+echo "g3_best=$(prop BestMatch)" >>"$r"
+"$TT_FAKE" key 28 sleep 900
+echo "g3_ring=$(prop SearchActive),$(prop IsOpen),$(prop Depth)" >>"$r"
+for i in 1 2 3; do [ "$(prop IsOpen)" = "boolean false" ] && break; "$TT_FAKE" key 1 sleep 500; done
+
 # 7c. Answers (rule 2.47, plate p. 60): a number starts the search like a
 # letter; a sum answers as the best match, and Enter copies it and closes.
 meta_at 500 400
@@ -912,6 +922,8 @@ ok=1
 check() { grep -q "^$1" "$home/result" 2>/dev/null || { echo "FAIL: $2"; ok=0; }; }
 check 'a_summon=500,400$' "Meta did not open the home pie at the pointer (500,400)"
 check 'a_retry=0$' "the first Meta did not open the home pie without a retry"
+check 'g3_best=Favorites$' "the search did not find the Favorites ring (LW-57)"
+check 'g3_ring=boolean false,boolean true,int32 2$' "Enter on a ring found by the search did not bring back the pie open there (LW-57)"
 check 'a_first_meta=.*,ok$' "the first Meta was more than 1.5 times slower than the next ones (HS-13)"
 check 'a_open=.*true' "Meta did not open the home pie"
 check 'a_shape=full [0-9.]* 500,400 hub' "the first home pie was not drawn whole at the pointer (500,400)"

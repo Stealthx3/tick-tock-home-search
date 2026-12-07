@@ -80,6 +80,10 @@ Source sourceOfRunner(const std::string &runnerId, const std::string &category)
         // run as the app would run them, so with the apps (LW-42).
         {"krunner_keys", Source::Apps},
         {"krunner_powerdevil", Source::Settings},
+        // Lock, log out and the like: with the power settings, not under
+        // "More" (LW-57).
+        {"krunner_sessions", Source::Settings},
+        {"org.kde.plasma.sessions", Source::Settings},
         {"calculator", Source::Answers},
         {"org.kde.qalculate", Source::Answers},
         {"unitconverter", Source::Answers},
@@ -265,7 +269,7 @@ std::vector<Result> searchMenu(const Menu &menu, const std::string &query, Sourc
         return {};
     }
     struct Found {
-        int score; // 0: label starts with the query, 1: a word does, 2: contains it
+        int score; // twice 0: label starts with the query, 1: a word does, 2: contains it; plus 1 for a ring
         std::size_t order;
         Result result;
     };
@@ -273,15 +277,25 @@ std::vector<Result> searchMenu(const Menu &menu, const std::string &query, Sourc
     std::vector<std::string> path;
     std::vector<std::string> labels;
 
+    // A submenu with something to choose in it (the shell's own pies only:
+    // choosing it opens the pie there, LW-57).
+    auto choosable = [&](auto &&self, const MenuItem &item) -> bool {
+        return std::any_of(item.items.begin(), item.items.end(), [&](const MenuItem &c) {
+            return c.enabled && (c.isSubmenu() ? self(self, c) : !c.action.type.empty());
+        });
+    };
     auto visit = [&](auto &&self, const MenuItem &item) -> void {
         for (const MenuItem &child : item.items) {
             path.push_back(child.id);
-            if (child.isSubmenu()) {
+            const bool submenu = child.isSubmenu();
+            if (submenu) {
                 labels.push_back(child.label);
                 self(self, child);
                 labels.pop_back();
-            } else if (child.enabled && !child.action.type.empty()
-                       && std::find(skipTypes.begin(), skipTypes.end(), child.action.type) == skipTypes.end()) {
+            }
+            if ((submenu && source == Source::Shell && child.enabled && choosable(choosable, child))
+                || (!submenu && child.enabled && !child.action.type.empty()
+                    && std::find(skipTypes.begin(), skipTypes.end(), child.action.type) == skipTypes.end())) {
                 const std::string label = lower(child.label);
                 int score = -1;
                 if (startsWith(label, q)) {
@@ -310,7 +324,8 @@ std::vector<Result> searchMenu(const Menu &menu, const std::string &query, Sourc
                     }
                     r.actionType = child.action.type;
                     r.actionArgs = child.action.args;
-                    found.push_back({score, found.size(), std::move(r)});
+                    // A slice before a ring with the same match.
+                    found.push_back({2 * score + (submenu ? 1 : 0), found.size(), std::move(r)});
                 }
             }
             path.pop_back();

@@ -136,6 +136,9 @@ Q_SIGNALS:
     /// A slice of the shell's pies or of the target was chosen: the host runs
     /// its action as if the slice had been chosen in the pie.
     void sliceRequested(const QStringList &path, const QString &actionType, const QVariantMap &actionArgs);
+    /// A ring of the shell's pie was chosen (its ids from the root): the
+    /// host brings the pie back open at that ring.
+    void submenuRequested(const QStringList &path);
     /// An "Open with" result was chosen: the host opens `urls` with the app
     /// `app` (a desktop file id, without ".desktop").
     void openWithRequested(const QString &app, const QStringList &urls);
