@@ -225,6 +225,7 @@ void SearchController::reset()
         m_model->clear();
     }
     Q_EMIT groupsChanged();
+    Q_EMIT selectionChanged();
     Q_EMIT changed();
 }
 
@@ -293,6 +294,7 @@ void SearchController::rebuild()
             r.relevance = i.data(KRunner::ResultsModel::RelevanceRole).toDouble();
             r.enabled = i.data(KRunner::ResultsModel::EnabledRole).toBool();
             r.sourceRow = row;
+            r.id = s(m.id());
             if (r.source == Source::Windows) {
                 r.appId = s(appForWindow(q(windowIdFromMatchId(s(m.id())))));
             } else {
@@ -352,7 +354,6 @@ void SearchController::rebuild()
         QVariantList rows;
         for (std::size_t r = 0; r < group.results.size(); ++r) {
             const Result &res = group.results[r];
-            const bool selected = g == m_session.selectedGroup() && r == m_session.selectedRow();
             const bool best = g == 0 && r == 0 && a.hasBest();
             QString heading;
             if (best && group.source == Source::Target) {
@@ -386,12 +387,9 @@ void SearchController::rebuild()
                                 {u"best"_s, best},
                                 {u"sliceId"_s, res.path.size() == 1 ? q(res.path.front()) : QString()},
                                 {u"answer"_s, answer},
-                                {u"selected"_s, selected},
                                 {u"enabled"_s, res.enabled},
                                 {u"actions"_s, actions},
-                                {u"actionIcons"_s, actionIcons},
-                                {u"actionsShown"_s, selected && m_session.actionsShown()},
-                                {u"actionIndex"_s, selected ? m_session.actionIndex() : -1}};
+                                {u"actionIcons"_s, actionIcons}};
         }
         m_groups << QVariantMap{{u"title"_s, title}, {u"source"_s, int(group.source)}, {u"rows"_s, rows}};
     }
@@ -399,6 +397,7 @@ void SearchController::rebuild()
     if (before != m_groups) {
         Q_EMIT groupsChanged();
     }
+    Q_EMIT selectionChanged();
     Q_EMIT changed();
 }
 
@@ -461,6 +460,11 @@ void SearchController::activate(int group, int row)
     }
 }
 
+void SearchController::runAction(int action)
+{
+    apply(m_session.activateAction(action));
+}
+
 bool SearchController::requestAppContext(int group, int row, qreal x, qreal y)
 {
     const auto &groups = m_session.arrangement().groups;
@@ -495,7 +499,9 @@ void SearchController::apply(const Outcome &o)
     case Outcome::None:
         return;
     case Outcome::Moved:
-        rebuild();
+        // Only the selection moved: the rows stay as they are (no new
+        // arrangement, no new delegates).
+        Q_EMIT selectionChanged();
         return;
     case Outcome::QueryChanged:
         runQuery();
@@ -552,17 +558,47 @@ void SearchController::apply(const Outcome &o)
         Q_EMIT closeRequested();
         return;
     }
-    if (m_model && r.sourceRow >= 0 && r.sourceRow < m_model->rowCount()) {
-        const QModelIndex i = m_model->index(r.sourceRow, 0);
-        // Action 0 is our "Open": the result itself.
-        const bool ok = o.action > 0 ? m_model->runAction(i, o.action - 1) : m_model->run(i);
-        const QString group = q(sourceTitle(r.source));
-        const QString text = q(r.text);
-        qCDebug(lcSearch) << "ran" << group << text << ok;
-        reset();
-        Q_EMIT ran(group, text);
-        Q_EMIT closeRequested();
+    // KRunner's rows move as its runners answer, and the list shown is up to
+    // 20 ms behind them: run the match that was shown, found by its id, never
+    // whatever is at its old row now.
+    const QModelIndex i = modelIndexOf(r);
+    if (!i.isValid()) {
+        qCWarning(lcSearch) << "the chosen result is gone from KRunner's model:" << q(r.text);
+        scheduleRebuild();
+        return;
     }
+    // Action 0 is our "Open": the result itself.
+    const bool ok = o.action > 0 ? m_model->runAction(i, o.action - 1) : m_model->run(i);
+    const QString group = q(sourceTitle(r.source));
+    const QString text = q(r.text);
+    qCDebug(lcSearch) << "ran" << group << text << q(r.id) << ok;
+    reset();
+    Q_EMIT ran(group, text);
+    Q_EMIT closeRequested();
+}
+
+QModelIndex SearchController::modelIndexOf(const Result &r) const
+{
+    if (!m_model) {
+        return {};
+    }
+    const auto matches = [&](int row) {
+        const QModelIndex i = m_model->index(row, 0);
+        if (!r.id.empty()) {
+            return m_model->getQueryMatch(i).id() == q(r.id);
+        }
+        return i.data(Qt::DisplayRole).toString() == q(r.text) && i.data(KRunner::ResultsModel::SubtextRole).toString() == q(r.subtext);
+    };
+    // Where it was first: most often it has not moved.
+    if (r.sourceRow >= 0 && r.sourceRow < m_model->rowCount() && matches(r.sourceRow)) {
+        return m_model->index(r.sourceRow, 0);
+    }
+    for (int row = 0; row < m_model->rowCount(); ++row) {
+        if (matches(row)) {
+            return m_model->index(row, 0);
+        }
+    }
+    return {};
 }
 
 QString SearchController::describe() const
@@ -576,6 +612,12 @@ QString SearchController::describe() const
     return lines.join(u'\n');
 }
 
+QObject *SearchController::resultsModel()
+{
+    ensureModel();
+    return m_model.get();
+}
+
 bool SearchController::active() const
 {
     return m_session.active();
@@ -587,6 +629,26 @@ QString SearchController::query() const
 QString SearchController::chip() const
 {
     return q(m_session.target());
+}
+int SearchController::selectedGroup() const
+{
+    return m_session.active() && m_session.selected() ? int(m_session.selectedGroup()) : -1;
+}
+int SearchController::selectedRow() const
+{
+    return m_session.active() && m_session.selected() ? int(m_session.selectedRow()) : -1;
+}
+int SearchController::selectedIndex() const
+{
+    return m_session.active() ? m_session.selectedIndex() : -1;
+}
+bool SearchController::actionsShown() const
+{
+    return m_session.active() && m_session.actionsShown();
+}
+int SearchController::actionIndex() const
+{
+    return actionsShown() ? m_session.actionIndex() : -1;
 }
 QVariantList SearchController::groups() const
 {

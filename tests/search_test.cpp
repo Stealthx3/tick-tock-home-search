@@ -435,6 +435,9 @@ private Q_SLOTS:
         const Outcome run = s.key({Key::Enter, {}});
         QCOMPARE(run.kind, Outcome::Run);
         QCOMPARE(run.action, 1);
+        // A click on an action button runs that one (rule 2.46).
+        QCOMPARE(s.activateAction(5).kind, Outcome::None);
+        QCOMPARE(s.activateAction(1).action, 1);
         s.key({Key::Left, {}});
         QCOMPARE(s.actionIndex(), 0);
         s.key({Key::Left, {}});
@@ -453,6 +456,47 @@ private Q_SLOTS:
         QCOMPARE(click.kind, Outcome::Run);
         QCOMPARE(click.result->text, std::string("Key Bindings"));
         QCOMPARE(s.activate(5, 0).kind, Outcome::None);
+    }
+
+    // HS-01: several windows with one title (three Konsoles, two Dolphins on
+    // one folder) each stay reachable with Up and Down, and new results keep
+    // the same one selected, with KRunner's ids and without them.
+    void equalResultsStayReachable()
+    {
+        for (const bool withIds : {true, false}) {
+            std::vector<Result> ranked;
+            for (int i = 0; i < 3; ++i) {
+                Result w = window("Harbor charts", "org.ticktock.Harbormaster", 30, i);
+                w.subtext = "Activate running window on Desktop 1";
+                if (withIds) {
+                    w.id = "windows_0_{" + std::to_string(i) + "}";
+                }
+                ranked.push_back(w);
+            }
+            ranked.push_back(app("Harbormaster", "org.ticktock.Harbormaster", 100, 3));
+            const Arrangement a = arrange(ranked, "harb");
+            SearchSession s;
+            s.start("harb");
+            s.setArrangement(a);
+            QCOMPARE(s.selectedIndex(), 0);
+            QCOMPARE(s.key({Key::Down, {}}).kind, Outcome::Moved);
+            s.setArrangement(a); // KRunner answers again
+            QCOMPARE(s.selectedIndex(), 1);
+            s.key({Key::Down, {}});
+            s.setArrangement(a);
+            QCOMPARE(s.selectedIndex(), 2);
+            const Outcome o = s.key({Key::Enter, {}});
+            QCOMPARE(o.kind, Outcome::Run);
+            QCOMPARE(o.result->sourceRow, 2); // the third window, not the first
+            if (withIds) {
+                QCOMPARE(o.result->id, std::string("windows_0_{2}"));
+                // The windows come back in another order: the same window
+                // stays selected, wherever it is now.
+                std::vector<Result> turned = {ranked[2], ranked[0], ranked[1], ranked[3]};
+                s.setArrangement(arrange(turned, "harb"));
+                QCOMPARE(s.selected()->id, std::string("windows_0_{2}"));
+            }
+        }
     }
 };
 

@@ -13,6 +13,7 @@
 
 #pragma once
 
+#include <QModelIndex>
 #include <QObject>
 #include <QPointer>
 #include <QTimer>
@@ -41,8 +42,17 @@ class SearchController : public QObject
     /// What the target is called in a slice's line ("file" gives "Slice of this file's pie", p. 62); empty reads "Slice of this pie".
     Q_PROPERTY(QString targetNoun MEMBER m_targetNoun NOTIFY changed)
     /// One map per group: title, source, and rows (text, subtext, icon,
-    /// shortcut, best, selected, enabled, actions, actionsShown, actionIndex).
+    /// shortcut, heading, best, answer, enabled, actions, actionIcons). The
+    /// selection is apart from it (below), so moving it builds no new rows.
     Q_PROPERTY(QVariantList groups READ groups NOTIFY groupsChanged)
+    /// The selected row: its group and its row in `groups` (-1: none), and
+    /// counted through every group, best first (as describe() lists them).
+    Q_PROPERTY(int selectedGroup READ selectedGroup NOTIFY selectionChanged)
+    Q_PROPERTY(int selectedRow READ selectedRow NOTIFY selectionChanged)
+    Q_PROPERTY(int selectedIndex READ selectedIndex NOTIFY selectionChanged)
+    /// The selected row's actions shown as buttons (rule 2.46), and which one is aimed (-1: none).
+    Q_PROPERTY(bool actionsShown READ actionsShown NOTIFY selectionChanged)
+    Q_PROPERTY(int actionIndex READ actionIndex NOTIFY selectionChanged)
     Q_PROPERTY(QString bestText READ bestText NOTIFY changed)
     Q_PROPERTY(int resultCount READ resultCount NOTIFY changed)
     Q_PROPERTY(bool querying READ querying NOTIFY queryingChanged)
@@ -75,6 +85,8 @@ public:
     Q_INVOKABLE bool keyPressed(int key, const QString &text, int modifiers);
     /// A click on a row.
     Q_INVOKABLE void activate(int group, int row);
+    /// A click on the selected row's action button `action` (rule 2.46).
+    Q_INVOKABLE void runAction(int action);
     /// The context trigger on a row (a right-click, a press and hold; rule
     /// 2.17): an app's row (Apps, Open with) asks for its app-icon pie at
     /// (x, y), the overlay's coordinates, through appContextRequested.
@@ -88,11 +100,19 @@ public:
     Q_INVOKABLE void reset();
     /// For tests: one line per result, "<group>\t<text>\t<subtext>", best first.
     Q_INVOKABLE QString describe() const;
+    /// For tests: KRunner's model behind the results (a KRunner::ResultsModel),
+    /// so a test can give it a RunnerManager of its own.
+    Q_INVOKABLE QObject *resultsModel();
 
     bool active() const;
     QString query() const;
     QString chip() const;
     QVariantList groups() const;
+    int selectedGroup() const;
+    int selectedRow() const;
+    int selectedIndex() const;
+    bool actionsShown() const;
+    int actionIndex() const;
     QString bestText() const;
     int resultCount() const;
     bool querying() const;
@@ -105,6 +125,7 @@ Q_SIGNALS:
     void changed();
     /// Only when the rows differ: KRunner answers often, and a new list rebuilds every delegate.
     void groupsChanged();
+    void selectionChanged();
     void queryingChanged();
     void shellMenuChanged();
     void windowInfoChanged();
@@ -132,6 +153,8 @@ private:
     void scheduleRebuild();
     void rebuild();
     void apply(const ticktock::homesearch::Outcome &outcome);
+    /// The row of KRunner's model that holds `result` now, by its match id.
+    QModelIndex modelIndexOf(const ticktock::homesearch::Result &result) const;
     QString appForWindow(const QString &windowId);
 
     std::unique_ptr<KRunner::ResultsModel> m_model;

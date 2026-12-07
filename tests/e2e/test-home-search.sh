@@ -486,6 +486,34 @@ else
     echo "n_recent=skipped" >>"$r"
 fi
 
+# 11b. HS-01: windows with one title each stay reachable from the keyboard. A
+# second "Harbor charts" window of its own makes sure there are two or more;
+# Enter on the best match switches to one, then Down and Enter to another.
+"$TT_TESTWIN" "Harbor charts" "$h/windows.log" org.ticktock.Harbormaster >"$h/harbor-extra.log" 2>&1 &
+harbor_extra_pid=$!
+sleep 1.5
+harb_listed() { dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.freedesktop.DBus.Properties.Get \
+    string:org.ticktock.Home string:Results 2>/dev/null | grep -c 'Harbor charts'; }
+harb_search() {
+    meta_at 500 400
+    "$TT_FAKE" type harb sleep 1500
+    for i in $(seq 1 40); do [ "$(harb_listed)" -ge 2 ] && break; sleep 0.25; done
+    sleep 0.5
+}
+harb_active() { grep '^Harbor charts active ' "$h/windows.log" | tail -n 1 | awk '{print $NF}'; }
+harb_search
+echo "w_listed=$(harb_listed)" >>"$r"
+"$TT_FAKE" key 28 sleep 1500
+first=$(harb_active)
+harb_search
+"$TT_FAKE" key 108 sleep 600
+echo "w_down=$(prop SelectedResult)" >>"$r"
+"$TT_FAKE" key 28 sleep 1500
+second=$(harb_active)
+echo "w_other=$([ -n "$first" ] && [ -n "$second" ] && [ "$first" != "$second" ] && echo yes || echo "no:$first:$second")" >>"$r"
+for i in 1 2; do [ "$(prop IsOpen)" = "boolean false" ] && break; "$TT_FAKE" key 1 sleep 500; done
+kill "$harbor_extra_pid" 2>/dev/null
+
 # 12. Windows opens the window overview once tick-tock-windows runs (here a
 # stand-in that owns org.ticktock.Windows and logs its calls); until then,
 # as in every step above, it is dimmed in its slot. Right, Right aims it
@@ -920,7 +948,9 @@ check 'b_action=search Applications: Harbormaster$' "Enter did not run the best 
 check 'b_started=[1-9]' "Harbormaster did not start"
 check 'c_best=Tide tables$' "the open window does not rank above its app"
 check 'c_first=Open windows|Tide tables$' "the open windows group is not first"
-check 'c_tide_last=Tide tables active$' "Enter did not switch to the open window"
+check 'c_tide_last=Tide tables active [0-9]*$' "Enter did not switch to the open window"
+check 'w_down=int32 1$' "HS-01: Down from the best match did not stay on the second result"
+check 'w_other=yes' "HS-01: Down and Enter did not switch to another window of the same title"
 check 'c_tide_started=1$' "Enter started a second Tidewatch"
 check 'd_search=.*true' "typing t did not open the overlay"
 check 'd_after_one=.*true,$' "Backspace on the first letter closed the field"
