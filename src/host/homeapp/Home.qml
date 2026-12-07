@@ -114,6 +114,9 @@ Window {
         // start the window is still 0 by 0, and the first pie was laid out
         // into that (clamped to a corner).
         screen: Qt.rect(0, 0, win.screen ? win.screen.width : win.width, win.screen ? win.screen.height : win.height)
+        // The input in use, as the input layer writes it on its controller,
+        // the wrapper below (IN-1): the flip hint reads for it.
+        input: pieInput.input
         onClosed: search.reset()
     }
     // The controls in the pie's place (tick-tock-controls): a level of more
@@ -151,6 +154,9 @@ Window {
     QtObject {
         id: pieInput
         readonly property bool open: pie.open
+        // Written by the input layer (tick-tock-input's PieInputArea, IN-1):
+        // "mouse", "touchpad", "touch", "pen", "keyboard" or "controller".
+        property string input: "mouse"
         // The input layer reads these to pick its "when" rows: without
         // controlActive, scrolling never turns the reel (rule 2.9).
         readonly property bool controlActive: controls.controlActive && !held
@@ -184,6 +190,20 @@ Window {
         }
         function pointerPressed(x: real, y: real) { if (!held) { settle(); controls.pointerPressed(x, y) } }
         function pointerReleased(x: real, y: real) { if (!held) { settle(); controls.pointerReleased(x, y) } }
+        // A touch stroke dropped without a release (a second finger, a hold
+        // lifted, IN-2): the press ends and chooses nothing. Passed on where
+        // the controls and the engine have it.
+        function pointerCancelled() {
+            if (typeof controls.pointerCancelled === "function") {
+                controls.pointerCancelled()
+            } else if (typeof pie.pointerCancelled === "function") {
+                pie.pointerCancelled()
+            }
+        }
+        // Meta tapped with the pie open (tick-tock-input's matrix version 11,
+        // the maintainer's decision of 2026-12-07, HS-18): the whole pie
+        // closes, the search with it (pie.onClosed), from any level.
+        function dismiss() { pie.dismiss() }
         function step(delta: int) { if (!held) { settle(); controls.step(delta) } }
         function select() { if (!held) { settle(); controls.select() } }
         function back() { if (!held) { settle(); controls.back() } }
@@ -219,6 +239,12 @@ Window {
         anchors.fill: parent
         controller: pieInput
         focus: true
+        // Only while a pie is open (IN-15): hidden, the input layer lets go of
+        // a held activate key and forgets the pointer, whichever way the pie
+        // closed. Shown again, it takes the keys back (the search, when it is
+        // up, has them instead).
+        visible: pie.open
+        onVisibleChanged: if (visible && !search.active) forceActiveFocus()
         // Before the input layer sees the key: a letter or number typed into
         // the open pie starts the search (rule 2.44); combinations with Ctrl,
         // Alt or Meta go on to the pie as quick-selects (rule 2.35).
