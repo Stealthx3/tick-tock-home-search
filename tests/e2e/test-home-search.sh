@@ -273,7 +273,7 @@ echo "d_second_esc=$(prop IsOpen)" >>"$r"
 # open global shortcuts are blocked, so this Meta reaches the pie's window.
 meta_at 500 400
 "$TT_FAKE" key 125 sleep 800
-echo "d_meta_closes=$(prop IsOpen),$(prop WindowVisible)" >>"$r"
+echo "d_meta_closes=$(prop IsOpen),$(prop WindowVisible),$(prop PieInput | cut -d' ' -f2)" >>"$r"
 meta_at 500 400
 "$TT_FAKE" type tide sleep 800
 "$TT_FAKE" key 125 sleep 800
@@ -369,6 +369,8 @@ echo "t_tap=$(prop LastAction),$(prop IsOpen)" >>"$r"
 meta_at 500 400
 tap "$(slice_point 'Power actions')"
 echo "t_ring=$(prop Depth),$(prop IsOpen)" >>"$r"
+# The engine is told the input in use (IN-1).
+echo "t_input=$(prop PieInput)" >>"$r"
 "$TT_FAKE" sleep 150 touch-down 0 500 400 touch-frame sleep 1200 touch-up 0 touch-frame sleep 700
 echo "t_hold=$(prop Depth),$(prop IsOpen)" >>"$r"
 tap "$(slice_point 'Power actions')"
@@ -940,7 +942,8 @@ check "d_restored=.*false,.*true,$(grep '^d_aim=' "$home/result" | cut -d= -f2)\
 check "d_esc=.*false,.*true,$(grep '^d_aim=' "$home/result" | cut -d= -f2)\$" "Esc did not bring back the pie with its aim"
 check 'd_aim=.' "the arrow keys aimed nothing"
 check 'd_second_esc=.*false' "a second Esc did not close the pie"
-check 'd_meta_closes=boolean false,' "Meta tapped in the open home pie did not close it (HS-18)"
+check 'd_meta_closes=boolean false,.*,hidden$' "Meta tapped in the open home pie did not close it (HS-18), or the input area stayed shown (IN-15)"
+check 't_input=touch shown$' "the engine was not told the touch screen is the input in use (IN-1)"
 check 'd_meta_closes_search=boolean false,boolean false$' "Meta tapped over the search did not close it (HS-18)"
 check 'e_action=home.table$' "the flick and click did not choose Table"
 check 'f_aim=Power actions$' "the arrow keys did not step to Power actions"

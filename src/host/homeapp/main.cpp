@@ -175,6 +175,7 @@ class HomeHost : public QObject, protected QDBusContext
     Q_PROPERTY(QString Zoom READ zoom)
     Q_PROPERTY(QString Shortcuts READ shortcuts)
     Q_PROPERTY(bool ShortcutsBlocked READ shortcutsBlocked)
+    Q_PROPERTY(QString PieInput READ pieInput)
 
 public:
     HomeHost(QQuickWindow *window, QObject *root)
@@ -288,6 +289,12 @@ public:
     QString shortcuts() const
     {
         return ShortcutOwner().describe();
+    }
+    /// Test hook: the input the engine was told is in use (IN-1), and
+    /// whether the input area is shown ("touch shown").
+    QString pieInput() const
+    {
+        return m_controller->property("input").toString() + (m_input->property("visible").toBool() ? u" shown"_s : u" hidden"_s);
     }
     /// Test hook: whether this app blocks global shortcuts now.
     bool shortcutsBlocked() const
