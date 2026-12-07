@@ -565,10 +565,21 @@ echo "k_call=$(grep '^ShowContextAt' "$h/overview.log")" >>"$r"
 aim() { for i in $(seq 1 10); do [ "$(prop AimedLabel)" = "$1" ] && return; "$TT_FAKE" key 106 sleep 250; done; }
 # 12a0. Table also restarts The Timepiece (the escape hatch), here asked of the
 # stand-in's systemd. Activate is the way the clock's fan runs it.
+# Only a Timepiece that does not answer is restarted, and the Table is shown
+# again once it is back: the stand-in's restart, like a real one, makes KWin
+# leave the desktop, then puts org.ticktock.Timepiece on the bus (LW-04).
+showing() { dbus-send --session --print-reply=literal --dest=org.kde.KWin /KWin org.freedesktop.DBus.Properties.Get \
+    string:org.kde.KWin string:showingDesktop 2>/dev/null | sed 's/^ *variant *//; s/^ *//'; }
 before=$(grep -c '^RestartUnit' "$h/overview.log")
 call Activate string:table >/dev/null
-sleep 0.8
+sleep 3.5
 echo "rt=$(( $(grep -c '^RestartUnit' "$h/overview.log") - before )),$(grep '^RestartUnit' "$h/overview.log" | tail -n 1)" >>"$r"
+echo "rt_table=$(showing)" >>"$r"
+before=$(grep -c '^RestartUnit' "$h/overview.log")
+call Activate string:table >/dev/null
+sleep 3
+echo "rt_alive=$(( $(grep -c '^RestartUnit' "$h/overview.log") - before )),$(showing)" >>"$r"
+dbus-send --session --print-reply --dest=org.kde.KWin /KWin org.kde.KWin.showDesktop boolean:false >/dev/null 2>&1
 # 12a1. Every home slice from every input row KWin can fake (README, "Done
 # when"): a mouse (or touchpad) click, the arrow keys and Enter, and a touch
 # tap. A slice that stays open reports its depth, one that closes the pie
@@ -930,7 +941,7 @@ check 'w_hub=← trip-photos.zip$' "the home hub did not read \"← trip-photos.
 check 'w_back=1,boolean true$' "the home hub did not ask context pies to reopen"
 check 'w_gone=1$' "the hub led back again after ReopenLast refused"
 check 'k_action=home.context at=500,400 input=[a-z]*,boolean false$' "Context did not close the home pie and ask for the context pie at 500,400"
-check 'k_call=ShowContextAt 500 400 [a-z][a-z]*$' "Context did not call org.ticktock.ContextPies ShowContextAt(500, 400, input)"
+check 'k_call=ShowContextAt 500 400 [a-z][a-z]* home=hidden$' "Context did not call org.ticktock.ContextPies ShowContextAt(500, 400, input) after the home window went (LW-02)"
 check 'f_is=boolean true,boolean false$' "IsFavorite did not read the Favorites ring"
 check 'f_add=boolean true,boolean true,FavoriteApps=org.ticktock.Harbormaster,org.ticktock.Tidewatch,org.ticktock.game.Ash$' "SetFavorite did not add the app at the end of the ring in ticktockrc"
 check 'f_menu=1$' "the home menu's Favorites did not show the added app"
@@ -943,7 +954,9 @@ check 'w_call=ShowAppActions org.ticktock.game.Ironwood 500 400$' "Shift+F10 on 
 check 'y_fav=org.ticktock.Harbormaster [0-9]* [0-9]*,app.actions app=org.ticktock.Harbormaster,' "a right-click on Favorites' Harbormaster did not ask for its app-icon pie"
 check 'y_reel=reel,1$' "Shift+F10 on the Games reel did not ask for the app-icon pie of the item at its marker"
 check 'y_back=int32 1,boolean true,3$' "a right-click on a slice that is no app did not go back a level"
-check 'rt=1,RestartUnit app-org.ticktock.Timepiece@autostart.service replace$' "Table did not ask systemd to restart The Timepiece"
+check 'rt=1,RestartUnit app-org.ticktock.Timepiece@autostart.service replace$' "Table did not ask systemd to restart The Timepiece that did not answer"
+check 'rt_table=boolean true$' "the desktop was not shown again after The Timepiece came back (LW-04)"
+check 'rt_alive=0,boolean true$' "Table restarted The Timepiece that answers, or the desktop did not stay shown (LW-04)"
 want='Apps:open2;Windows:windows.overview;Context:home.context;Table:home.table;Power actions:open2;Settings:open2;Music:open1;Favorites:open2;'
 check "sl_mouse=$want\$" "not every home slice works with the mouse"
 check "sl_touch=$want\$" "not every home slice works by touch"
