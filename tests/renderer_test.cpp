@@ -678,6 +678,7 @@ private Q_SLOTS:
             key(Qt::Key_A, u"a"_s);
         }
         QCOMPARE(m_search->property("query").toString().size(), 81);
+        QTRY_COMPARE(overlay->property("morph").toReal(), 1.0);
         auto *field = overlay->findChild<QQuickItem *>(u"field"_s);
         auto *caret = overlay->findChild<QQuickItem *>(u"caret"_s);
         auto *chip = overlay->findChild<QQuickItem *>(u"chip"_s);
