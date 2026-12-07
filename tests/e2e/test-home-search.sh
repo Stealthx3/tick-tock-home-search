@@ -268,6 +268,18 @@ echo "d_esc=$(prop SearchActive),$(prop IsOpen),$(prop AimedLabel)" >>"$r"
 "$TT_FAKE" key 1 sleep 600
 echo "d_second_esc=$(prop IsOpen)" >>"$r"
 
+# 4b. Meta tapped while the home pie is open closes it, and so it does over
+# the search (the maintainer's decision of 2026-12-07, HS-18). While a pie is
+# open global shortcuts are blocked, so this Meta reaches the pie's window.
+meta_at 500 400
+"$TT_FAKE" key 125 sleep 800
+echo "d_meta_closes=$(prop IsOpen),$(prop WindowVisible)" >>"$r"
+meta_at 500 400
+"$TT_FAKE" type tide sleep 800
+"$TT_FAKE" key 125 sleep 800
+echo "d_meta_closes_search=$(prop IsOpen),$(prop SearchActive)" >>"$r"
+for i in 1 2; do [ "$(prop IsOpen)" = "boolean false" ] && break; "$TT_FAKE" key 1 sleep 500; done
+
 # 5. Mouse: a loose flick toward Table, far past the drawn pie (rule 1.12),
 # and a click.
 meta_at 500 400
@@ -928,6 +940,8 @@ check "d_restored=.*false,.*true,$(grep '^d_aim=' "$home/result" | cut -d= -f2)\
 check "d_esc=.*false,.*true,$(grep '^d_aim=' "$home/result" | cut -d= -f2)\$" "Esc did not bring back the pie with its aim"
 check 'd_aim=.' "the arrow keys aimed nothing"
 check 'd_second_esc=.*false' "a second Esc did not close the pie"
+check 'd_meta_closes=boolean false,' "Meta tapped in the open home pie did not close it (HS-18)"
+check 'd_meta_closes_search=boolean false,boolean false$' "Meta tapped over the search did not close it (HS-18)"
 check 'e_action=home.table$' "the flick and click did not choose Table"
 check 'f_aim=Power actions$' "the arrow keys did not step to Power actions"
 check 'f_depth=.* 2$' "Enter did not open the Power actions ring"

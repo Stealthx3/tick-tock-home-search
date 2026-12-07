@@ -64,6 +64,7 @@
 #include <QDBusServiceWatcher>
 #include <QDBusVariant>
 #include <QElapsedTimer>
+#include <QKeyEvent>
 #include <QApplication>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -194,6 +195,34 @@ public:
         connect(m_search, SIGNAL(appContextRequested(QString, qreal, qreal)), this, SLOT(showAppActions(QString, qreal, qreal)));
         connect(root, SIGNAL(appContextRequested(QString, double, double)), this, SLOT(showAppActions(QString, qreal, qreal)));
         connect(root, SIGNAL(contextReopenRequested(double, double)), this, SLOT(reopenContext(qreal, qreal)));
+        // While a pie is open, global shortcuts are blocked (ShortcutOwner),
+        // the KWin script's Meta too: Meta then comes to this window as a
+        // plain key, and is seen here (HS-18).
+        m_window->installEventFilter(this);
+    }
+
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched == m_window && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
+            const auto *key = static_cast<QKeyEvent *>(event);
+            const bool meta = key->key() == Qt::Key_Meta || key->key() == Qt::Key_Super_L || key->key() == Qt::Key_Super_R;
+            if (key->isAutoRepeat()) {
+                return false;
+            }
+            if (event->type() == QEvent::KeyPress) {
+                m_metaArmed = meta; // any other key in between: a combination, not a tap
+            } else if (meta && m_metaArmed) {
+                m_metaArmed = false;
+                // After the input layer has seen the release: if it closed
+                // the pie itself, nothing is left to do.
+                QTimer::singleShot(0, this, [this] {
+                    if (isOpen()) {
+                        closeForMeta();
+                    }
+                });
+            }
+        }
+        return QObject::eventFilter(watched, event);
     }
 
     QString lastSummon() const
@@ -296,24 +325,16 @@ Q_SIGNALS:
 
 public Q_SLOTS:
     /// Meta, from the KWin script, with the pointer position KWin had when
-    /// Meta was pressed (global compositor coordinates).
+    /// Meta was pressed (global compositor coordinates). Meta tapped while the
+    /// home pie or the search is open closes it (the maintainer's decision of
+    /// 2026-12-07, HS-18).
     void SummonAt(int x, int y)
     {
         if (isOpen()) {
-            QMetaObject::invokeMethod(m_controller, "dismiss");
+            closeForMeta();
+            return;
         }
-        m_clock.start();
-        moveTo(QGuiApplication::screenAt(QPoint(x, y)));
-        m_window->show();
-        m_window->requestActivate();
-        const QRect screen = m_window->screen() ? m_window->screen()->geometry() : QRect();
-        const qreal lx = x - screen.x();
-        const qreal ly = y - screen.y();
-        m_lastSummon = u"%1,%2"_s.arg(qRound(lx)).arg(qRound(ly));
-        m_homePoint = QPoint(x, y);
-        // Through the input layer, so the keyboard row's Meta binding decides
-        // the pie mode (tick-tock-input, docs/matrix-data.md).
-        QMetaObject::invokeMethod(m_input, "modifierTapped", Q_ARG(QString, u"Meta"_s), Q_ARG(qreal, lx), Q_ARG(qreal, ly));
+        summonAt(x, y);
     }
 
     /// Test only, and only when TICKTOCK_HOME_TEST_CRASH is set: a real fault
@@ -330,7 +351,7 @@ public Q_SLOTS:
     /// maintainer, 2026-12-04). Returns whether the home pie opened.
     bool SummonFromContext(int x, int y, const QString &targetName)
     {
-        SummonAt(x, y);
+        summonAt(x, y);
         // The engine clears it when the pie closes. An engine without the
         // way back (tick-tock-pie-engine #52) just ignores it.
         m_controller->setProperty("backTarget", targetName);
@@ -350,7 +371,7 @@ public Q_SLOTS:
             sendErrorReply(QDBusError::InvalidArgs, u"no text to search for"_s);
             return false;
         }
-        SummonAt(x, y);
+        summonAt(x, y);
         QVariant ok;
         QMetaObject::invokeMethod(m_root, "startSearch", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, text));
         if (!ok.toBool()) {
@@ -525,6 +546,38 @@ public Q_SLOTS:
     }
 
 private:
+    /// Opens the home pie at (x, y), global compositor coordinates; one that
+    /// is open goes first.
+    void summonAt(int x, int y)
+    {
+        if (isOpen()) {
+            QMetaObject::invokeMethod(m_controller, "dismiss");
+        }
+        m_clock.start();
+        moveTo(QGuiApplication::screenAt(QPoint(x, y)));
+        m_window->show();
+        m_window->requestActivate();
+        const QRect screen = m_window->screen() ? m_window->screen()->geometry() : QRect();
+        const qreal lx = x - screen.x();
+        const qreal ly = y - screen.y();
+        m_lastSummon = u"%1,%2"_s.arg(qRound(lx)).arg(qRound(ly));
+        m_homePoint = QPoint(x, y);
+        // Through the input layer, so the keyboard row's Meta binding decides
+        // the pie mode (tick-tock-input, docs/matrix-data.md).
+        QMetaObject::invokeMethod(m_input, "modifierTapped", Q_ARG(QString, u"Meta"_s), Q_ARG(qreal, lx), Q_ARG(qreal, ly));
+    }
+
+    /// Meta tapped while the home pie or its search is open (HS-18): it
+    /// closes, the search with it, as Esc does twice.
+    void closeForMeta()
+    {
+        qInfo("tick-tock-home: Meta while open: closed");
+        if (searchActive()) {
+            QMetaObject::invokeMethod(m_search, "reset");
+        }
+        QMetaObject::invokeMethod(m_controller, "dismiss");
+    }
+
     // The escape hatch (maintainer, 2026-12-04; plan 7.2): choosing Table also
     // restarts The Timepiece, through systemd so that a hung one goes too.
     // Without the unit (a nested session, a start without systemd) nothing
@@ -883,6 +936,7 @@ private:
 
     QQuickWindow *m_window;
     ShortcutOwner *m_shortcutOwner = nullptr;
+    bool m_metaArmed = false; ///< Meta is down with no other key since (HS-18).
     QObject *m_root;
     QObject *m_controller;
     QObject *m_input;

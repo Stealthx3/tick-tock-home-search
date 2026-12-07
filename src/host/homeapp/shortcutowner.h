@@ -44,7 +44,10 @@ public:
     /// While a pie is open it holds all input (rule 1.11), so its quick-selects
     /// (Meta+P and the others) reach it rather than the desktop's own global
     /// shortcuts (KScreen's Meta+P, KWin's Meta+W, ...): kglobalaccel's
-    /// blockGlobalShortcuts while open. Meta itself is not affected.
+    /// blockGlobalShortcuts while open. That blocks Meta too: the KWin
+    /// script's shortcut does not fire, and Meta comes to the pie's window as
+    /// a plain key, where tick-tock-home sees a tap and closes the pie
+    /// (HomeHost::eventFilter; the maintainer's decision of 2026-12-07).
     void blockGlobalShortcuts(bool block);
     /// Whether global shortcuts are blocked now (for tests: the D-Bus
     /// property ShortcutsBlocked).
