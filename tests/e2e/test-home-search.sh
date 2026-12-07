@@ -101,6 +101,9 @@ cat >"$home/session.sh" <<'SESSION'
 pids=""
 trap 'kill $pids 2>/dev/null' EXIT
 export QT_QPA_PLATFORM=wayland
+# A KDE desktop, as the Tick-Tock session is: kde-mimeapps.list then names the
+# defaults (HS-16: without it Files resolved to Kate).
+export XDG_CURRENT_DESKTOP=KDE
 dbus-update-activation-environment WAYLAND_DISPLAY QT_QPA_PLATFORM XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME 2>/dev/null
 h="$TT_HOME"; r="$h/result"
 prop() {
@@ -217,6 +220,9 @@ echo "a_summon=$(prop LastSummon)" >>"$r"
 echo "a_shape=$(prop PieShape)" >>"$r"
 echo "a_open=$(prop IsOpen)" >>"$r"
 call SliceLabels | tr '\n' '|' | sed 's/^/a_slices=/; s/$/\n/' >>"$r"
+# Apps > Files opens the session's file manager: Dolphin where it is installed.
+files=$(call Menu | tr -d ' \n' | grep -o '"id":"files".\{0,200\}' | grep -o '"app":"[^"]*"' | head -n 1 | cut -d'"' -f4)
+if [ -e /usr/share/applications/org.kde.dolphin.desktop ]; then echo "a_files=$files" >>"$r"; else echo "a_files=no-dolphin" >>"$r"; fi
 
 # 2. Typing swaps the pie for the overlay; KRunner's results, grouped; Enter
 # launches the best match.
@@ -877,6 +883,7 @@ check 'a_summon=500,400$' "Meta did not open the home pie at the pointer (500,40
 check 'z_left=0$' "processes of this run outlived it"
 check 'a_retry=0$' "the first Meta did not open the home pie without a retry"
 check 'a_open=.*true' "Meta did not open the home pie"
+check 'a_files=\(org.kde.dolphin\|no-dolphin\)$' "Apps > Files is not the session's file manager, Dolphin (HS-16)"
 check 'a_shape=full [0-9.]* 500,400 hub' "the first home pie was not drawn whole at the pointer (500,400)"
 check 'o_moved=,renamed,FavoriteApps=org.ticktock.Harbormaster,org.ticktock.Tidewatch$' "the old tick-tock-homerc was not moved into ticktockrc [Home]"
 check 'q_open=boolean true,boolean true,boolean true,booleantrue$' "an open home pie does not own org.ticktock.ActivePie"
