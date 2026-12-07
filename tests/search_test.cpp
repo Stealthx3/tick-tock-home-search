@@ -321,6 +321,16 @@ private Q_SLOTS:
         QCOMPARE(b.best()->text, std::string("Chart"));
     }
 
+    // HS-11: "é" is a prefix of "Écran", and a letter of a word before the
+    // query makes it no word start.
+    void matchingBeyondAscii()
+    {
+        const Arrangement a = arrange({app("Paramètres", "x.params", 100, 0), app("Écran", "x.ecran", 100, 1)}, "é");
+        QCOMPARE(a.best()->text, std::string("Écran"));
+        const Arrangement b = arrange({app("Résumé", "x.resume", 100, 0), app("Le sumé", "x.le", 100, 1)}, "sumé");
+        QCOMPARE(b.best()->text, std::string("Le sumé"));
+    }
+
     // ---- the field and its keys ----
 
     void typingAndBackToThePie()
@@ -367,6 +377,18 @@ private Q_SLOTS:
         QVERIFY(s.active());
         // ...and on the empty field brings back the pie.
         QCOMPARE(s.key({Key::Backspace, {}}).kind, Outcome::RestorePie);
+    }
+
+    // LW-42: an app's actions from the global shortcuts runner are listed
+    // with the apps, not under Settings.
+    void shortcutActionsAreApps()
+    {
+        QCOMPARE(sourceOfRunner("krunner_keys", "Global Shortcuts"), Source::Apps);
+        const Arrangement a = arrange({krunner("krunner_keys", "Global Shortcuts", "Open New Window - Konsole", 30, 0.5, 0),
+                                       krunner("krunner_systemsettings", "System Settings", "Keyboard", 30, 0.4, 1)},
+                                      "open");
+        QCOMPARE(a.groups.front().source, Source::Apps);
+        QCOMPARE(a.groups.front().results.front().text, std::string("Open New Window - Konsole"));
     }
 
     void enterRunsTheBestMatch()
@@ -435,6 +457,9 @@ private Q_SLOTS:
         const Outcome run = s.key({Key::Enter, {}});
         QCOMPARE(run.kind, Outcome::Run);
         QCOMPARE(run.action, 1);
+        // A click on an action button runs that one (rule 2.46).
+        QCOMPARE(s.activateAction(5).kind, Outcome::None);
+        QCOMPARE(s.activateAction(1).action, 1);
         s.key({Key::Left, {}});
         QCOMPARE(s.actionIndex(), 0);
         s.key({Key::Left, {}});
@@ -453,6 +478,47 @@ private Q_SLOTS:
         QCOMPARE(click.kind, Outcome::Run);
         QCOMPARE(click.result->text, std::string("Key Bindings"));
         QCOMPARE(s.activate(5, 0).kind, Outcome::None);
+    }
+
+    // HS-01: several windows with one title (three Konsoles, two Dolphins on
+    // one folder) each stay reachable with Up and Down, and new results keep
+    // the same one selected, with KRunner's ids and without them.
+    void equalResultsStayReachable()
+    {
+        for (const bool withIds : {true, false}) {
+            std::vector<Result> ranked;
+            for (int i = 0; i < 3; ++i) {
+                Result w = window("Harbor charts", "org.ticktock.Harbormaster", 30, i);
+                w.subtext = "Activate running window on Desktop 1";
+                if (withIds) {
+                    w.id = "windows_0_{" + std::to_string(i) + "}";
+                }
+                ranked.push_back(w);
+            }
+            ranked.push_back(app("Harbormaster", "org.ticktock.Harbormaster", 100, 3));
+            const Arrangement a = arrange(ranked, "harb");
+            SearchSession s;
+            s.start("harb");
+            s.setArrangement(a);
+            QCOMPARE(s.selectedIndex(), 0);
+            QCOMPARE(s.key({Key::Down, {}}).kind, Outcome::Moved);
+            s.setArrangement(a); // KRunner answers again
+            QCOMPARE(s.selectedIndex(), 1);
+            s.key({Key::Down, {}});
+            s.setArrangement(a);
+            QCOMPARE(s.selectedIndex(), 2);
+            const Outcome o = s.key({Key::Enter, {}});
+            QCOMPARE(o.kind, Outcome::Run);
+            QCOMPARE(o.result->sourceRow, 2); // the third window, not the first
+            if (withIds) {
+                QCOMPARE(o.result->id, std::string("windows_0_{2}"));
+                // The windows come back in another order: the same window
+                // stays selected, wherever it is now.
+                std::vector<Result> turned = {ranked[2], ranked[0], ranked[1], ranked[3]};
+                s.setArrangement(arrange(turned, "harb"));
+                QCOMPARE(s.selected()->id, std::string("windows_0_{2}"));
+            }
+        }
     }
 };
 

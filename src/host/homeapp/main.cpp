@@ -64,6 +64,7 @@
 #include <QDBusServiceWatcher>
 #include <QDBusVariant>
 #include <QElapsedTimer>
+#include <QKeyEvent>
 #include <QApplication>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -166,6 +167,7 @@ class HomeHost : public QObject, protected QDBusContext
     Q_PROPERTY(QString Query READ query)
     Q_PROPERTY(QString BestMatch READ bestMatch)
     Q_PROPERTY(QString Results READ results)
+    Q_PROPERTY(int SelectedResult READ selectedResult)
     Q_PROPERTY(QString AimedLabel READ aimedLabel)
     Q_PROPERTY(QString HubDescription READ hubDescription)
     Q_PROPERTY(int Depth READ depth)
@@ -174,6 +176,7 @@ class HomeHost : public QObject, protected QDBusContext
     Q_PROPERTY(QString Zoom READ zoom)
     Q_PROPERTY(QString Shortcuts READ shortcuts)
     Q_PROPERTY(bool ShortcutsBlocked READ shortcutsBlocked)
+    Q_PROPERTY(QString PieInput READ pieInput)
 
 public:
     HomeHost(QQuickWindow *window, QObject *root)
@@ -194,6 +197,34 @@ public:
         connect(m_search, SIGNAL(appContextRequested(QString, qreal, qreal)), this, SLOT(showAppActions(QString, qreal, qreal)));
         connect(root, SIGNAL(appContextRequested(QString, double, double)), this, SLOT(showAppActions(QString, qreal, qreal)));
         connect(root, SIGNAL(contextReopenRequested(double, double)), this, SLOT(reopenContext(qreal, qreal)));
+        // While a pie is open, global shortcuts are blocked (ShortcutOwner),
+        // the KWin script's Meta too: Meta then comes to this window as a
+        // plain key, and is seen here (HS-18).
+        m_window->installEventFilter(this);
+    }
+
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched == m_window && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
+            const auto *key = static_cast<QKeyEvent *>(event);
+            const bool meta = key->key() == Qt::Key_Meta || key->key() == Qt::Key_Super_L || key->key() == Qt::Key_Super_R;
+            if (key->isAutoRepeat()) {
+                return false;
+            }
+            if (event->type() == QEvent::KeyPress) {
+                m_metaArmed = meta; // any other key in between: a combination, not a tap
+            } else if (meta && m_metaArmed) {
+                m_metaArmed = false;
+                // After the input layer has seen the release: if it closed
+                // the pie itself, nothing is left to do.
+                QTimer::singleShot(0, this, [this] {
+                    if (isOpen()) {
+                        closeForMeta();
+                    }
+                });
+            }
+        }
+        return QObject::eventFilter(watched, event);
     }
 
     QString lastSummon() const
@@ -237,6 +268,11 @@ public:
         QMetaObject::invokeMethod(m_search, "describe", Q_RETURN_ARG(QString, out));
         return out;
     }
+    /// Test hook: the selected result's line in Results, counted from 0 (-1: none).
+    int selectedResult() const
+    {
+        return m_search->property("selectedIndex").toInt();
+    }
     QString aimedLabel() const
     {
         return m_controller->property("aimedIndex").toInt() >= 0 ? m_controller->property("hubLabel").toString() : QString();
@@ -260,6 +296,12 @@ public:
     {
         return ShortcutOwner().describe();
     }
+    /// Test hook: the input the engine was told is in use (IN-1), and
+    /// whether the input area is shown ("touch shown").
+    QString pieInput() const
+    {
+        return m_controller->property("input").toString() + (m_input->property("visible").toBool() ? u" shown"_s : u" hidden"_s);
+    }
     /// Test hook: whether this app blocks global shortcuts now.
     bool shortcutsBlocked() const
     {
@@ -268,6 +310,17 @@ public:
     void setShortcutOwner(ShortcutOwner *owner)
     {
         m_shortcutOwner = owner;
+    }
+    /// Builds the home menu once at start, while nobody waits (HS-13): the
+    /// first look at the apps (KService's cache), their icons (the icon
+    /// theme's index), the activity history and the settings modules made the
+    /// first Meta three to four times slower than the ones after it.
+    void prewarm()
+    {
+        QElapsedTimer clock;
+        clock.start();
+        const std::string json = ticktock::pieengine::writeMenu(currentHomeMenu(), false);
+        qInfo("tick-tock-home: home menu ready in %lld ms (%zu bytes)", clock.elapsed(), json.size());
     }
     /// Test hook: the open pie's remembered-zoom key and its zoom ("home 1.25").
     QString zoom() const
@@ -296,24 +349,16 @@ Q_SIGNALS:
 
 public Q_SLOTS:
     /// Meta, from the KWin script, with the pointer position KWin had when
-    /// Meta was pressed (global compositor coordinates).
+    /// Meta was pressed (global compositor coordinates). Meta tapped while the
+    /// home pie or the search is open closes it (the maintainer's decision of
+    /// 2026-12-07, HS-18).
     void SummonAt(int x, int y)
     {
         if (isOpen()) {
-            QMetaObject::invokeMethod(m_controller, "dismiss");
+            closeForMeta();
+            return;
         }
-        m_clock.start();
-        moveTo(QGuiApplication::screenAt(QPoint(x, y)));
-        m_window->show();
-        m_window->requestActivate();
-        const QRect screen = m_window->screen() ? m_window->screen()->geometry() : QRect();
-        const qreal lx = x - screen.x();
-        const qreal ly = y - screen.y();
-        m_lastSummon = u"%1,%2"_s.arg(qRound(lx)).arg(qRound(ly));
-        m_homePoint = QPoint(x, y);
-        // Through the input layer, so the keyboard row's Meta binding decides
-        // the pie mode (tick-tock-input, docs/matrix-data.md).
-        QMetaObject::invokeMethod(m_input, "modifierTapped", Q_ARG(QString, u"Meta"_s), Q_ARG(qreal, lx), Q_ARG(qreal, ly));
+        summonAt(x, y);
     }
 
     /// Test only, and only when TICKTOCK_HOME_TEST_CRASH is set: a real fault
@@ -330,7 +375,7 @@ public Q_SLOTS:
     /// maintainer, 2026-12-04). Returns whether the home pie opened.
     bool SummonFromContext(int x, int y, const QString &targetName)
     {
-        SummonAt(x, y);
+        summonAt(x, y);
         // The engine clears it when the pie closes. An engine without the
         // way back (tick-tock-pie-engine #52) just ignores it.
         m_controller->setProperty("backTarget", targetName);
@@ -350,7 +395,7 @@ public Q_SLOTS:
             sendErrorReply(QDBusError::InvalidArgs, u"no text to search for"_s);
             return false;
         }
-        SummonAt(x, y);
+        summonAt(x, y);
         QVariant ok;
         QMetaObject::invokeMethod(m_root, "startSearch", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, text));
         if (!ok.toBool()) {
@@ -525,10 +570,80 @@ public Q_SLOTS:
     }
 
 private:
+    /// Opens the home pie at (x, y), global compositor coordinates; one that
+    /// is open goes first.
+    void summonAt(int x, int y)
+    {
+        if (isOpen()) {
+            QMetaObject::invokeMethod(m_controller, "dismiss");
+        }
+        m_clock.start();
+        moveTo(QGuiApplication::screenAt(QPoint(x, y)));
+        m_window->show();
+        m_window->requestActivate();
+        const QRect screen = m_window->screen() ? m_window->screen()->geometry() : QRect();
+        const qreal lx = x - screen.x();
+        const qreal ly = y - screen.y();
+        m_lastSummon = u"%1,%2"_s.arg(qRound(lx)).arg(qRound(ly));
+        m_homePoint = QPoint(x, y);
+        // Through the input layer, so the keyboard row's Meta binding decides
+        // the pie mode (tick-tock-input, docs/matrix-data.md).
+        QMetaObject::invokeMethod(m_input, "modifierTapped", Q_ARG(QString, u"Meta"_s), Q_ARG(qreal, lx), Q_ARG(qreal, ly));
+    }
+
+    /// Meta tapped while the home pie or its search is open (HS-18): it
+    /// closes, the search with it, as Esc does twice.
+    void closeForMeta()
+    {
+        qInfo("tick-tock-home: Meta while open: closed");
+        if (searchActive()) {
+            QMetaObject::invokeMethod(m_search, "reset");
+        }
+        QMetaObject::invokeMethod(m_controller, "dismiss");
+    }
+
     // The escape hatch (maintainer, 2026-12-04; plan 7.2): choosing Table also
-    // restarts The Timepiece, through systemd so that a hung one goes too.
+    // restarts The Timepiece, through systemd so that a hung one goes too, but
+    // only one that does not answer (LW-04): a restarted Timepiece maps its
+    // window, and KWin then leaves the desktop it was just asked to show.
+    // When it is restarted, the desktop is shown again once it is back.
     // Without the unit (a nested session, a start without systemd) nothing
     // happens.
+    void restartTimepieceIfHung()
+    {
+        const QString service = u"org.ticktock.Timepiece"_s;
+        // A property, answered on The Timepiece's own thread: a hung one
+        // does not answer it (D-Bus's own Ping would still be answered).
+        QDBusMessage get = QDBusMessage::createMethodCall(service, u"/Timepiece"_s, u"org.freedesktop.DBus.Properties"_s, u"Get"_s);
+        get << service << u"Presence"_s;
+        auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(get, 2000), this);
+        connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, service](QDBusPendingCallWatcher *w) {
+            w->deleteLater();
+            if (!w->isError()) {
+                qInfo("tick-tock-home: The Timepiece answers: not restarted");
+                return;
+            }
+            qInfo("tick-tock-home: The Timepiece does not answer (%s)", qPrintable(w->error().message()));
+            // Shown again once it is back on the bus and has had time to map
+            // its window (KWin leaves the desktop then); given up after 15 s.
+            auto *back = new QDBusServiceWatcher(service, QDBusConnection::sessionBus(), QDBusServiceWatcher::WatchForRegistration, this);
+            connect(back, &QDBusServiceWatcher::serviceRegistered, this, [this, back] {
+                back->deleteLater();
+                QTimer::singleShot(1000, this, [this] {
+                    qInfo("tick-tock-home: The Timepiece is back: the Table again");
+                    showDesktop();
+                });
+            });
+            QTimer::singleShot(15000, back, &QObject::deleteLater);
+            restartTimepiece();
+        });
+    }
+    void showDesktop()
+    {
+        QDBusMessage call = QDBusMessage::createMethodCall(u"org.kde.KWin"_s, u"/KWin"_s, u"org.kde.KWin"_s, u"showDesktop"_s);
+        call << true;
+        QDBusConnection::sessionBus().asyncCall(call);
+    }
     void restartTimepiece()
     {
         const QString unit = u"app-org.ticktock.Timepiece@autostart.service"_s;
@@ -619,6 +734,12 @@ private Q_SLOTS:
             // nothing there that gives a menu, nothing opens.
             const QString input = m_input->property("activeInput").toString();
             m_lastAction += u" at=%1,%2 input=%3"_s.arg(m_homePoint.x()).arg(m_homePoint.y()).arg(input);
+            // The home pie's own full-screen window is still up while it
+            // closes, and the context pies would find it at that spot (LW-02):
+            // it goes first, and the compositor has seen it go (a round trip)
+            // before they look.
+            m_window->hide();
+            QGuiApplication::sync();
             QDBusMessage call = QDBusMessage::createMethodCall(u"org.ticktock.ContextPies"_s, u"/ContextPies"_s, u"org.ticktock.ContextPies"_s,
                                                                u"ShowContextAt"_s);
             call << m_homePoint.x() << m_homePoint.y() << input;
@@ -633,10 +754,8 @@ private Q_SLOTS:
         } else if (type == QLatin1String(actions::ShowTable)) {
             // Interpretation: until tick-tock-table exists, the Table is
             // Plasma's desktop, and KWin shows it.
-            QDBusMessage call = QDBusMessage::createMethodCall(u"org.kde.KWin"_s, u"/KWin"_s, u"org.kde.KWin"_s, u"showDesktop"_s);
-            call << true;
-            QDBusConnection::sessionBus().asyncCall(call);
-            restartTimepiece(); // after, so it happens behind the Table
+            showDesktop();
+            restartTimepieceIfHung(); // after, so it happens behind the Table
         } else if (type.startsWith("power."_L1)) {
             if (m_dryRun) {
                 qInfo("tick-tock-home: TICKTOCK_HOME_DRY_RUN: %s not run", qPrintable(type));
@@ -883,6 +1002,7 @@ private:
 
     QQuickWindow *m_window;
     ShortcutOwner *m_shortcutOwner = nullptr;
+    bool m_metaArmed = false; ///< Meta is down with no other key since (HS-18).
     QObject *m_root;
     QObject *m_controller;
     QObject *m_input;
@@ -1012,6 +1132,7 @@ int main(int argc, char **argv)
     QObject *controller = window->property("controller").value<QObject *>();
     shortcuts.watchPie(controller, window->property("search").value<QObject *>());
     host.setShortcutOwner(&shortcuts);
+    QTimer::singleShot(300, &host, &HomeHost::prewarm);
     QDBusServiceWatcher watcher(u"org.kde.plasmashell"_s, bus, QDBusServiceWatcher::WatchForRegistration);
     watcher.addWatchedService(u"org.kde.kglobalaccel"_s);
     QTimer retake;

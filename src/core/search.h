@@ -55,7 +55,10 @@ struct Result {
     std::string category; ///< KRunner's category name.
     double categoryRelevance = 0;
     double relevance = 0;
-    int sourceRow = -1; ///< Row in KRunner's model, or index into the menu results.
+    int sourceRow = -1; ///< Row in KRunner's model when it was read (it can move since: run by `id`), or index into the menu results.
+    /// What names this result across arrangements: KRunner's match id, a
+    /// slice's id path, an app's desktop id; empty for the web row.
+    std::string id;
     std::string appId; ///< Apps: their own desktop id. Windows: the owning app's.
     std::vector<std::string> actions; ///< Labels of the result's own actions (rule 2.46).
     std::vector<std::string> actionIcons; ///< Their icon names, in the same order.
@@ -178,7 +181,9 @@ public:
 
     /// New results for the current query. The selection stays on the best
     /// match until the person moves it; after that it follows the same result
-    /// if it is still there.
+    /// if it is still there: the same `id` (or, without one, the same source,
+    /// text and subtext), and among equal results the same occurrence, so
+    /// several windows with one title each stay reachable.
     void setArrangement(Arrangement arrangement);
     const Arrangement &arrangement() const
     {
@@ -188,6 +193,9 @@ public:
     Outcome key(const Key &key);
     /// A click on a row (pointer input): select it and run it.
     Outcome activate(std::size_t group, std::size_t row);
+    /// A click on one of the selected row's action buttons, or its press
+    /// action for a screen reader: run that action.
+    Outcome activateAction(int action);
 
     std::size_t selectedGroup() const
     {
@@ -206,6 +214,8 @@ public:
         return m_action;
     }
     const Result *selected() const;
+    /// The selected row counted through every group, best first (-1: none).
+    int selectedIndex() const;
 
 private:
     Outcome runSelected();

@@ -6,6 +6,8 @@
 // none), so it checks what the overlay adds itself: the shell's own slices,
 // the keys, the quick-select hand-off and the drawing of groups.
 
+#include <algorithm>
+
 #include <homemenu.h>
 #include <menuformat.h>
 
@@ -19,6 +21,13 @@
 #include <QStandardPaths>
 #include <QQmlEngine>
 #include <QAccessible>
+#include <QColor>
+#include <QAbstractItemModel>
+#include <QPointer>
+#include <QTimer>
+
+#include <KPluginMetaData>
+#include <KRunner/RunnerManager>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSignalSpy>
@@ -26,6 +35,17 @@
 
 using namespace ticktock::homesearch;
 using namespace Qt::StringLiterals;
+
+namespace
+{
+QStringList announced;
+void recordAnnouncements(QAccessibleEvent *event)
+{
+    if (event->type() == QAccessible::Announcement) {
+        announced << static_cast<QAccessibleAnnouncementEvent *>(event)->message();
+    }
+}
+} // namespace
 
 class RendererTest : public QObject
 {
@@ -37,9 +57,59 @@ class RendererTest : public QObject
 
     bool key(int k, const QString &text = QString(), int mods = 0)
     {
+        return keyTo(m_search, k, text, mods);
+    }
+    static bool keyTo(QObject *search, int k, const QString &text = QString(), int mods = 0)
+    {
         bool handled = false;
-        QMetaObject::invokeMethod(m_search, "keyPressed", Q_RETURN_ARG(bool, handled), Q_ARG(int, k), Q_ARG(QString, text), Q_ARG(int, mods));
+        QMetaObject::invokeMethod(search, "keyPressed", Q_RETURN_ARG(bool, handled), Q_ARG(int, k), Q_ARG(QString, text), Q_ARG(int, mods));
         return handled;
+    }
+
+    // An overlay whose KRunner has only the test runner (tests/fakerunner):
+    // the system's runners answer nothing, so the rows are known and stay.
+    struct Isolated {
+        std::unique_ptr<QObject> root;
+        QObject *search = nullptr;
+        QQuickItem *overlay = nullptr;
+        QAbstractItemModel *model = nullptr;
+    };
+    bool isolated(Isolated &out)
+    {
+        QQmlComponent c(&m_engine);
+        c.setData(R"(
+            import QtQuick
+            import org.ticktock.homesearch
+            Item {
+                width: 1280; height: 800
+                property alias search: search
+                property alias overlay: overlay
+                SearchController { id: search }
+                SearchOverlay { id: overlay; anchors.fill: parent; controller: search; hubX: 500; hubY: 400; motionScale: 0 }
+            })",
+                  QUrl());
+        out.root.reset(c.create());
+        if (!out.root) {
+            qWarning("%s", qPrintable(c.errorString()));
+            return false;
+        }
+        out.search = out.root->property("search").value<QObject *>();
+        out.overlay = out.root->property("overlay").value<QQuickItem *>();
+        out.search->setProperty("shellMenu", m_search->property("shellMenu"));
+        QObject *model = nullptr;
+        QMetaObject::invokeMethod(out.search, "resultsModel", Q_RETURN_ARG(QObject *, model));
+        out.model = qobject_cast<QAbstractItemModel *>(model);
+        if (!out.model) {
+            return false;
+        }
+        // A child of the model: it goes with it, whoever deletes it first.
+        auto *manager = new KRunner::RunnerManager(model);
+        manager->setAllowedRunners({u"ticktock_fakerunner"_s});
+        if (!manager->loadRunner(KPluginMetaData(QStringLiteral(FAKE_RUNNER)))) {
+            qWarning("the test runner did not load from %s", FAKE_RUNNER);
+            return false;
+        }
+        return model->setProperty("runnerManager", QVariant::fromValue(manager));
     }
 
 private Q_SLOTS:
@@ -161,8 +231,127 @@ private Q_SLOTS:
         QVERIFY2(seen[QAccessible::List].contains(QStringLiteral("Results")), "the list has no role and name");
         QVERIFY2(seen[QAccessible::Grouping].contains(QStringLiteral("Home pie")), "the section has no role and name");
         QVERIFY2(seen[QAccessible::ListItem].contains(QStringLiteral("Table")), "the row has no role and name");
+        QVERIFY2(seen[QAccessible::Button].contains(QStringLiteral("Back to the pie")), "the hub button has no role and name");
+        // HS-04: the field keeps the focus, so a move of the selection is
+        // announced: the row's name and its place.
+        announced.clear();
+        const QAccessible::UpdateHandler previous = QAccessible::installUpdateHandler(recordAnnouncements);
+        QMetaObject::invokeMethod(m_search, "reset");
+        QMetaObject::invokeMethod(m_search, "start", Q_ARG(QString, QStringLiteral("s")), Q_ARG(QString, QString()), Q_ARG(QString, QString()));
+        QTRY_VERIFY(m_search->property("resultCount").toInt() >= 2);
+        QVERIFY(key(Qt::Key_Down));
+        QVERIFY(m_search->property("selectedIndex").toInt() >= 1);
+        // KRunner's runners may still answer and move the row: what is
+        // announced is the selection as it is now.
+        auto selectedNow = [this] {
+            const QVariantList groups = m_search->property("groups").toList();
+            const QVariantMap row = groups.at(m_search->property("selectedGroup").toInt()).toMap().value(u"rows"_s).toList().at(m_search->property("selectedRow").toInt()).toMap();
+            return std::make_pair(row.value(u"text"_s).toString(), m_search->property("selectedIndex").toInt() + 1);
+        };
+        QTRY_VERIFY(std::any_of(announced.cbegin(), announced.cend(), [&](const QString &a) {
+            const auto [text, place] = selectedNow();
+            return a.startsWith(text) && a.contains(u", %1 of "_s.arg(place));
+        }));
+        QAccessible::installUpdateHandler(previous);
         rootItem->setParentItem(nullptr);
         QMetaObject::invokeMethod(m_search, "reset");
+    }
+
+    // HS-03 and LW-26: Up and Down move the selection without building any
+    // row again, and only the selected row is lit (the best match until the
+    // selection moves).
+    void selectionMovesWithoutNewRows()
+    {
+        Isolated t;
+        QVERIFY(isolated(t));
+        QMetaObject::invokeMethod(t.search, "start", Q_ARG(QString, u"s"_s), Q_ARG(QString, QString()), Q_ARG(QString, QString()),
+                                  Q_ARG(QStringList, QStringList()));
+        QTRY_VERIFY(t.search->property("resultCount").toInt() >= 3);
+        QTest::qWait(300); // the shell's slices and any late answer
+        // Delegates hang in the item tree (their QObject parent is not the overlay).
+        auto rows = [&] {
+            QList<QQuickItem *> out;
+            auto walk = [&](auto &&self, QQuickItem *item) -> void {
+                if (item->objectName() == u"resultRow"_s) {
+                    out << item;
+                }
+                for (QQuickItem *child : item->childItems()) {
+                    self(self, child);
+                }
+            };
+            walk(walk, t.overlay);
+            return out;
+        };
+        auto lit = [&] {
+            QList<QQuickItem *> out;
+            for (QQuickItem *i : rows()) {
+                if (i->property("color").value<QColor>().alphaF() > 0) {
+                    out << i;
+                }
+            }
+            return out;
+        };
+        const QList<QQuickItem *> before = rows();
+        QVERIFY(before.size() >= 3);
+        QList<QPointer<QQuickItem>> kept;
+        for (QQuickItem *i : before) {
+            kept << i;
+        }
+        QTRY_COMPARE(lit().size(), 1);
+        QVERIFY(lit().first()->property("selected").toBool());
+        QCOMPARE(t.search->property("selectedIndex").toInt(), 0);
+        for (int n = 1; n <= 2; ++n) {
+            QVERIFY(keyTo(t.search, Qt::Key_Down));
+            QCOMPARE(t.search->property("selectedIndex").toInt(), n);
+            QCOMPARE(lit().size(), 1); // LW-26: one lit row, the selected one
+            QVERIFY(lit().first()->property("selected").toBool());
+        }
+        QVERIFY(keyTo(t.search, Qt::Key_Up));
+        QCOMPARE(t.search->property("selectedIndex").toInt(), 1);
+        for (const QPointer<QQuickItem> &i : kept) {
+            QVERIFY2(i, "a row was built again for a move of the selection");
+        }
+        QCOMPARE(rows().size(), before.size());
+    }
+
+    // HS-02: KRunner's rows move while the list shown is still the earlier
+    // one (it follows 20 ms later): Enter runs the result shown as selected,
+    // never whatever is at its old row now.
+    void enterRunsTheShownResultWhileKRunnerAnswers()
+    {
+        Isolated t;
+        QVERIFY(isolated(t));
+        qApp->setProperty("fakeRunnerRan", QVariant());
+        QSignalSpy ran(t.search, SIGNAL(ran(QString, QString)));
+        bool pressed = false;
+        QString modelTopAtEnter;
+        QString shownAtEnter;
+        auto onModelChange = [&] {
+            if (pressed || t.model->rowCount() < 2) {
+                return;
+            }
+            pressed = true;
+            // After the controller has only scheduled its rebuild.
+            QTimer::singleShot(0, t.search, [&] {
+                modelTopAtEnter = t.model->index(0, 0).data().toString();
+                shownAtEnter = t.search->property("bestText").toString();
+                keyTo(t.search, Qt::Key_Return);
+            });
+        };
+        connect(t.model, &QAbstractItemModel::rowsInserted, this, onModelChange);
+        connect(t.model, &QAbstractItemModel::layoutChanged, this, onModelChange);
+        connect(t.model, &QAbstractItemModel::modelReset, this, onModelChange);
+        QMetaObject::invokeMethod(t.search, "start", Q_ARG(QString, u"qqtest"_s), Q_ARG(QString, QString()), Q_ARG(QString, QString()),
+                                  Q_ARG(QStringList, QStringList()));
+        QTRY_COMPARE(t.search->property("bestText").toString(), u"qqtest alpha"_s);
+        QTRY_VERIFY_WITH_TIMEOUT(pressed, 5000);
+        QTRY_COMPARE(ran.size(), 1);
+        // The race really happened: zulu had taken the model's first row.
+        QCOMPARE(modelTopAtEnter, u"qqtest zulu"_s);
+        QCOMPARE(shownAtEnter, u"qqtest alpha"_s);
+        QCOMPARE(qApp->property("fakeRunnerRan").toString(), u"qqtest alpha"_s);
+        QCOMPARE(ran.first().at(1).toString(), u"qqtest alpha"_s);
+        t.root.reset();
     }
 
     void backspaceAndEscBringBackThePie()

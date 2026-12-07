@@ -301,6 +301,18 @@ echo "d_esc=$(prop SearchActive),$(prop IsOpen),$(prop AimedLabel)" >>"$r"
 "$TT_FAKE" key 1 sleep 600
 echo "d_second_esc=$(prop IsOpen)" >>"$r"
 
+# 4b. Meta tapped while the home pie is open closes it, and so it does over
+# the search (the maintainer's decision of 2026-12-07, HS-18). While a pie is
+# open global shortcuts are blocked, so this Meta reaches the pie's window.
+meta_at 500 400
+"$TT_FAKE" key 125 sleep 800
+echo "d_meta_closes=$(prop IsOpen),$(prop WindowVisible),$(prop PieInput | cut -d' ' -f2)" >>"$r"
+meta_at 500 400
+"$TT_FAKE" type tide sleep 800
+"$TT_FAKE" key 125 sleep 800
+echo "d_meta_closes_search=$(prop IsOpen),$(prop SearchActive)" >>"$r"
+for i in 1 2; do [ "$(prop IsOpen)" = "boolean false" ] && break; "$TT_FAKE" key 1 sleep 500; done
+
 # 5. Mouse: a loose flick toward Table, far past the drawn pie (rule 1.12),
 # and a click.
 meta_at 500 400
@@ -311,6 +323,15 @@ for d in 60 120 200 320; do path="$path move $(along "$angle" 500 400 "$d") slee
 echo "e_table_direction=$angle" >>"$r"
 echo "e_action=$(prop LastAction)" >>"$r"
 echo "e_open=$(prop IsOpen)" >>"$r"
+
+# 5b. The first Meta after start is not much slower than the next ones
+# (HS-13): the app's own "N ms after Meta" lines, the first against the median
+# of the next three, with 40 ms to spare for a loaded machine.
+grep -o '[0-9]* ms after Meta' "$h/app.log" | head -n 4 | awk '{print $1}' | tr '\n' ' ' | {
+    read -r first a b c
+    median=$(printf '%s\n' "$a" "$b" "$c" | sort -n | sed -n 2p)
+    echo "a_first_meta=$first,$median,$([ -n "$first" ] && [ -n "$median" ] && [ "$((first * 2))" -le "$((median * 3 + 80))" ] && echo ok || echo slow)" >>"$r"
+}
 
 # 6. Keyboard: the arrow keys step around the ring (dimmed slices are
 # skipped: Apps, Table, Power actions), Enter opens Power actions as a child
@@ -390,6 +411,8 @@ echo "t_tap=$(prop LastAction),$(prop IsOpen)" >>"$r"
 meta_at 500 400
 tap "$(slice_point 'Power actions')"
 echo "t_ring=$(prop Depth),$(prop IsOpen)" >>"$r"
+# The engine is told the input in use (IN-1).
+echo "t_input=$(prop PieInput)" >>"$r"
 "$TT_FAKE" sleep 150 touch-down 0 500 400 touch-frame sleep 1200 touch-up 0 touch-frame sleep 700
 echo "t_hold=$(prop Depth),$(prop IsOpen)" >>"$r"
 tap "$(slice_point 'Power actions')"
@@ -519,6 +542,34 @@ else
     echo "n_recent=skipped" >>"$r"
 fi
 
+# 11b. HS-01: windows with one title each stay reachable from the keyboard. A
+# second "Harbor charts" window of its own makes sure there are two or more;
+# Enter on the best match switches to one, then Down and Enter to another.
+"$TT_TESTWIN" "Harbor charts" "$h/windows.log" org.ticktock.Harbormaster >"$h/harbor-extra.log" 2>&1 &
+harbor_extra_pid=$!
+sleep 1.5
+harb_listed() { dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.freedesktop.DBus.Properties.Get \
+    string:org.ticktock.Home string:Results 2>/dev/null | grep -c 'Harbor charts'; }
+harb_search() {
+    meta_at 500 400
+    "$TT_FAKE" type harb sleep 1500
+    for i in $(seq 1 40); do [ "$(harb_listed)" -ge 2 ] && break; sleep 0.25; done
+    sleep 0.5
+}
+harb_active() { grep '^Harbor charts active ' "$h/windows.log" | tail -n 1 | awk '{print $NF}'; }
+harb_search
+echo "w_listed=$(harb_listed)" >>"$r"
+"$TT_FAKE" key 28 sleep 1500
+first=$(harb_active)
+harb_search
+"$TT_FAKE" key 108 sleep 600
+echo "w_down=$(prop SelectedResult)" >>"$r"
+"$TT_FAKE" key 28 sleep 1500
+second=$(harb_active)
+echo "w_other=$([ -n "$first" ] && [ -n "$second" ] && [ "$first" != "$second" ] && echo yes || echo "no:$first:$second")" >>"$r"
+for i in 1 2; do [ "$(prop IsOpen)" = "boolean false" ] && break; "$TT_FAKE" key 1 sleep 500; done
+kill "$harbor_extra_pid" 2>/dev/null
+
 # 12. Windows opens the window overview once tick-tock-windows runs (here a
 # stand-in that owns org.ticktock.Windows and logs its calls); until then,
 # as in every step above, it is dimmed in its slot. Right, Right aims it
@@ -548,10 +599,21 @@ echo "k_call=$(grep '^ShowContextAt' "$h/overview.log")" >>"$r"
 aim() { for i in $(seq 1 10); do [ "$(prop AimedLabel)" = "$1" ] && return; "$TT_FAKE" key 106 sleep 250; done; }
 # 12a0. Table also restarts The Timepiece (the escape hatch), here asked of the
 # stand-in's systemd. Activate is the way the clock's fan runs it.
+# Only a Timepiece that does not answer is restarted, and the Table is shown
+# again once it is back: the stand-in's restart, like a real one, makes KWin
+# leave the desktop, then puts org.ticktock.Timepiece on the bus (LW-04).
+showing() { dbus-send --session --print-reply=literal --dest=org.kde.KWin /KWin org.freedesktop.DBus.Properties.Get \
+    string:org.kde.KWin string:showingDesktop 2>/dev/null | sed 's/^ *variant *//; s/^ *//'; }
 before=$(grep -c '^RestartUnit' "$h/overview.log")
 call Activate string:table >/dev/null
-sleep 0.8
+sleep 3.5
 echo "rt=$(( $(grep -c '^RestartUnit' "$h/overview.log") - before )),$(grep '^RestartUnit' "$h/overview.log" | tail -n 1)" >>"$r"
+echo "rt_table=$(showing)" >>"$r"
+before=$(grep -c '^RestartUnit' "$h/overview.log")
+call Activate string:table >/dev/null
+sleep 3
+echo "rt_alive=$(( $(grep -c '^RestartUnit' "$h/overview.log") - before )),$(showing)" >>"$r"
+dbus-send --session --print-reply --dest=org.kde.KWin /KWin org.kde.KWin.showDesktop boolean:false >/dev/null 2>&1
 # 12a1. Every home slice from every input row KWin can fake (README, "Done
 # when"): a mouse (or touchpad) click, the arrow keys and Enter, and a touch
 # tap. A slice that stays open reports its depth, one that closes the pie
@@ -894,6 +956,7 @@ check() { grep -q "^$1" "$home/result" 2>/dev/null || { echo "FAIL: $2"; ok=0; }
 check 'a_summon=500,400$' "Meta did not open the home pie at the pointer (500,400)"
 check 'z_left=0$' "processes of this run outlived it"
 check 'a_retry=0$' "the first Meta did not open the home pie without a retry"
+check 'a_first_meta=.*,ok$' "the first Meta was more than 1.5 times slower than the next ones (HS-13)"
 check 'a_open=.*true' "Meta did not open the home pie"
 check 'a_files=\(org.kde.dolphin\|no-dolphin\)$' "Apps > Files is not the session's file manager, Dolphin (HS-16)"
 check 'a_shape=full [0-9.]* 500,400 hub' "the first home pie was not drawn whole at the pointer (500,400)"
@@ -923,7 +986,7 @@ check 'w_hub=← trip-photos.zip$' "the home hub did not read \"← trip-photos.
 check 'w_back=1,boolean true$' "the home hub did not ask context pies to reopen"
 check 'w_gone=1$' "the hub led back again after ReopenLast refused"
 check 'k_action=home.context at=500,400 input=[a-z]*,boolean false$' "Context did not close the home pie and ask for the context pie at 500,400"
-check 'k_call=ShowContextAt 500 400 [a-z][a-z]*$' "Context did not call org.ticktock.ContextPies ShowContextAt(500, 400, input)"
+check 'k_call=ShowContextAt 500 400 [a-z][a-z]* home=hidden$' "Context did not call org.ticktock.ContextPies ShowContextAt(500, 400, input) after the home window went (LW-02)"
 check 'f_is=boolean true,boolean false$' "IsFavorite did not read the Favorites ring"
 check 'f_add=boolean true,boolean true,FavoriteApps=org.ticktock.Harbormaster,org.ticktock.Tidewatch,org.ticktock.game.Ash$' "SetFavorite did not add the app at the end of the ring in ticktockrc"
 check 'f_menu=1$' "the home menu's Favorites did not show the added app"
@@ -936,7 +999,9 @@ check 'w_call=ShowAppActions org.ticktock.game.Ironwood 500 400$' "Shift+F10 on 
 check 'y_fav=org.ticktock.Harbormaster [0-9]* [0-9]*,app.actions app=org.ticktock.Harbormaster,' "a right-click on Favorites' Harbormaster did not ask for its app-icon pie"
 check 'y_reel=reel,1$' "Shift+F10 on the Games reel did not ask for the app-icon pie of the item at its marker"
 check 'y_back=int32 1,boolean true,3$' "a right-click on a slice that is no app did not go back a level"
-check 'rt=1,RestartUnit app-org.ticktock.Timepiece@autostart.service replace$' "Table did not ask systemd to restart The Timepiece"
+check 'rt=1,RestartUnit app-org.ticktock.Timepiece@autostart.service replace$' "Table did not ask systemd to restart The Timepiece that did not answer"
+check 'rt_table=boolean true$' "the desktop was not shown again after The Timepiece came back (LW-04)"
+check 'rt_alive=0,boolean true$' "Table restarted The Timepiece that answers, or the desktop did not stay shown (LW-04)"
 want='Apps:open2;Windows:windows.overview;Context:home.context;Table:home.table;Power actions:open2;Settings:open2;Music:open1;Favorites:open2;'
 check "sl_mouse=$want\$" "not every home slice works with the mouse"
 check "sl_touch=$want\$" "not every home slice works by touch"
@@ -965,7 +1030,9 @@ check 'b_action=search Applications: Harbormaster$' "Enter did not run the best 
 check 'b_started=[1-9]' "Harbormaster did not start"
 check 'c_best=Tide tables$' "the open window does not rank above its app"
 check 'c_first=Open windows|Tide tables$' "the open windows group is not first"
-check 'c_tide_last=Tide tables active$' "Enter did not switch to the open window"
+check 'c_tide_last=Tide tables active [0-9]*$' "Enter did not switch to the open window"
+check 'w_down=int32 1$' "HS-01: Down from the best match did not stay on the second result"
+check 'w_other=yes' "HS-01: Down and Enter did not switch to another window of the same title"
 check 'c_tide_started=1$' "Enter started a second Tidewatch"
 check 'd_search=.*true' "typing t did not open the overlay"
 check 'd_after_one=.*true,$' "Backspace on the first letter closed the field"
@@ -973,6 +1040,9 @@ check "d_restored=.*false,.*true,$(grep '^d_aim=' "$home/result" | cut -d= -f2)\
 check "d_esc=.*false,.*true,$(grep '^d_aim=' "$home/result" | cut -d= -f2)\$" "Esc did not bring back the pie with its aim"
 check 'd_aim=.' "the arrow keys aimed nothing"
 check 'd_second_esc=.*false' "a second Esc did not close the pie"
+check 'd_meta_closes=boolean false,.*,hidden$' "Meta tapped in the open home pie did not close it (HS-18), or the input area stayed shown (IN-15)"
+check 't_input=touch shown$' "the engine was not told the touch screen is the input in use (IN-1)"
+check 'd_meta_closes_search=boolean false,boolean false$' "Meta tapped over the search did not close it (HS-18)"
 check 'e_action=home.table$' "the flick and click did not choose Table"
 check 'f_aim=Power actions$' "the arrow keys did not step to Power actions"
 check 'f_depth=.* 2$' "Enter did not open the Power actions ring"
