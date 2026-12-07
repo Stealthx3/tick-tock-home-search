@@ -279,6 +279,15 @@ echo "e_table_direction=$angle" >>"$r"
 echo "e_action=$(prop LastAction)" >>"$r"
 echo "e_open=$(prop IsOpen)" >>"$r"
 
+# 5b. The first Meta after start is not much slower than the next ones
+# (HS-13): the app's own "N ms after Meta" lines, the first against the median
+# of the next three, with 40 ms to spare for a loaded machine.
+grep -o '[0-9]* ms after Meta' "$h/app.log" | head -n 4 | awk '{print $1}' | tr '\n' ' ' | {
+    read -r first a b c
+    median=$(printf '%s\n' "$a" "$b" "$c" | sort -n | sed -n 2p)
+    echo "a_first_meta=$first,$median,$([ -n "$first" ] && [ -n "$median" ] && [ "$((first * 2))" -le "$((median * 3 + 80))" ] && echo ok || echo slow)" >>"$r"
+}
+
 # 6. Keyboard: the arrow keys step around the ring (dimmed slices are
 # skipped: Apps, Table, Power actions), Enter opens Power actions as a child
 # ring, Right aims Lock, Enter chooses it.
@@ -850,6 +859,7 @@ ok=1
 check() { grep -q "^$1" "$home/result" 2>/dev/null || { echo "FAIL: $2"; ok=0; }; }
 check 'a_summon=500,400$' "Meta did not open the home pie at the pointer (500,400)"
 check 'a_retry=0$' "the first Meta did not open the home pie without a retry"
+check 'a_first_meta=.*,ok$' "the first Meta was more than 1.5 times slower than the next ones (HS-13)"
 check 'a_open=.*true' "Meta did not open the home pie"
 check 'a_shape=full [0-9.]* 500,400 hub' "the first home pie was not drawn whole at the pointer (500,400)"
 check 'o_moved=,renamed,FavoriteApps=org.ticktock.Harbormaster,org.ticktock.Tidewatch$' "the old tick-tock-homerc was not moved into ticktockrc [Home]"
