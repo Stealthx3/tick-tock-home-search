@@ -689,7 +689,15 @@ private Q_SLOTS:
         QVERIFY2(caret->mapToItem(field, QPointF(caret->width(), 0)).x() <= hubLeft, "the caret runs under the hub button");
         QVERIFY2(chip->mapToItem(field, QPointF(chip->width(), 0)).x() <= hubLeft, "the chip runs under the hub button");
         int dots = 0;
-        for (QQuickItem *dot : hub->findChildren<QQuickItem *>()) {
+        QList<QQuickItem *> items;
+        auto walk = [&](auto &&self, QQuickItem *item) -> void {
+            items << item;
+            for (QQuickItem *child : item->childItems()) {
+                self(self, child);
+            }
+        };
+        walk(walk, hub); // Repeater delegates hang in the item tree only
+        for (QQuickItem *dot : items) {
             if (dot->objectName() == u"hubDot"_s) {
                 ++dots;
                 QVERIFY(dot->antialiasing());
