@@ -145,6 +145,11 @@ private:
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    // `--active-pie`: only stands in for another component's open pie, which
+    // owns org.ticktock.ActivePie (LW-74), until killed.
+    if (app.arguments().value(1) == QLatin1String("--active-pie")) {
+        return QDBusConnection::sessionBus().registerService(QStringLiteral("org.ticktock.ActivePie")) ? app.exec() : 1;
+    }
     if (app.arguments().size() < 2) {
         qCritical("usage: ticktock-home-fake-windows <log file>");
         return 2;

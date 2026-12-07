@@ -782,6 +782,21 @@ meta_at 500 400
 echo "q_again=$(prop IsOpen),$(prop WindowVisible),$(prop SearchActive)" >>"$r"
 "$TT_FAKE" key 1 sleep 600
 
+# 12c2. Meta over another component's open pie (here a stand-in that owns
+# org.ticktock.ActivePie) is that pie's to close: the home pie does not open
+# behind it (LW-74). Once it is gone, Meta opens home again.
+"$TT_FAKEWINDOWS" --active-pie >/dev/null 2>&1 &
+other_pie=$!
+pids="$pids $other_pie"
+sleep 0.8
+summons=$(grep -c 'home pie at' "$h/app.log")
+"$TT_FAKE" move 520 420 sleep 300 key 125 sleep 1500
+echo "q_over_pie=$(prop IsOpen),$(( $(grep -c 'home pie at' "$h/app.log") - summons ))" >>"$r"
+kill "$other_pie" 2>/dev/null; sleep 0.8
+meta_at 500 400
+echo "q_after_pie=$(prop IsOpen)" >>"$r"
+"$TT_FAKE" key 1 sleep 600
+
 # 12d. Search(text, x, y) over D-Bus (tick-tock-context-pies' text-selection
 # pie, Look up: Search): the home pie opens at (x, y) and the overlay takes its
 # place with the text typed in; Esc brings back the pie (rule 2.49); empty
@@ -994,6 +1009,8 @@ check 'q_stays=boolean false,boolean false,nothing-ran$' "the home pie ran somet
 check 'q_search=boolean true,boolean true$' "typing did not bring up the search overlay"
 check 'q_search_taken=boolean false,boolean false,boolean false,boolean false,nothing-ran$' "the search overlay did not close when another pie opened"
 check 'q_again=boolean true,boolean true,boolean false$' "Meta did not open the home pie again after another pie had opened"
+check 'q_over_pie=boolean false,0$' "Meta over another component's open pie opened the home pie behind it (LW-74)"
+check 'q_after_pie=boolean true$' "Meta did not open the home pie once the other pie was gone (LW-74)"
 check 'r_games=reel,boolean true$' "Apps > Games (nine) did not open as the A to Z reel"
 check 'r_pick=app.launch app=org.ticktock.game.Ash,,boolean false$' "Enter on the reel did not launch the first game A to Z"
 check 'r_wheel=app.launch app=org.ticktock.game.[B-Z]' "scrolling did not turn the reel in the home pie opened by Meta"
