@@ -42,7 +42,19 @@ fi
 # end: whatever outlives its bus (a timeout, a helper, a restarted app) goes
 # with it.
 group="$home/session.pgid"
-trap 'kill -- -"$(cat "$group" 2>/dev/null)" 2>/dev/null; [ -n "${TICKTOCK_TEST_KEEP:-}" ] || rm -rf "$home"' EXIT
+# On failure the logs stay for diagnosis (CI uploads them): copied into the
+# test's build folder (ctest's working directory), failed-logs/<test>/.
+finish() {
+    kill -- -"$(cat "$group" 2>/dev/null)" 2>/dev/null
+    if [ "${failed:-0}" = 1 ] && [ -z "${TICKTOCK_TEST_KEEP:-}" ]; then
+        kept="$PWD/failed-logs/$(basename "$0" .sh)"
+        rm -rf "$kept"; mkdir -p "$kept"
+        for f in "$home"/*.log "$home"/*.txt "$home/result" "$home/session.sh"; do [ -f "$f" ] && cp "$f" "$kept/"; done
+        echo "logs kept in $kept"
+    fi
+    [ -n "${TICKTOCK_TEST_KEEP:-}" ] || rm -rf "$home"
+}
+trap finish EXIT
 trap 'exit 143' INT TERM # the EXIT trap then runs too
 mkdir -p "$home/config" "$home/runtime" "$home/cache" "$home/data/kwin/scripts" "$home/data/applications"
 chmod 700 "$home/runtime"
@@ -1043,4 +1055,5 @@ if [ "$ok" = 1 ]; then
 fi
 echo "--- app"; grep -v -E 'org.ticktock.input|^ *$' "$home/app.log" | tail -n 30
 echo "--- kwin"; grep -v '^dbus-daemon' "$home/kwin.log" | tail -n 15
+failed=1
 exit 1
