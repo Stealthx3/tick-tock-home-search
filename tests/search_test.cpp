@@ -369,6 +369,18 @@ private Q_SLOTS:
         QCOMPARE(s.key({Key::Backspace, {}}).kind, Outcome::RestorePie);
     }
 
+    // LW-42: an app's actions from the global shortcuts runner are listed
+    // with the apps, not under Settings.
+    void shortcutActionsAreApps()
+    {
+        QCOMPARE(sourceOfRunner("krunner_keys", "Global Shortcuts"), Source::Apps);
+        const Arrangement a = arrange({krunner("krunner_keys", "Global Shortcuts", "Open New Window - Konsole", 30, 0.5, 0),
+                                       krunner("krunner_systemsettings", "System Settings", "Keyboard", 30, 0.4, 1)},
+                                      "open");
+        QCOMPARE(a.groups.front().source, Source::Apps);
+        QCOMPARE(a.groups.front().results.front().text, std::string("Open New Window - Konsole"));
+    }
+
     void enterRunsTheBestMatch()
     {
         SearchSession s;

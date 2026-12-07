@@ -76,7 +76,9 @@ Source sourceOfRunner(const std::string &runnerId, const std::string &category)
         {"krunner_placesrunner", Source::Files},
         {"krunner_recentdocuments", Source::Files},
         {"krunner_systemsettings", Source::Settings},
-        {"krunner_keys", Source::Settings}, // "Global Shortcuts"
+        // "Global Shortcuts": an app's actions ("Open New Window - Konsole"),
+        // run as the app would run them, so with the apps (LW-42).
+        {"krunner_keys", Source::Apps},
         {"krunner_powerdevil", Source::Settings},
         {"calculator", Source::Answers},
         {"org.kde.qalculate", Source::Answers},
