@@ -21,7 +21,7 @@ import QtQuick.Controls.impl as ControlsImpl
 import QtQuick.Shapes
 import org.ticktock.themes
 
-Item {
+FocusScope {
     id: overlay
 
     required property SearchController controller
@@ -166,7 +166,10 @@ Item {
     }
 
     focus: controller.active
-    Keys.onPressed: (event) => {
+    Keys.onPressed: (event) => handleKey(event)
+    // Every key the field takes, from the overlay or from the text input
+    // that holds the keyboard focus for input methods (below).
+    function handleKey(event) {
         // A key still held from the one that started the search repeats while
         // the pie turns into the list: not typing (a late release looks like
         // a repeat on a slow frame).
@@ -344,6 +347,26 @@ Item {
                 mipmap: true // drawn scaled while the panel grows
                 anchors.verticalCenter: parent.verticalCenter
             }
+            // The keyboard focus, so that input methods (dead keys, Compose,
+            // fcitx or ibus) can type into the field (HS-10): what they commit
+            // is typed into the query; every key goes to handleKey first, so
+            // this never edits on its own. Not drawn.
+            TextInput {
+                id: imeSink
+                objectName: "imeSink"
+                width: 0; height: queryText.height
+                opacity: 0
+                focus: true
+                Accessible.ignored: true
+                Keys.onPressed: (event) => overlay.handleKey(event)
+                onTextChanged: {
+                    if (text.length > 0) {
+                        const committed = text
+                        text = ""
+                        overlay.controller.keyPressed(0, committed, 0)
+                    }
+                }
+            }
             Text {
                 id: queryText
                 objectName: "queryText"
@@ -354,7 +377,8 @@ Item {
                     - hubButton.width - hubButton.anchors.rightMargin - overlay.margin
                 width: Math.min(implicitWidth, Math.max(0, room))
                 elide: Text.ElideLeft
-                text: overlay.controller.query
+                // What an input method is composing shows after the query.
+                text: overlay.controller.query + imeSink.preeditText
                 color: themePalette.text
                 font.pixelSize: overlay.queryTextSize
                 anchors.verticalCenter: parent.verticalCenter

@@ -23,6 +23,7 @@
 #include <QQmlEngine>
 #include <QAccessible>
 #include <QColor>
+#include <QInputMethodEvent>
 #include <QAbstractItemModel>
 #include <QPointer>
 #include <QTimer>
@@ -697,6 +698,29 @@ private Q_SLOTS:
             }
         }
         QCOMPARE(dots, 10);
+        QMetaObject::invokeMethod(m_search, "reset");
+    }
+
+    // HS-10: an input method's text (a dead key, Compose, an IME) types
+    // into the field, and what it is composing shows after the query.
+    void inputMethodText()
+    {
+        auto *overlay = m_root->property("overlay").value<QQuickItem *>();
+        QMetaObject::invokeMethod(m_search, "start", Q_ARG(QString, u"a"_s), Q_ARG(QString, QString()), Q_ARG(QString, QString()));
+        auto *sink = overlay->findChild<QQuickItem *>(u"imeSink"_s);
+        auto *shown = overlay->findChild<QQuickItem *>(u"queryText"_s);
+        QVERIFY(sink && shown);
+        QVERIFY(sink->flags() & QQuickItem::ItemAcceptsInputMethod);
+        QInputMethodEvent composing(u"ka"_s, {});
+        QCoreApplication::sendEvent(sink, &composing);
+        QCOMPARE(shown->property("text").toString(), u"aka"_s);
+        QCOMPARE(m_search->property("query").toString(), u"a"_s);
+        QInputMethodEvent commit;
+        commit.setCommitString(u"é東"_s);
+        QCoreApplication::sendEvent(sink, &commit);
+        QCOMPARE(m_search->property("query").toString(), u"aé東"_s);
+        QCOMPARE(shown->property("text").toString(), u"aé東"_s);
+        QVERIFY(m_search->property("active").toBool());
         QMetaObject::invokeMethod(m_search, "reset");
     }
 
