@@ -631,6 +631,11 @@ for i in $(seq 1 16); do [ "$(prop BestMatch)" = "Ironwood" ] && break; sleep 0.
 echo "w_action=$(prop LastAction)" >>"$r"
 echo "w_call=$(grep '^ShowAppActions' "$h/overview.log")" >>"$r"
 "$TT_FAKE" key 1 sleep 400 key 1 sleep 600
+# LW-56: Esc at the top of that app pie asks home to come back
+# (context-pies calls ReturnToSearch): the home pie opens with the search for
+# "ironw" again, once; then there is nothing to come back to.
+echo "w_return=$(call ReturnToSearch),$(prop SearchActive),$(prop Query),$(call ReturnToSearch)" >>"$r"
+"$TT_FAKE" key 1 sleep 400 key 1 sleep 600
 
 # 12a3. The context trigger on the open pie (tick-tock-input's item-context,
 # the maintainer's decision of 2026-12-02): over an aimed app slice it asks
@@ -951,6 +956,7 @@ check 'f_bad=||boolean false$' "SetFavorite took an unknown app or an empty id"
 check 'f_signals=2$' "FavoritesChanged was not sent once per change"
 check 'w_action=app.actions app=org.ticktock.game.Ironwood at=500,400$' "Shift+F10 on Ironwood's result did not ask for its app-icon pie at the field"
 check 'w_call=ShowAppActions org.ticktock.game.Ironwood 500 400$' "Shift+F10 on an app's result did not call ShowAppActions(app, 500, 400)"
+check 'w_return=boolean true,boolean true,ironw,boolean false$' "ReturnToSearch did not bring back the search for the app pie's row once (LW-56)"
 check 'y_fav=org.ticktock.Harbormaster [0-9]* [0-9]*,app.actions app=org.ticktock.Harbormaster,' "a right-click on Favorites' Harbormaster did not ask for its app-icon pie"
 check 'y_reel=reel,1$' "Shift+F10 on the Games reel did not ask for the app-icon pie of the item at its marker"
 check 'y_back=int32 1,boolean true,3$' "a right-click on a slice that is no app did not go back a level"

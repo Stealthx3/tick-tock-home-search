@@ -64,6 +64,7 @@
 #include <QDBusServiceWatcher>
 #include <QDBusVariant>
 #include <QElapsedTimer>
+#include <optional>
 #include <QKeyEvent>
 #include <QApplication>
 #include <QGuiApplication>
@@ -194,7 +195,7 @@ public:
         connect(m_search, SIGNAL(sliceRequested(QStringList, QString, QVariantMap)), this, SLOT(run(QStringList, QString, QVariantMap)));
         connect(m_search, SIGNAL(ran(QString, QString)), this, SLOT(onSearchRan(QString, QString)));
         connect(m_search, SIGNAL(answerCopied(QString)), this, SLOT(onAnswerCopied(QString)));
-        connect(m_search, SIGNAL(appContextRequested(QString, qreal, qreal)), this, SLOT(showAppActions(QString, qreal, qreal)));
+        connect(m_search, SIGNAL(appContextRequested(QString, qreal, qreal)), this, SLOT(showAppActionsFromSearch(QString, qreal, qreal)));
         connect(root, SIGNAL(appContextRequested(QString, double, double)), this, SLOT(showAppActions(QString, qreal, qreal)));
         connect(root, SIGNAL(contextReopenRequested(double, double)), this, SLOT(reopenContext(qreal, qreal)));
         // While a pie is open, global shortcuts are blocked (ShortcutOwner),
@@ -359,6 +360,24 @@ public Q_SLOTS:
             return;
         }
         summonAt(x, y);
+    }
+
+    /// For tick-tock-context-pies: Esc at the top of an app-icon pie that an
+    /// app's search row opened (LW-56). The home pie opens where it was, with
+    /// the search and its query as they were. False (and nothing opens) when
+    /// that pie did not come from the search, or something else opened since.
+    bool ReturnToSearch()
+    {
+        if (!m_searchReturn || m_searchReturn->query.isEmpty()) {
+            return false;
+        }
+        const SearchReturn back = *m_searchReturn;
+        m_searchReturn.reset();
+        summonAt(back.point.x(), back.point.y());
+        QVariant ok;
+        QMetaObject::invokeMethod(m_root, "startSearch", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, back.query));
+        qInfo("tick-tock-home: back to the search for \"%s\"", qPrintable(back.query));
+        return ok.toBool();
     }
 
     /// Test only, and only when TICKTOCK_HOME_TEST_CRASH is set: a real fault
@@ -574,6 +593,7 @@ private:
     /// is open goes first.
     void summonAt(int x, int y)
     {
+        m_searchReturn.reset();
         if (isOpen()) {
             QMetaObject::invokeMethod(m_controller, "dismiss");
         }
@@ -788,6 +808,15 @@ private Q_SLOTS:
     /// An app's app-icon pie (tick-tock-context-pies' ShowAppActions, its
     /// #49) at (x, y) on this window's screen. The context pie opening
     /// closes this one (one pie at a time). Not waited for.
+    /// An app's row in the search asked for its app-icon pie: what was
+    /// searched is kept, so that Esc at the top of that pie can come back
+    /// to it (ReturnToSearch, LW-56).
+    void showAppActionsFromSearch(const QString &app, qreal x, qreal y)
+    {
+        m_searchReturn = SearchReturn{m_search->property("query").toString(), m_homePoint};
+        showAppActions(app, x, y);
+    }
+
     void showAppActions(const QString &app, qreal x, qreal y)
     {
         const QRect screen = m_window->screen() ? m_window->screen()->geometry() : QRect();
@@ -1002,7 +1031,12 @@ private:
 
     QQuickWindow *m_window;
     ShortcutOwner *m_shortcutOwner = nullptr;
-    bool m_metaArmed = false; ///< Meta is down with no other key since (HS-18).
+    bool m_metaArmed = false;
+    struct SearchReturn {
+        QString query;
+        QPoint point; ///< Where the home pie was, global compositor coordinates.
+    };
+    std::optional<SearchReturn> m_searchReturn; ///< LW-56; any summon forgets it. ///< Meta is down with no other key since (HS-18).
     QObject *m_root;
     QObject *m_controller;
     QObject *m_input;
