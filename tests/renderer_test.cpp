@@ -684,7 +684,7 @@ private Q_SLOTS:
         auto *chip = overlay->findChild<QQuickItem *>(u"chip"_s);
         auto *hub = overlay->findChild<QQuickItem *>(u"hubButton"_s);
         QVERIFY(field && caret && chip && hub);
-        QVERIFY(chip->isVisible());
+        QCOMPARE(m_search->property("chip").toString(), u"tide-tables.pdf"_s);
         const qreal hubLeft = hub->mapToItem(field, QPointF(0, 0)).x();
         QVERIFY2(caret->mapToItem(field, QPointF(caret->width(), 0)).x() <= hubLeft, "the caret runs under the hub button");
         QVERIFY2(chip->mapToItem(field, QPointF(chip->width(), 0)).x() <= hubLeft, "the chip runs under the hub button");
