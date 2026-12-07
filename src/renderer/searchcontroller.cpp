@@ -584,6 +584,12 @@ void SearchController::apply(const Outcome &o)
         for (const std::string &p : r.path) {
             path << q(p);
         }
+        if (r.actionType.empty()) {
+            // A ring of the home pie: the pie comes back, open there (LW-57).
+            reset();
+            Q_EMIT submenuRequested(path);
+            return;
+        }
         QVariantMap args;
         for (const auto &[k, v] : r.actionArgs) {
             args.insert(q(k), q(v));

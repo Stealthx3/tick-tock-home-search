@@ -109,6 +109,8 @@ struct Arrangement {
 Arrangement arrange(std::vector<Result> ranked, const std::string &query = {});
 
 /// The leaves of `menu` (every level) whose label matches `query`, as results
+/// (for Source::Shell also the submenus with something to choose in them,
+/// with an empty actionType: choosing one opens the pie there)
 /// of `source`, best first: a label that starts with the query, then one with
 /// a word that does, then one that contains it; case-insensitive (ASCII).
 /// Leaves whose action type is in `skipTypes` are left out (the home pie's

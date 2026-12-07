@@ -88,6 +88,25 @@ Window {
         return pie.summonFanJson(json, x, y, form, spanStart, true, deadRadius, PieController.NodeChain, true, false, zoomKey)
     }
 
+    // Opens the ring at `path` (ids from the root) in the open home pie, as
+    // choosing each slice in turn would (LW-57: a ring found by the search).
+    function openRing(path) {
+        area.forceActiveFocus()
+        while (pie.levels.length > 1) {
+            pie.back()
+        }
+        let item = JSON.parse(homeMenu).menu
+        for (const id of path) {
+            const index = (item.items || []).findIndex((c) => c.id === id)
+            if (index < 0 || !pie.open) {
+                return false
+            }
+            pie.chooseItem(index)
+            item = item.items[index]
+        }
+        return true
+    }
+
     // The overlay with `text` typed in, over the open home pie (the host's
     // Search(text, x, y) over D-Bus).
     function startSearch(text) {
@@ -260,6 +279,8 @@ Window {
         id: search
         shellMenu: win.homeMenu
         onRestoreRequested: area.forceActiveFocus()
+        // A ring found by the search (LW-57): the pie, from its root, opens there.
+        onSubmenuRequested: (path) => win.openRing(path)
         onCloseRequested: pie.dismiss()
     }
     SearchOverlay {

@@ -194,6 +194,18 @@ private Q_SLOTS:
         QCOMPARE(lock.front().path, (std::vector<std::string>{"power", "lock"}));
 
         QVERIFY(searchMenu(menu, "music", Source::Shell).empty()); // dimmed
+        // LW-57: the home pie's rings are found too, with no action (choosing
+        // one opens the pie there); a context pie's own are not.
+        const std::vector<Result> favo = searchMenu(menu, "favo", Source::Shell);
+        QCOMPARE(favo.size(), 1u);
+        QCOMPARE(favo.front().text, std::string("Favorites"));
+        QCOMPARE(favo.front().actionType, std::string());
+        QCOMPARE(favo.front().path, std::vector<std::string>{"favorites"});
+        const std::vector<Result> power = searchMenu(menu, "power", Source::Shell);
+        QVERIFY(!power.empty());
+        QCOMPARE(power.front().text, std::string("Power actions"));
+        QVERIFY(searchMenu(menu, "favo", Source::Target).empty());
+        QCOMPARE(sourceOfRunner("krunner_sessions", "Session"), Source::Settings);
         QCOMPARE(searchMenu(menu, "display", Source::Shell).size(), 1u);
         QVERIFY(searchMenu(menu, "", Source::Shell).empty());
 
