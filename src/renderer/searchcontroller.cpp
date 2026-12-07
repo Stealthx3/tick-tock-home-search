@@ -130,7 +130,8 @@ QString shownSubtext(const Result &r, const QString &targetNoun)
     };
     switch (r.source) {
     case Source::Apps:
-        return u"Application"_s;
+        // An app itself; an app's action (a global shortcut's) keeps its keys.
+        return r.category == "Global Shortcuts" && !own.isEmpty() ? own : u"Application"_s;
     case Source::Shell:
         return with(u"Slice"_s);
     case Source::Target:
