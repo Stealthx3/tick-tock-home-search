@@ -22,7 +22,7 @@ target_link_libraries(tick-tock-home PRIVATE
     Qt6::Widgets Qt6::Quick Qt6::Qml Qt6::DBus
     KF6::ConfigCore KF6::Service KF6::KIOGui
     PW::KWorkspace LayerShellQt::Interface
-    TickTock::HomeSearchCore tick-tock-home-settings)
+    TickTock::HomeSearchCore TickTock::CrashGuard tick-tock-home-settings)
 if(TARGET KF6::Crash)
     target_link_libraries(tick-tock-home PRIVATE KF6::Crash)
     target_compile_definitions(tick-tock-home PRIVATE TICKTOCK_HOME_HAS_KCRASH)

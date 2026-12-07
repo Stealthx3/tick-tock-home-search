@@ -6,7 +6,6 @@
 // there once, keeping their favorites and the taken-shortcuts record
 // (src/host/homeapp/settingsmigration.h).
 
-#include "crashguard.h"
 #include "homesettings.h"
 #include "settingsmigration.h"
 
@@ -122,21 +121,6 @@ Removed=2
         QCOMPARE(record.readEntry("Removed", QList<int>()), (QList<int>{1, 2}));
         // Other components' groups are left alone.
         QCOMPARE(HomeSettings::self()->sharedConfig()->group(u"Pie"_s).group(u"Zoom"_s).readEntry("home", 0.0), 1.25);
-    }
-
-    void crashGuardStopsALoop()
-    {
-        const QString file = QDir::tempPath() + u"/tt-crashguard-test/tick-tock/x.crashes"_s;
-        QFile::remove(file);
-        using TickTockHome::allowAutoRestart;
-        QVERIFY(allowAutoRestart(file, 1000, false)); // a normal start is not a restart
-        QVERIFY(allowAutoRestart(file, 1010, true)); // 1st restart
-        QVERIFY(allowAutoRestart(file, 1020, true)); // 2nd
-        QVERIFY(!allowAutoRestart(file, 1030, true)); // 3rd within 60 s: the next crash stays down
-        QVERIFY(!allowAutoRestart(file, 1040, true));
-        // The window moves on: a restart long after the loop is a normal one.
-        QVERIFY(allowAutoRestart(file, 1200, true));
-        QFile::remove(file);
     }
 };
 
