@@ -36,8 +36,14 @@ APP="$1"; QMLPATH="$2"; MATRIX="$3"; FAKE="$4"; TESTWIN="$5"; KWINSCRIPT="$6"; P
 if [ -n "${TICKTOCK_TEST_KEEP:-}" ]; then
     home="$TICKTOCK_TEST_KEEP"; rm -rf "$home"; mkdir -p "$home"
 else
-    home=$(mktemp -d); trap 'rm -rf "$home"' EXIT
+    home=$(mktemp -d)
 fi
+# The nested session runs in a process group of its own, killed whole at the
+# end: whatever outlives its bus (a timeout, a helper, a restarted app) goes
+# with it.
+group="$home/session.pgid"
+trap 'kill -- -"$(cat "$group" 2>/dev/null)" 2>/dev/null; [ -n "${TICKTOCK_TEST_KEEP:-}" ] || rm -rf "$home"' EXIT
+trap 'exit 143' INT TERM # the EXIT trap then runs too
 mkdir -p "$home/config" "$home/runtime" "$home/cache" "$home/data/kwin/scripts" "$home/data/applications"
 chmod 700 "$home/runtime"
 cp -r "$KWINSCRIPT" "$home/data/kwin/scripts/tick-tock-home"
@@ -88,6 +94,12 @@ XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/
 # environment KWin passes down.
 cat >"$home/session.sh" <<'SESSION'
 #!/bin/sh
+# What this script starts, by pid: `kill $(jobs -p)` kills nothing in dash
+# (the Dell's and Debian's /bin/sh), where $(...) runs without the jobs.
+# The restarted tick-tock-home (KCrash) is killed by the outer script's
+# process group.
+pids=""
+trap 'kill $pids 2>/dev/null' EXIT
 export QT_QPA_PLATFORM=wayland
 dbus-update-activation-environment WAYLAND_DISPLAY QT_QPA_PLATFORM XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME 2>/dev/null
 h="$TT_HOME"; r="$h/result"
@@ -153,8 +165,10 @@ dbus-send --session --print-reply --dest=org.kde.ActivityManager /ActivityManage
 mkdir -p "$XDG_DATA_HOME/tick-tock/pies" && cp "$TT_DESCRIPTOR" "$XDG_DATA_HOME/tick-tock/pies/home.json"
 kbuildsycoca6 --noincremental >/dev/null 2>&1
 "$TT_TESTWIN" "Tide tables" "$h/windows.log" org.ticktock.Tidewatch >"$h/tide.log" 2>&1 &
+pids="$pids $!"
 sleep 1
 "$TT_TESTWIN" "Other" "$h/windows.log" >"$h/other.log" 2>&1 &
+pids="$pids $!"
 sleep 1.5
 # As at the Dell lab's login: plasmashell's "Activate Application Launcher"
 # is registered and holds Meta (and Alt+F1), and KWin's "Edit Tiles" holds
@@ -179,6 +193,7 @@ echo "o_moved=$([ -e "$XDG_CONFIG_HOME/tick-tock-homerc" ] && echo old-left),$([
 QML_IMPORT_PATH="$TT_QMLPATH" TICKTOCK_INPUT_MATRIX="$TT_MATRIX" TICKTOCK_HOME_DRY_RUN=1 QT_FORCE_STDERR_LOGGING=1 \
     QT_LOGGING_RULES="org.ticktock.input.debug=true;org.ticktock.homesearch.debug=true" WAYLAND_DEBUG="${TT_WAYLAND_DEBUG:-0}" ${TT_GDB:+gdb -q -batch -ex "set pagination off" -ex "set breakpoint pending on" -ex "break QSocketNotifier::setEnabled if \$_thread != 1" -ex run -ex "thread apply all bt 25" --args} "$TT_APP" >"$h/app.log" 2>&1 &
 app_pid=$!
+pids="$pids $app_pid"
 for i in $(seq 1 50); do
     dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner \
         string:org.ticktock.Home 2>/dev/null | grep -q 'boolean true' && break
@@ -492,6 +507,7 @@ fi
 # (Apps, then Windows) and Enter chooses it.
 "$TT_FAKEWINDOWS" "$h/overview.log" >"$h/fakewindows.log" 2>&1 &
 fakewindows_pid=$!
+pids="$pids $fakewindows_pid"
 sleep 1
 meta_at 500 400
 call SliceLabels | tr '\n' '|' | sed 's/^/p_slices=/; s/$/\n/' >>"$r"
@@ -718,6 +734,7 @@ echo "w_gone=$(grep -c '^ReopenLast 300 300' "$h/overview.log")" >>"$r"
 # the next home menu has it. An unknown app or an empty id is refused.
 dbus-monitor --session "type='signal',interface='org.ticktock.Home',member='FavoritesChanged'" >"$h/favorites-signals.log" 2>&1 &
 monitor_pid=$!
+pids="$pids $monitor_pid"
 sleep 0.5
 echo "f_is=$(call IsFavorite string:org.ticktock.Harbormaster),$(call IsFavorite string:org.ticktock.game.Ash.desktop)" >>"$r"
 echo "f_add=$(call SetFavorite string:org.ticktock.game.Ash boolean:true),$(call IsFavorite string:org.ticktock.game.Ash),$(grep '^FavoriteApps=' "$XDG_CONFIG_HOME/ticktockrc")" >>"$r"
@@ -771,6 +788,7 @@ kill -TERM "$app_pid"; sleep 2
 echo "s_exit=$(describe)" >>"$r"
 QML_IMPORT_PATH="$TT_QMLPATH" TICKTOCK_INPUT_MATRIX="$TT_MATRIX" TICKTOCK_HOME_DRY_RUN=1 QT_FORCE_STDERR_LOGGING=1 "$TT_APP" >"$h/app2.log" 2>&1 &
 app_pid=$!
+pids="$pids $app_pid"
 sleep 3
 kill -KILL "$app_pid"; sleep 1
 echo "s_crash=$(describe)" >>"$r"
@@ -787,6 +805,7 @@ echo "s_plain=$(describe)" >>"$r"
 owner() { dbus-send --session --print-reply=literal --dest=org.freedesktop.DBus / org.freedesktop.DBus.GetConnectionUnixProcessID string:org.ticktock.Home 2>/dev/null | awk '{print $NF}'; }
 QML_IMPORT_PATH="$TT_QMLPATH" TICKTOCK_INPUT_MATRIX="$TT_MATRIX" TICKTOCK_HOME_DRY_RUN=1 TICKTOCK_HOME_BLOCK_TIMEOUT_MS=2000 TICKTOCK_HOME_TEST_CRASH=1 QT_FORCE_STDERR_LOGGING=1 "$TT_APP" >"$h/app3.log" 2>&1 &
 app_pid=$!
+pids="$pids $app_pid"
 for i in $(seq 1 50); do [ -n "$(owner)" ] && break; sleep 0.2; done
 sleep 1
 echo "u_closed=$(prop ShortcutsBlocked)" >>"$r"
@@ -827,9 +846,7 @@ sleep 1
 echo "u_loop=$loop,$(grep -c . "$XDG_RUNTIME_DIR/tick-tock/tick-tock-home.crashes" 2>/dev/null)" >>"$r"
 [ -n "$cur" ] && kill -TERM "$cur" 2>/dev/null
 
-# By pid too: the stand-in outlives the session's bus, and `jobs -p` finds
-# nothing in some shells (on the Dell, every run left one running).
-kill $fakewindows_pid $(jobs -p) 2>/dev/null
+# The trap kills what is left by pid (the stand-in outlives the session's bus).
 exit 0
 SESSION
 chmod +x "$home/session.sh"
@@ -837,8 +854,16 @@ chmod +x "$home/session.sh"
 TT_DESCRIPTOR="$(cd "$(dirname "$0")/../.." && pwd)/src/host/homeapp/home.json" TT_GDB="${TICKTOCK_GDB:-}" TT_WAYLAND_DEBUG="${TICKTOCK_WAYLAND_DEBUG:-0}" TT_HOME="$home" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_MATRIX="$MATRIX" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" TT_PROBE="$PROBE" TT_FAKEWINDOWS="$FAKEWINDOWS" \
 XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache" XDG_RUNTIME_DIR="$home/runtime" \
 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 \
-    timeout 600 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
+    setsid sh -c 'echo $$ >"$0"; exec "$@"' "$group" timeout 600 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
     --exit-with-session "$home/session.sh" >"$home/kwin.log" 2>&1
+kill -- -"$(cat "$group" 2>/dev/null)" 2>/dev/null # what outlived the session
+# Nothing of this run may outlive it (IN-18: stand-ins held the Dell's lock).
+sleep 1
+left=0
+for p in $(pgrep -u "$(id -u)"); do
+    tr '\0' '\n' <"/proc/$p/environ" 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$home/runtime" && [ "$(cat /proc/$p/comm 2>/dev/null)" != drkonqi ] && left=$((left + 1))
+done
+echo "z_left=$left" >>"$home/result"
 
 # A crash may leave this build's drkonqi behind: only those started with this run's runtime dir.
 for p in $(pgrep -x drkonqi); do tr '\0' '\n' <"/proc/$p/environ" 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$home/runtime" && kill "$p" 2>/dev/null; done
@@ -849,6 +874,7 @@ echo "--- overlay for \"tidewatch\""; cat "$home/results-tidewatch.txt" 2>/dev/n
 ok=1
 check() { grep -q "^$1" "$home/result" 2>/dev/null || { echo "FAIL: $2"; ok=0; }; }
 check 'a_summon=500,400$' "Meta did not open the home pie at the pointer (500,400)"
+check 'z_left=0$' "processes of this run outlived it"
 check 'a_retry=0$' "the first Meta did not open the home pie without a retry"
 check 'a_open=.*true' "Meta did not open the home pie"
 check 'a_shape=full [0-9.]* 500,400 hub' "the first home pie was not drawn whole at the pointer (500,400)"
