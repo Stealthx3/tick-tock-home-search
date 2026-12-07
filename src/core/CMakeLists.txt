@@ -5,6 +5,7 @@ add_library(tick_tock_homesearch_core STATIC
     version.cpp
     homemenu.cpp
     search.cpp
+    textfold.cpp
 )
 add_library(TickTock::HomeSearchCore ALIAS tick_tock_homesearch_core)
 set_target_properties(tick_tock_homesearch_core PROPERTIES
@@ -25,6 +26,7 @@ install(FILES
     ticktock_homesearch.h
     homemenu.h
     search.h
+    textfold.h
     "${CMAKE_CURRENT_BINARY_DIR}/ticktock_homesearch_version.h"
     DESTINATION "${KDE_INSTALL_INCLUDEDIR}/TickTock/HomeSearch"
 )

@@ -321,6 +321,16 @@ private Q_SLOTS:
         QCOMPARE(b.best()->text, std::string("Chart"));
     }
 
+    // HS-11: "é" is a prefix of "Écran", and a letter of a word before the
+    // query makes it no word start.
+    void matchingBeyondAscii()
+    {
+        const Arrangement a = arrange({app("Paramètres", "x.params", 100, 0), app("Écran", "x.ecran", 100, 1)}, "é");
+        QCOMPARE(a.best()->text, std::string("Écran"));
+        const Arrangement b = arrange({app("Résumé", "x.resume", 100, 0), app("Le sumé", "x.le", 100, 1)}, "sumé");
+        QCOMPARE(b.best()->text, std::string("Le sumé"));
+    }
+
     // ---- the field and its keys ----
 
     void typingAndBackToThePie()

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "homemenu.h"
+#include "textfold.h"
 
 #include <algorithm>
 #include <cctype>
@@ -69,15 +70,13 @@ MenuItem appsSubmenu(std::string id, std::string label, std::string icon, const 
     return item;
 }
 
+// A to Z as a reader expects it: "Écran" among the e's, not after "z"
+// (HS-11); names equal but for accents keep a fixed order.
 bool byName(const App *a, const App *b)
 {
-    auto lower = [](std::string s) {
-        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
-            return char(std::tolower(c));
-        });
-        return s;
-    };
-    return lower(a->name) < lower(b->name);
+    const std::string ka = sortKey(a->name);
+    const std::string kb = sortKey(b->name);
+    return ka != kb ? ka < kb : foldCase(a->name) < foldCase(b->name);
 }
 
 // Recent: recently used apps, most recent first, clockwise from the top
