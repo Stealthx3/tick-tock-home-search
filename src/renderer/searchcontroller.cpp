@@ -212,7 +212,9 @@ bool SearchController::isSearchKey(const QString &text, int modifiers) const
     if (Qt::KeyboardModifiers(modifiers) & quickSelectModifiers) {
         return false;
     }
-    return !text.isEmpty() && text.at(0).isLetterOrNumber();
+    // A path's first character starts it too, so "/etc" and "~/Maps" keep
+    // their slash and tilde (LW-79; no input row binds them).
+    return !text.isEmpty() && (text.at(0).isLetterOrNumber() || text.at(0) == u'/' || text.at(0) == u'~');
 }
 
 QString SearchController::combination(int key, int modifiers) const

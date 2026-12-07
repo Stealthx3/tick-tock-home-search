@@ -162,6 +162,10 @@ private Q_SLOTS:
         QVERIFY(!isSearchKey(QStringLiteral("t"), Qt::MetaModifier)); // a quick-select (rule 2.35)
         QVERIFY(!isSearchKey(QStringLiteral("t"), Qt::ControlModifier));
         QVERIFY(!isSearchKey(QStringLiteral(" "), 0));
+        // LW-79: a path search keeps its first "/" or "~".
+        QVERIFY(isSearchKey(QStringLiteral("/"), 0));
+        QVERIFY(isSearchKey(QStringLiteral("~"), Qt::ShiftModifier));
+        QVERIFY(!isSearchKey(QStringLiteral("/"), Qt::ControlModifier));
         QVERIFY(!isSearchKey(QString(), 0));
         QString combo;
         QMetaObject::invokeMethod(m_search, "combination", Q_RETURN_ARG(QString, combo), Q_ARG(int, Qt::Key_T), Q_ARG(int, int(Qt::MetaModifier)));
