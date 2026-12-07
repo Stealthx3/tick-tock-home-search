@@ -120,7 +120,10 @@ MenuItem appsSlice(const HomeEnvironment &env)
 
     std::map<AppGroup, std::vector<const App *>> groups;
     for (const App *a : all) {
-        groups[appGroupOf(*a)].push_back(a);
+        // The file manager is the Files slice, not one more tool (LW-54).
+        if (a->id != env.fileManager) {
+            groups[appGroupOf(*a)].push_back(a);
+        }
     }
 
     // Recent, All apps, Files, Internet, Office, Media, Games, Tools (decision
@@ -340,8 +343,11 @@ AppGroup appGroupOf(const App &app)
         if (c == "Network") {
             return AppGroup::Internet;
         }
-        if (c == "Office") {
+        if (c == "Office" || c == "Education" || c == "Science") {
             return AppGroup::Office;
+        }
+        if (c == "Settings") {
+            return AppGroup::None; // the Settings slice has them (LW-54)
         }
         if (c == "AudioVideo" || c == "Audio" || c == "Video" || c == "Graphics") {
             return AppGroup::Media;

@@ -104,12 +104,15 @@ inline constexpr const char *GenericAppIcon = "application-x-executable";
 inline constexpr const char *HomeSliceIds[8] = {"apps", "windows", "context", "table", "power", "settings", "music", "favorites"};
 
 /// The Apps ring's groups (decision log, "Home pie: Neighbors order").
-enum class AppGroup { Internet, Office, Media, Games, Tools };
+/// None: in All apps only (a settings app, which the Settings slice has).
+enum class AppGroup { Internet, Office, Media, Games, Tools, None };
 
 /// Which Apps group an app falls in, by its desktop entry's main category
 /// (the first freedesktop.org main category it lists; artbook 5.13, rule
-/// 1.5): Network to Internet; Office to Office; AudioVideo, Audio, Video,
-/// Graphics to Media; Game to Games; anything else to Tools.
+/// 1.5): Network to Internet; Office, Education and Science to Office;
+/// AudioVideo, Audio, Video, Graphics to Media; Game to Games; Settings to
+/// none (LW-54); anything else to Tools. The file manager is in no group
+/// either: it is the Files slice.
 AppGroup appGroupOf(const App &app);
 
 /// The System Settings page for each input (artbook 5.13, rule 1.5: Settings

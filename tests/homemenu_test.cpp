@@ -341,7 +341,7 @@ private Q_SLOTS:
         QCOMPARE(ids(*child(*apps, "office")), std::vector<std::string>{"app:libreoffice-writer"});
         QCOMPARE(ids(*child(*apps, "media")), std::vector<std::string>{"app:org.kde.elisa"});
         QCOMPARE(ids(*child(*apps, "games")), std::vector<std::string>{"app:org.kde.kpat"});
-        QCOMPARE(ids(*child(*apps, "tools")), (std::vector<std::string>{"app:org.kde.dolphin", "app:org.kde.kate", "app:org.kde.konsole"}));
+        QCOMPARE(ids(*child(*apps, "tools")), (std::vector<std::string>{"app:org.kde.kate", "app:org.kde.konsole"})); // Dolphin is Files (LW-54)
 
         env.apps.erase(env.apps.begin() + 6); // no games
         env.fileManager.clear();
@@ -515,8 +515,8 @@ private Q_SLOTS:
         QTest::newRow("Utility") << "Utility;TextEditor" << int(AppGroup::Tools);
         QTest::newRow("System") << "System;TerminalEmulator" << int(AppGroup::Tools);
         QTest::newRow("Development") << "Development;IDE" << int(AppGroup::Tools);
-        QTest::newRow("Education, Science") << "Education;Science" << int(AppGroup::Tools);
-        QTest::newRow("Settings") << "Settings;HardwareSettings" << int(AppGroup::Tools);
+        QTest::newRow("Education, Science") << "Education;Science" << int(AppGroup::Office); // LW-54
+        QTest::newRow("Settings") << "Settings;HardwareSettings" << int(AppGroup::None); // LW-54: the Settings slice's
         QTest::newRow("none") << "" << int(AppGroup::Tools);
         QTest::newRow("additional only") << "WebBrowser;Player" << int(AppGroup::Tools);
         QTest::newRow("additional first") << "X-KDE-Something;Game" << int(AppGroup::Games);
@@ -651,6 +651,40 @@ private Q_SLOTS:
         for (const char *side : {"", "up", "Top", "center", "top left"}) {
             QVERIFY2(!fanToward(side), side);
         }
+    }
+
+    // LW-54: Tools is not a second All apps: settings apps are the Settings
+    // slice's, the file manager is Files, Education and Science are Office.
+    void toolsIsNotAllApps()
+    {
+        HomeEnvironment env;
+        env.apps = {
+            {"org.kde.dolphin", "Dolphin", "", "", {"Qt", "KDE", "System", "FileManager"}},
+            {"org.kde.konsole", "Konsole", "", "", {"Qt", "KDE", "System", "TerminalEmulator"}},
+            {"org.kde.kate", "Kate", "", "", {"Qt", "KDE", "Utility", "TextEditor"}},
+            {"systemsettings", "System Settings", "", "", {"Qt", "KDE", "Settings"}},
+            {"org.kde.kinfocenter", "Info Center", "", "", {"Qt", "KDE", "Settings", "System"}},
+            {"org.kde.kalzium", "Kalzium", "", "", {"Qt", "KDE", "Education", "Science"}},
+            {"org.kde.okular", "Okular", "", "", {"Qt", "KDE", "Graphics", "Office"}},
+            {"firefox", "Firefox", "", "", {"Network", "WebBrowser"}},
+            {"org.kde.elisa", "Elisa", "", "", {"AudioVideo", "Audio"}},
+            {"libreoffice-writer", "Writer", "", "", {"Office"}},
+        };
+        env.fileManager = "org.kde.dolphin";
+        const Menu menu = homeMenu(env);
+        const MenuItem *apps = child(menu.root, "apps");
+        const MenuItem *tools = child(*apps, "tools");
+        std::vector<std::string> labels;
+        for (const MenuItem &i : tools->items) {
+            labels.push_back(i.label);
+        }
+        QCOMPARE(labels, (std::vector<std::string>{"Kate", "Konsole"}));
+        for (const char *group : {"internet", "office", "media", "games", "tools"}) {
+            QVERIFY2(child(*apps, group)->items.size() * 2 <= env.apps.size(), group);
+        }
+        QCOMPARE(child(*apps, "all")->items.size(), env.apps.size()); // every app is still in All apps
+        QCOMPARE(appGroupOf(env.apps[5]), AppGroup::Office);
+        QCOMPARE(appGroupOf(env.apps[3]), AppGroup::None);
     }
 
     // HS-11: A to Z as a reader expects it, accents and capitals aside.
