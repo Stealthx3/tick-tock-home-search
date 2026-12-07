@@ -21,7 +21,7 @@ import QtQuick.Controls.impl as ControlsImpl
 import QtQuick.Shapes
 import org.ticktock.themes
 
-Item {
+FocusScope {
     id: overlay
 
     required property SearchController controller
@@ -166,11 +166,20 @@ Item {
     }
 
     focus: controller.active
-    Keys.onPressed: (event) => {
+    Keys.onPressed: (event) => handleKey(event)
+    // Every key the field takes, from the overlay or from the text input
+    // that holds the keyboard focus for input methods (below).
+    function handleKey(event) {
         // A key still held from the one that started the search repeats while
         // the pie turns into the list: not typing (a late release looks like
         // a repeat on a slow frame).
         if (event.isAutoRepeat && overlay.morph < 1) {
+            event.accepted = true
+            return
+        }
+        // Backspace held to clear the query stops at an empty field: only a
+        // fresh press brings back the pie (HS-19).
+        if (event.isAutoRepeat && event.key === Qt.Key_Backspace && overlay.controller.query === "" && overlay.controller.chip === "") {
             event.accepted = true
             return
         }
@@ -228,28 +237,31 @@ Item {
         const ys = [0].concat(angles.map((a) => -pieRadius * Math.cos(a * Math.PI / 180)))
         return Math.max(...ys) - Math.min(...ys)
     }
-    readonly property real panelHeight: Math.min(height, pieHeight > 0 ? pieHeight : 680 / plateRatio)
-    readonly property real panelWidth: Math.min(width, panelHeight * plateRatio)
+    // Whole pixels for the layout (HS-07): a 1 px border and text on half
+    // pixels blur. The growth while it opens stays a transform.
+    readonly property real panelHeight: Math.round(Math.min(height, pieHeight > 0 ? pieHeight : 680 / plateRatio))
+    readonly property real panelWidth: Math.round(Math.min(width, panelHeight * plateRatio))
     readonly property real plateScale: Math.max(0.6, panelWidth / 680)
-    readonly property real inset: 10 * plateScale
+    readonly property real inset: Math.round(10 * plateScale)
     readonly property real fieldWidth: panelWidth - 2 * inset
-    readonly property real fieldHeight: 56 * plateScale
-    readonly property real fieldInner: 44 * plateScale
-    readonly property real cornerRadius: 18 * plateScale
-    readonly property real headerHeight: 30 * plateScale
-    readonly property real rowHeight: 58 * plateScale
-    readonly property real bigRowHeight: 64 * plateScale
-    readonly property real answerRowHeight: 92 * plateScale
-    readonly property real actionsRowHeight: 104 * plateScale
-    readonly property real iconTile: 38 * plateScale
+    // Even, so that the field's middle (where the hub was) is a whole pixel too.
+    readonly property real fieldHeight: 2 * Math.round(28 * plateScale)
+    readonly property real fieldInner: 2 * Math.round(22 * plateScale)
+    readonly property real cornerRadius: Math.round(18 * plateScale)
+    readonly property real headerHeight: Math.round(30 * plateScale)
+    readonly property real rowHeight: Math.round(58 * plateScale)
+    readonly property real bigRowHeight: Math.round(64 * plateScale)
+    readonly property real answerRowHeight: Math.round(92 * plateScale)
+    readonly property real actionsRowHeight: Math.round(104 * plateScale)
+    readonly property real iconTile: Math.round(38 * plateScale)
     readonly property real iconTileRadius: 10 * plateScale
     readonly property real queryTextSize: 24 * plateScale
     readonly property real titleSize: 19 * plateScale
     readonly property real answerSize: 34 * plateScale
     readonly property real subtitleSize: 14 * plateScale
-    readonly property real buttonHeight: 32 * plateScale
-    readonly property real gap: 8 * plateScale
-    readonly property real margin: 12 * plateScale
+    readonly property real buttonHeight: Math.round(32 * plateScale)
+    readonly property real gap: Math.round(8 * plateScale)
+    readonly property real margin: Math.round(12 * plateScale)
     // The field is where the hub was, the list below it; where the panel
     // would leave the screen there, the list goes above.
     readonly property bool listBelow: hubY - inset - fieldHeight / 2 + panelHeight <= height
@@ -287,10 +299,10 @@ Item {
         objectName: "panel"
         width: overlay.panelWidth
         height: overlay.panelHeight
-        x: Math.max(0, Math.min(overlay.width - width, overlay.hubX - width / 2))
-        y: Math.max(0, Math.min(overlay.height - height, overlay.listBelow
+        x: Math.round(Math.max(0, Math.min(overlay.width - width, overlay.hubX - width / 2)))
+        y: Math.round(Math.max(0, Math.min(overlay.height - height, overlay.listBelow
             ? overlay.hubY - overlay.inset - overlay.fieldHeight / 2
-            : overlay.hubY + overlay.inset + overlay.fieldHeight / 2 - height))
+            : overlay.hubY + overlay.inset + overlay.fieldHeight / 2 - height)))
         radius: overlay.cornerRadius
         color: themePalette.window
         border.color: themePalette.mid
@@ -319,12 +331,14 @@ Item {
         border.width: 2
 
         Row {
+            id: queryRow
             anchors.left: parent.left
             anchors.leftMargin: (overlay.fieldHeight - overlay.fieldInner) / 2 + overlay.margin
             anchors.verticalCenter: parent.verticalCenter
             height: overlay.fieldInner
             spacing: 6
             ControlsImpl.IconImage { // the search glyph (plates, artbook 5.13)
+                id: glyph
                 width: overlay.queryTextSize; height: width
                 name: "tt-search"
                 color: themePalette.highlight
@@ -333,14 +347,45 @@ Item {
                 mipmap: true // drawn scaled while the panel grows
                 anchors.verticalCenter: parent.verticalCenter
             }
+            // The keyboard focus, so that input methods (dead keys, Compose,
+            // fcitx or ibus) can type into the field (HS-10): what they commit
+            // is typed into the query; every key goes to handleKey first, so
+            // this never edits on its own. Not drawn.
+            TextInput {
+                id: imeSink
+                objectName: "imeSink"
+                width: 0; height: queryText.height
+                opacity: 0
+                focus: true
+                Accessible.ignored: true
+                Keys.onPressed: (event) => overlay.handleKey(event)
+                onTextChanged: {
+                    if (text.length > 0) {
+                        const committed = text
+                        text = ""
+                        overlay.controller.keyPressed(0, committed, 0)
+                    }
+                }
+            }
             Text {
                 id: queryText
-                text: overlay.controller.query
+                objectName: "queryText"
+                // A long query keeps its end in sight, left of the hub button,
+                // and the chip keeps its place (HS-05).
+                readonly property real room: field.width - queryRow.anchors.leftMargin - glyph.width - caret.width
+                    - (chip.visible ? chip.width + queryRow.spacing : 0) - 2 * queryRow.spacing
+                    - hubButton.width - hubButton.anchors.rightMargin - overlay.margin
+                width: Math.min(implicitWidth, Math.max(0, room))
+                elide: Text.ElideLeft
+                // What an input method is composing shows after the query.
+                text: overlay.controller.query + imeSink.preeditText
                 color: themePalette.text
                 font.pixelSize: overlay.queryTextSize
                 anchors.verticalCenter: parent.verticalCenter
             }
             Rectangle { // the caret
+                id: caret
+                objectName: "caret"
                 antialiasing: true
                 width: 2; height: overlay.queryTextSize * 1.2
                 color: themePalette.text
@@ -353,6 +398,8 @@ Item {
                 }
             }
             Rectangle { // the target's chip (rule 2.48); its size is not on the plates (PLACEHOLDER)
+                id: chip
+                objectName: "chip"
                 antialiasing: true
                 Accessible.role: Accessible.StaticText
                 Accessible.name: qsTr("Searching in %1").arg(overlay.controller.chip)
@@ -376,6 +423,7 @@ Item {
         // The small hub button: back to the pie (rule 2.49), the field's
         // inner height.
         Rectangle {
+            id: hubButton
             objectName: "hubButton"
             antialiasing: true
             Accessible.role: Accessible.Button
@@ -387,21 +435,24 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             color: hubMouse.containsMouse ? themePalette.highlight : themePalette.button
             border.color: themePalette.mid
-            Shape { // the pie's hub, small and dotted (plates)
-                preferredRendererType: Shape.CurveRenderer
+            // The pie's hub, small and dotted (plates): round dots, each
+            // anti-aliased, on whole pixels (HS-06: dashes this small were
+            // hard square blocks).
+            Item {
                 id: dots
                 anchors.centerIn: parent
-                width: parent.width * 0.5; height: width
-                ShapePath {
-                    strokeColor: themePalette.buttonText
-                    strokeWidth: 2
-                    strokeStyle: ShapePath.DashLine
-                    dashPattern: [1, 2]
-                    fillColor: "transparent"
-                    PathAngleArc {
-                        centerX: dots.width / 2; centerY: dots.height / 2
-                        radiusX: dots.width / 2; radiusY: dots.height / 2
-                        sweepAngle: 360
+                width: Math.round(parent.width * 0.5); height: width
+                readonly property real dot: Math.max(2, Math.round(2.5 * overlay.plateScale))
+                Repeater {
+                    model: 10
+                    delegate: Rectangle {
+                        required property int index
+                        objectName: "hubDot"
+                        antialiasing: true
+                        width: dots.dot; height: width; radius: width / 2
+                        color: themePalette.buttonText
+                        x: Math.round(dots.width / 2 + (dots.width - width) / 2 * Math.sin(index * Math.PI / 5) - width / 2)
+                        y: Math.round(dots.height / 2 - (dots.height - width) / 2 * Math.cos(index * Math.PI / 5) - width / 2)
                     }
                 }
             }
@@ -535,6 +586,9 @@ Item {
                             // (rule 2.46), then the row Enter runs, so one row
                             // only is ever lit (LW-26).
                             color: selected ? Qt.alpha(themePalette.highlight, overlay.aim) : "transparent"
+                            // The row under the pointer, before a click (HS-09).
+                            border.color: themePalette.highlight
+                            border.width: rowMouse.containsMouse && !selected && modelData.enabled ? 2 : 0
                             opacity: modelData.enabled ? 1 : 0.4
 
                             // The icon tile.
@@ -544,7 +598,7 @@ Item {
                                 Accessible.ignored: true
                                 Component.onCompleted: if (row.modelData.sliceId) overlay.registerRow(row.modelData.sliceId, tile, label)
                                 x: overlay.margin
-                                y: (row.baseHeight - height) / 2
+                                y: Math.round((row.baseHeight - height) / 2)
                                 width: overlay.iconTile; height: overlay.iconTile
                                 radius: overlay.iconTileRadius
                                 color: themePalette.button
@@ -577,7 +631,7 @@ Item {
                             Column {
                                 x: tile.x + tile.width + overlay.margin
                                 width: parent.width - x - overlay.margin - shortcut.width
-                                y: (row.baseHeight - height) / 2
+                                y: Math.round((row.baseHeight - height) / 2)
                                 Text {
                                     id: label
                                     width: parent.width
@@ -602,7 +656,7 @@ Item {
                                 id: shortcut
                                 anchors.right: parent.right
                                 anchors.rightMargin: overlay.margin
-                                y: (row.baseHeight - height) / 2
+                                y: Math.round((row.baseHeight - height) / 2)
                                 text: row.modelData.shortcut
                                 color: row.selected ? Qt.tint(themePalette.placeholderText, Qt.alpha(themePalette.highlightedText, overlay.aim)) : themePalette.placeholderText
                                 font.pixelSize: overlay.subtitleSize
@@ -658,8 +712,10 @@ Item {
                                 }
                             }
                             MouseArea {
+                                id: rowMouse
                                 anchors.fill: parent
                                 enabled: row.modelData.enabled
+                                hoverEnabled: true
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                                 // A right-click or a press and hold (the context
                                 // trigger, rule 2.17): an app's row opens its

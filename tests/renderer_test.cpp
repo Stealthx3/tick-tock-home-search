@@ -7,6 +7,7 @@
 // the keys, the quick-select hand-off and the drawing of groups.
 
 #include <algorithm>
+#include <cmath>
 
 #include <homemenu.h>
 #include <menuformat.h>
@@ -22,6 +23,7 @@
 #include <QQmlEngine>
 #include <QAccessible>
 #include <QColor>
+#include <QInputMethodEvent>
 #include <QAbstractItemModel>
 #include <QPointer>
 #include <QTimer>
@@ -344,6 +346,9 @@ private Q_SLOTS:
         QMetaObject::invokeMethod(t.search, "start", Q_ARG(QString, u"qqtest"_s), Q_ARG(QString, QString()), Q_ARG(QString, QString()),
                                   Q_ARG(QStringList, QStringList()));
         QTRY_COMPARE(t.search->property("bestText").toString(), u"qqtest alpha"_s);
+        // HS-20: a result with no icon the theme knows shows its source's generic one.
+        QCOMPARE(t.search->property("groups").toList().first().toMap().value(u"rows"_s).toList().first().toMap().value(u"icon"_s).toString(),
+                 u"system-run"_s);
         QTRY_VERIFY_WITH_TIMEOUT(pressed, 5000);
         QTRY_COMPARE(ran.size(), 1);
         // The race really happened: zulu had taken the model's first row.
@@ -603,9 +608,10 @@ private Q_SLOTS:
         QTRY_COMPARE(overlay->property("morph").toReal(), 1.0);
     }
 
-    // The search plates are drawn at 1080p: on a lower screen they shrink
-    // with it, to 0.8 at least (PLACEHOLDER); the results stay on the screen,
-    // above the field when the pie was near the bottom.
+    // The panel takes the replaced pie's height and the plate's shape (rule
+    // 2.44); the plates' sizes, drawn at a width of 680, scale with it, to
+    // 0.6 at least (PLACEHOLDER); the results stay on the screen, above the
+    // field when the pie was near the bottom.
     void platesFitTheScreen()
     {
         auto *overlay = m_root->property("overlay").value<QQuickItem *>();
@@ -619,7 +625,7 @@ private Q_SLOTS:
         // Without a published outer radius the pie as drawn is taken at the
         // theme's rim factor (ActiveTheme.outerRadiusFactor, 1.129 in Ember).
         overlay->setProperty("pieLevel", QVariantMap{{u"radius"_s, 200.0}, {u"spanStart"_s, 0.0}, {u"span"_s, 360.0}});
-        QCOMPARE(overlay->property("panelHeight").toReal(), 2 * 200.0 * 1.129);
+        QCOMPARE(overlay->property("panelHeight").toReal(), qRound(2 * 200.0 * 1.129) * 1.0); // whole pixels (HS-07)
         overlay->setProperty("pieLevel", QVariantMap{{u"radius"_s, 200.0}, {u"outerRadius"_s, 200.0}, {u"spanStart"_s, 0.0}, {u"span"_s, 360.0}});
         overlay->setProperty("pieLevel", QVariantMap{{u"radius"_s, 200.0}, {u"outerRadius"_s, 200.0}, {u"spanStart"_s, 270.0}, {u"span"_s, 180.0}});
         QCOMPARE(qRound(overlay->property("panelHeight").toReal()), 200);
@@ -644,9 +650,109 @@ private Q_SLOTS:
         QCOMPARE(field->y() + field->height() / 2, 300.0);
         QVERIFY(results->y() >= field->y() + field->height());
         QVERIFY(results->y() + results->height() <= panel->y() + panel->height());
+        // HS-07: the panel, the field and the list on whole pixels, for
+        // radii that are not.
+        for (const qreal radius : {200.0, 168.4, 137.7}) {
+            overlay->setProperty("pieLevel", QVariantMap{{u"radius"_s, radius}, {u"spanStart"_s, 0.0}, {u"span"_s, 360.0}});
+            overlay->setProperty("hubX", 500.5);
+            for (QQuickItem *item : {panel, field, results}) {
+                QCOMPARE(item->x(), std::round(item->x()));
+                QCOMPARE(item->y(), std::round(item->y()));
+                QCOMPARE(item->height(), std::round(item->height()));
+            }
+        }
+        overlay->setProperty("hubX", 500);
         overlay->setProperty("pieLevel", QVariant());
         overlay->setProperty("hubY", 400);
         QVERIFY(key(Qt::Key_Escape));
+    }
+
+    // HS-05: a long query keeps its end left of the hub button, and the
+    // chip stays inside the field. HS-06: the hub button's dots are round,
+    // anti-aliased and on whole pixels. HS-09: rows take hover.
+    void longQueryAndHubButton()
+    {
+        auto *overlay = m_root->property("overlay").value<QQuickItem *>();
+        QMetaObject::invokeMethod(m_search, "start", Q_ARG(QString, u"h"_s), Q_ARG(QString, u"tide-tables.pdf"_s), Q_ARG(QString, QString()));
+        for (int i = 0; i < 80; ++i) {
+            key(Qt::Key_A, u"a"_s);
+        }
+        QCOMPARE(m_search->property("query").toString().size(), 81);
+        QTRY_COMPARE(overlay->property("morph").toReal(), 1.0);
+        auto *field = overlay->findChild<QQuickItem *>(u"field"_s);
+        auto *caret = overlay->findChild<QQuickItem *>(u"caret"_s);
+        auto *chip = overlay->findChild<QQuickItem *>(u"chip"_s);
+        auto *hub = overlay->findChild<QQuickItem *>(u"hubButton"_s);
+        QVERIFY(field && caret && chip && hub);
+        QCOMPARE(m_search->property("chip").toString(), u"tide-tables.pdf"_s);
+        const qreal hubLeft = hub->mapToItem(field, QPointF(0, 0)).x();
+        QVERIFY2(caret->mapToItem(field, QPointF(caret->width(), 0)).x() <= hubLeft, "the caret runs under the hub button");
+        QVERIFY2(chip->mapToItem(field, QPointF(chip->width(), 0)).x() <= hubLeft, "the chip runs under the hub button");
+        int dots = 0;
+        QList<QQuickItem *> items;
+        auto walk = [&](auto &&self, QQuickItem *item) -> void {
+            items << item;
+            for (QQuickItem *child : item->childItems()) {
+                self(self, child);
+            }
+        };
+        walk(walk, hub); // Repeater delegates hang in the item tree only
+        for (QQuickItem *dot : items) {
+            if (dot->objectName() == u"hubDot"_s) {
+                ++dots;
+                QVERIFY(dot->antialiasing());
+                QCOMPARE(dot->property("radius").toReal(), dot->width() / 2);
+                QCOMPARE(dot->x(), std::round(dot->x()));
+                QCOMPARE(dot->y(), std::round(dot->y()));
+            }
+        }
+        QCOMPARE(dots, 10);
+        QMetaObject::invokeMethod(m_search, "reset");
+    }
+
+    // HS-10: an input method's text (a dead key, Compose, an IME) types
+    // into the field, and what it is composing shows after the query.
+    void inputMethodText()
+    {
+        auto *overlay = m_root->property("overlay").value<QQuickItem *>();
+        QMetaObject::invokeMethod(m_search, "start", Q_ARG(QString, u"a"_s), Q_ARG(QString, QString()), Q_ARG(QString, QString()));
+        auto *sink = overlay->findChild<QQuickItem *>(u"imeSink"_s);
+        auto *shown = overlay->findChild<QQuickItem *>(u"queryText"_s);
+        QVERIFY(sink && shown);
+        QVERIFY(sink->flags() & QQuickItem::ItemAcceptsInputMethod);
+        QInputMethodEvent composing(u"ka"_s, {});
+        QCoreApplication::sendEvent(sink, &composing);
+        QCOMPARE(shown->property("text").toString(), u"aka"_s);
+        QCOMPARE(m_search->property("query").toString(), u"a"_s);
+        QInputMethodEvent commit;
+        commit.setCommitString(u"é東"_s);
+        QCoreApplication::sendEvent(sink, &commit);
+        QCOMPARE(m_search->property("query").toString(), u"aé東"_s);
+        QCOMPARE(shown->property("text").toString(), u"aé東"_s);
+        QVERIFY(m_search->property("active").toBool());
+        QMetaObject::invokeMethod(m_search, "reset");
+    }
+
+    // HS-19: Backspace held on an empty field stays in the search; a fresh
+    // press brings back the pie.
+    void heldBackspaceStopsAtAnEmptyField()
+    {
+        auto *overlay = m_root->property("overlay").value<QQuickItem *>();
+        QSignalSpy restore(m_search, SIGNAL(restoreRequested()));
+        QMetaObject::invokeMethod(m_search, "start", Q_ARG(QString, u"a"_s), Q_ARG(QString, QString()), Q_ARG(QString, QString()));
+        QTRY_COMPARE(overlay->property("morph").toReal(), 1.0);
+        QKeyEvent first(QEvent::KeyPress, Qt::Key_Backspace, Qt::NoModifier, QString());
+        QCoreApplication::sendEvent(overlay, &first);
+        QCOMPARE(m_search->property("query").toString(), QString());
+        for (int i = 0; i < 5; ++i) {
+            QKeyEvent repeat(QEvent::KeyPress, Qt::Key_Backspace, Qt::NoModifier, QString(), true);
+            QCoreApplication::sendEvent(overlay, &repeat);
+        }
+        QVERIFY(m_search->property("active").toBool());
+        QCOMPARE(restore.size(), 0);
+        QKeyEvent fresh(QEvent::KeyPress, Qt::Key_Backspace, Qt::NoModifier, QString());
+        QCoreApplication::sendEvent(overlay, &fresh);
+        QCOMPARE(restore.size(), 1);
     }
 
     void cleanupTestCase()
