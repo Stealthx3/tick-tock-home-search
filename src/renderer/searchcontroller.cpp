@@ -325,6 +325,9 @@ void SearchController::rebuild()
             r.category = s(i.data(KRunner::ResultsModel::CategoryRole).toString());
             r.source = sourceOfRunner(runner, r.category);
             r.text = s(i.data(Qt::DisplayRole).toString());
+            if (r.text.empty()) {
+                continue; // a match with no title (a window KWin has not named yet) is no row (LW-64)
+            }
             r.subtext = s(i.data(KRunner::ResultsModel::SubtextRole).toString());
             r.icon = s(shownIcon(m.iconName(), r.source));
             r.categoryRelevance = i.data(KRunner::ResultsModel::CategoryRelevanceRole).toDouble();

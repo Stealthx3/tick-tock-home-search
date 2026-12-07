@@ -14,6 +14,8 @@
 #include <QCoreApplication>
 #include <QThread>
 
+#include <optional>
+
 class FakeRunner : public KRunner::AbstractRunner
 {
     Q_OBJECT
@@ -26,6 +28,12 @@ public:
 
     void match(KRunner::RunnerContext &context) override
     {
+        if (context.query() == QLatin1String("qqempty")) {
+            // A match with no title (as KWin's windows runner gives for a
+            // window not named yet), and one with a title (LW-64).
+            context.addMatches({make(QStringLiteral("untitled"), 0.9, QString()), make(QStringLiteral("named"), 0.5)});
+            return;
+        }
         if (context.query() != QLatin1String("qqtest")) {
             return;
         }
@@ -42,11 +50,11 @@ public:
     }
 
 private:
-    KRunner::QueryMatch make(const QString &name, qreal relevance)
+    KRunner::QueryMatch make(const QString &name, qreal relevance, const std::optional<QString> &text = std::nullopt)
     {
         KRunner::QueryMatch m(this);
         m.setId(name);
-        m.setText(QStringLiteral("qqtest ") + name);
+        m.setText(text.value_or(QStringLiteral("qqtest ") + name));
         m.setRelevance(relevance);
         m.setCategoryRelevance(KRunner::QueryMatch::CategoryRelevance::Moderate);
         return m;

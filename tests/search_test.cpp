@@ -205,6 +205,22 @@ private Q_SLOTS:
         QVERIFY(!power.empty());
         QCOMPARE(power.front().text, std::string("Power actions"));
         QVERIFY(searchMenu(menu, "favo", Source::Target).empty());
+        // LW-64: a slice with no icon of its own shows its ring's.
+        ticktock::pieengine::Menu link;
+        link.root.id = "link";
+        ticktock::pieengine::MenuItem ring;
+        ring.id = "copy";
+        ring.label = "Copy";
+        ring.icon = "edit-copy";
+        ticktock::pieengine::MenuItem slice;
+        slice.id = "location";
+        slice.label = "Copy Link Location";
+        slice.action.type = "qt.action";
+        ring.items.push_back(slice);
+        link.root.items.push_back(ring);
+        const std::vector<Result> loc = searchMenu(link, "copy link", Source::Target);
+        QCOMPARE(loc.size(), 1u);
+        QCOMPARE(loc.front().icon, std::string("edit-copy"));
         QCOMPARE(sourceOfRunner("krunner_sessions", "Session"), Source::Settings);
         QCOMPARE(searchMenu(menu, "display", Source::Shell).size(), 1u);
         QVERIFY(searchMenu(menu, "", Source::Shell).empty());

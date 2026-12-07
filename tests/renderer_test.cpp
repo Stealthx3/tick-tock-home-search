@@ -359,6 +359,24 @@ private Q_SLOTS:
         t.root.reset();
     }
 
+    // LW-64: a match with no title is no row (an "Open windows" group with
+    // an empty row).
+    void untitledMatchesAreNoRows()
+    {
+        Isolated t;
+        QVERIFY(isolated(t));
+        QMetaObject::invokeMethod(t.search, "start", Q_ARG(QString, u"qqempty"_s), Q_ARG(QString, QString()), Q_ARG(QString, QString()),
+                                  Q_ARG(QStringList, QStringList()));
+        QTRY_COMPARE(t.search->property("bestText").toString(), u"qqtest named"_s);
+        QTest::qWait(200);
+        for (const QVariant &g : t.search->property("groups").toList()) {
+            for (const QVariant &row : g.toMap().value(u"rows"_s).toList()) {
+                QVERIFY2(!row.toMap().value(u"text"_s).toString().isEmpty(), "a row with no title");
+            }
+        }
+        t.root.reset();
+    }
+
     void backspaceAndEscBringBackThePie()
     {
         QSignalSpy restore(m_search, SIGNAL(restoreRequested()));
