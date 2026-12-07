@@ -60,7 +60,9 @@ class SearchController : public QObject
     /// its slices are found as the shell's own results (rule 2.45).
     Q_PROPERTY(QString shellMenu READ shellMenu WRITE setShellMenu NOTIFY shellMenuChanged)
     /// Optional, from the host: an object with an invokable
-    /// `QString desktopFileForWindow(QString windowId)` (KWin's window id).
+    /// `void lookUpWindow(QString windowId)` (KWin's window id) that answers
+    /// with a signal `desktopFileFound(QString windowId, QString desktopFile)`
+    /// (asynchronous, HS-14).
     Q_PROPERTY(QObject *windowInfo READ windowInfo WRITE setWindowInfo NOTIFY windowInfoChanged)
 
 public:
@@ -146,6 +148,9 @@ Q_SIGNALS:
     void ran(const QString &group, const QString &text);
     /// An answer was copied (rule 2.47).
     void answerCopied(const QString &text);
+
+private Q_SLOTS:
+    void onDesktopFileFound(const QString &windowId, const QString &desktopFile);
 
 private:
     void ensureModel();

@@ -252,10 +252,19 @@ QString SearchController::appForWindow(const QString &windowId)
     if (auto it = m_windowApps.constFind(windowId); it != m_windowApps.constEnd()) {
         return *it;
     }
-    QString app;
-    QMetaObject::invokeMethod(m_windowInfo, "desktopFileForWindow", Q_RETURN_ARG(QString, app), Q_ARG(QString, windowId));
-    m_windowApps.insert(windowId, app);
-    return app;
+    // Asked once, without waiting: until KWin answers the window has no app,
+    // and ranks as KRunner put it; the answer arranges the results again.
+    m_windowApps.insert(windowId, QString());
+    QMetaObject::invokeMethod(m_windowInfo, "lookUpWindow", Qt::QueuedConnection, Q_ARG(QString, windowId));
+    return {};
+}
+
+void SearchController::onDesktopFileFound(const QString &windowId, const QString &desktopFile)
+{
+    m_windowApps.insert(windowId, desktopFile);
+    if (!desktopFile.isEmpty()) {
+        scheduleRebuild();
+    }
 }
 
 void SearchController::rebuild()
@@ -696,8 +705,14 @@ QObject *SearchController::windowInfo() const
 void SearchController::setWindowInfo(QObject *info)
 {
     if (info != m_windowInfo) {
+        if (m_windowInfo) {
+            disconnect(m_windowInfo, nullptr, this, nullptr);
+        }
         m_windowInfo = info;
         m_windowApps.clear();
+        if (info && info->metaObject()->indexOfSignal("desktopFileFound(QString,QString)") >= 0) {
+            connect(info, SIGNAL(desktopFileFound(QString, QString)), this, SLOT(onDesktopFileFound(QString, QString)));
+        }
         Q_EMIT windowInfoChanged();
     }
 }

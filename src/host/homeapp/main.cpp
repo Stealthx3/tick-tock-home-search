@@ -146,13 +146,23 @@ class WindowInfo : public QObject
 public:
     using QObject::QObject;
 
-    Q_INVOKABLE QString desktopFileForWindow(const QString &windowId) const
+    /// Asks KWin without waiting (HS-14: a blocking call per new window held
+    /// the overlay's frame); desktopFileFound answers, with "" when KWin
+    /// does not know.
+    Q_INVOKABLE void lookUpWindow(const QString &windowId)
     {
         QDBusMessage call = QDBusMessage::createMethodCall(u"org.kde.KWin"_s, u"/KWin"_s, u"org.kde.KWin"_s, u"getWindowInfo"_s);
         call << windowId;
-        const QDBusReply<QVariantMap> reply = QDBusConnection::sessionBus().call(call, QDBus::Block, 500);
-        return reply.isValid() ? reply.value().value(u"desktopFile"_s).toString() : QString();
+        auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call, 2000), this);
+        connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, windowId](QDBusPendingCallWatcher *w) {
+            const QDBusPendingReply<QVariantMap> reply = *w;
+            Q_EMIT desktopFileFound(windowId, reply.isValid() ? reply.value().value(u"desktopFile"_s).toString() : QString());
+            w->deleteLater();
+        });
     }
+
+Q_SIGNALS:
+    void desktopFileFound(const QString &windowId, const QString &desktopFile);
 };
 
 class HomeHost : public QObject, protected QDBusContext
