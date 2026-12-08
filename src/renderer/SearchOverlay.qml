@@ -382,6 +382,16 @@ FocusScope {
                 color: themePalette.text
                 font.pixelSize: overlay.queryTextSize
                 anchors.verticalCenter: parent.verticalCenter
+                // Ctrl+A selected the whole query (HS-17): the next key replaces it.
+                Rectangle {
+                    objectName: "querySelection"
+                    z: -1
+                    anchors.fill: parent
+                    antialiasing: true
+                    radius: 3
+                    visible: overlay.controller.allSelected
+                    color: Qt.alpha(themePalette.highlight, 0.4)
+                }
             }
             Rectangle { // the caret
                 id: caret
