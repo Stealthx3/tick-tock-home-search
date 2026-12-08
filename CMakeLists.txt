@@ -52,11 +52,12 @@ if(NOT TARGET TickTock::PieEngineCore)
     if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.28)
         set(TICKTOCK_FETCH_ARGS EXCLUDE_FROM_ALL)
     endif()
-    # The engine with menu format version 2 and its gap slots (#45). Point
+    # The engine with menu format version 2, its gap slots (#45) and the
+    # shared crash-loop guard, TickTock::CrashGuard (SH-C2). Point
     # FETCHCONTENT_SOURCE_DIR_TICKTOCKPIEENGINE at a checkout to use that.
     FetchContent_Declare(TickTockPieEngine
         GIT_REPOSITORY https://github.com/Stealthx3/tick-tock-pie-engine.git
-        GIT_TAG f0a7b683925fd95eca7d4ed938e71b48de9df389
+        GIT_TAG 7af4c994c9994102c14a3eaef562e90976cb51d5
         ${TICKTOCK_FETCH_ARGS})
     set(_ticktock_testing ${BUILD_TESTING})
     set(BUILD_TESTING OFF) # the engine's own tests are its project's

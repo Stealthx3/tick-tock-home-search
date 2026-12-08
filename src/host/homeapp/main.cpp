@@ -41,7 +41,7 @@
 
 #ifdef TICKTOCK_HOME_HAS_KCRASH
 #include <KCrash>
-#include "crashguard.h"
+#include <crashguard.h> // TickTock::CrashGuard, the engine's shared one (SH-C2)
 #include <QDateTime>
 #endif
 
@@ -1133,12 +1133,10 @@ int main(int argc, char **argv)
     // global shortcuts a pie may have left blocked and takes Meta again
     // (shortcutowner.h).
     // A crash loop stays down: 3 restarts within 60 s and this run no longer
-    // arms the restart (crashguard.h); DrKonqi still reports.
+    // arms the restart (tick-tock-pie-engine's docs/crashguard.md, the one
+    // rule every Tick-Tock program uses); DrKonqi still reports.
     KCrash::initialize();
-    const QString runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
-    if (runtime.isEmpty()
-        || TickTockHome::allowAutoRestart(runtime + u"/tick-tock/tick-tock-home.crashes"_s, QDateTime::currentSecsSinceEpoch(),
-                                          qEnvironmentVariableIsSet("KCRASH_AUTO_RESTARTED"))) {
+    if (TickTock::CrashGuard::allowAutoRestart(u"home"_s)) {
         KCrash::setFlags(KCrash::AutoRestart);
     } else {
         qWarning("tick-tock-home: restarted 3 times within 60 s; KCrash auto-restart is off for this run, so the next crash stays down");
