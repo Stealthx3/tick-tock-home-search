@@ -104,6 +104,11 @@ constexpr const char *webSearchType = "web.search";
 /// set up or the build has no KIO.
 QUrl webSearchUrl(const QString &query)
 {
+    // Tests only: a query with no address (HS-12), while the row is still
+    // offered (the check at start asks for "tick").
+    if (qEnvironmentVariableIsSet("TICKTOCK_HOMESEARCH_TEST_NO_WEB_ADDRESS") && query != QLatin1String("tick")) {
+        return {};
+    }
 #ifdef TICKTOCK_HOMESEARCH_HAS_KIO
     KUriFilterData data(query);
     if (KUriFilter::self()->filterSearchUri(data, KUriFilter::NormalTextFilter)) {

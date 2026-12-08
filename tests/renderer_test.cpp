@@ -381,6 +381,33 @@ private Q_SLOTS:
         t.root.reset();
     }
 
+    // HS-12: the web row for a query with no address keeps the overlay open
+    // (it closed on nothing).
+    void webRowWithNoAddressKeepsTheOverlay()
+    {
+        Isolated t;
+        QVERIFY(isolated(t));
+        qputenv("TICKTOCK_HOMESEARCH_TEST_NO_WEB_ADDRESS", "1");
+        QSignalSpy close(t.search, SIGNAL(closeRequested()));
+        QMetaObject::invokeMethod(t.search, "start", Q_ARG(QString, u"qqtest"_s), Q_ARG(QString, QString()), Q_ARG(QString, QString()),
+                                  Q_ARG(QStringList, QStringList()));
+        QTRY_COMPARE(t.search->property("bestText").toString(), u"qqtest alpha"_s);
+        const QVariantList groups = t.search->property("groups").toList();
+        if (groups.last().toMap().value(u"title"_s).toString() != u"Web"_s) {
+            qunsetenv("TICKTOCK_HOMESEARCH_TEST_NO_WEB_ADDRESS");
+            QSKIP("no default search engine here: no web row");
+        }
+        // Down to the last row, the web, and Enter.
+        while (keyTo(t.search, Qt::Key_Down) && t.search->property("selectedIndex").toInt() < t.search->property("resultCount").toInt() - 1) {
+        }
+        QCOMPARE(t.search->property("selectedIndex").toInt(), t.search->property("resultCount").toInt() - 1);
+        keyTo(t.search, Qt::Key_Return);
+        QVERIFY(t.search->property("active").toBool());
+        QCOMPARE(close.size(), 0);
+        qunsetenv("TICKTOCK_HOMESEARCH_TEST_NO_WEB_ADDRESS");
+        t.root.reset();
+    }
+
     void backspaceAndEscBringBackThePie()
     {
         QSignalSpy restore(m_search, SIGNAL(restoreRequested()));
