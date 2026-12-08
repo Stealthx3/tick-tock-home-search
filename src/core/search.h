@@ -135,7 +135,9 @@ std::vector<Result> searchOpenWith(const std::vector<OpenWithApp> &apps, const s
 
 /// A key the overlay handles.
 struct Key {
-    enum Kind { Text, Backspace, Escape, Enter, Up, Down, Tab, BackTab, Left, Right };
+    /// DeleteWord (Ctrl+Backspace) and SelectAll (Ctrl+A) edit the field
+    /// (HS-17, the maintainer's decision); a paste (Ctrl+V) is Text.
+    enum Kind { Text, Backspace, Escape, Enter, Up, Down, Tab, BackTab, Left, Right, DeleteWord, SelectAll };
     Kind kind = Text;
     std::string text; ///< For Text: what was typed (UTF-8).
 };
@@ -211,6 +213,12 @@ public:
     {
         return m_actionsShown;
     }
+    /// The whole query is selected (Ctrl+A): what is typed next replaces it,
+    /// and Backspace empties the field.
+    bool allSelected() const
+    {
+        return m_allSelected;
+    }
     int actionIndex() const
     {
         return m_action;
@@ -231,6 +239,7 @@ private:
     std::size_t m_row = 0;
     bool m_moved = false;
     bool m_actionsShown = false;
+    bool m_allSelected = false;
     int m_action = 0;
 };
 

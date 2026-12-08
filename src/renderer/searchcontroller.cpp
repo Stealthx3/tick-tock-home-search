@@ -455,10 +455,27 @@ bool SearchController::keyPressed(int key, const QString &text, int modifiers)
     }
     const auto mods = Qt::KeyboardModifiers(modifiers);
     qCDebug(lcSearch) << "key" << Qt::Key(key) << text << mods;
+    Key k;
+    // Three Ctrl combinations edit the field (HS-17, the maintainer's
+    // decision): paste, delete a word, select all. Every other combination
+    // with Ctrl, Alt or Meta stays a quick-select for the pie (rule 2.44).
+    if ((mods & ~(Qt::KeypadModifier | Qt::ShiftModifier)) == Qt::ControlModifier
+        && (key == Qt::Key_V || key == Qt::Key_Backspace || key == Qt::Key_A)) {
+        if (key == Qt::Key_V) {
+            const QClipboard *clipboard = QGuiApplication::clipboard();
+            // One line: a pasted line break or tab is a space.
+            QString text = clipboard ? clipboard->text().simplified() : QString();
+            k.kind = Key::Text;
+            k.text = s(text);
+        } else {
+            k.kind = key == Qt::Key_A ? Key::SelectAll : Key::DeleteWord;
+        }
+        applyKey(k);
+        return true;
+    }
     if (mods & quickSelectModifiers) {
         return false; // a quick-select for the pie (rule 2.44)
     }
-    Key k;
     switch (key) {
     case Qt::Key_Backspace:
         k.kind = Key::Backspace;
@@ -496,8 +513,22 @@ bool SearchController::keyPressed(int key, const QString &text, int modifiers)
         k.text = s(text);
         break;
     }
-    apply(m_session.key(k));
+    applyKey(k);
     return true;
+}
+
+void SearchController::applyKey(const Key &k)
+{
+    const bool selectedAll = m_session.allSelected();
+    apply(m_session.key(k));
+    if (m_session.active() && m_session.allSelected() != selectedAll) {
+        Q_EMIT selectionChanged();
+    }
+}
+
+bool SearchController::allSelected() const
+{
+    return m_session.active() && m_session.allSelected();
 }
 
 void SearchController::activate(int group, int row)

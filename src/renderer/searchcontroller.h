@@ -53,6 +53,8 @@ class SearchController : public QObject
     /// The selected row's actions shown as buttons (rule 2.46), and which one is aimed (-1: none).
     Q_PROPERTY(bool actionsShown READ actionsShown NOTIFY selectionChanged)
     Q_PROPERTY(int actionIndex READ actionIndex NOTIFY selectionChanged)
+    /// The whole query is selected (Ctrl+A, HS-17): the next key replaces it.
+    Q_PROPERTY(bool allSelected READ allSelected NOTIFY selectionChanged)
     Q_PROPERTY(QString bestText READ bestText NOTIFY changed)
     Q_PROPERTY(int resultCount READ resultCount NOTIFY changed)
     Q_PROPERTY(bool querying READ querying NOTIFY queryingChanged)
@@ -116,6 +118,7 @@ public:
     int selectedIndex() const;
     bool actionsShown() const;
     int actionIndex() const;
+    bool allSelected() const;
     QString bestText() const;
     int resultCount() const;
     bool querying() const;
@@ -162,6 +165,7 @@ private:
     void scheduleRebuild();
     void rebuild();
     void apply(const ticktock::homesearch::Outcome &outcome);
+    void applyKey(const ticktock::homesearch::Key &key);
     /// The row of KRunner's model that holds `result` now, by its match id.
     QModelIndex modelIndexOf(const ticktock::homesearch::Result &result) const;
     QString appForWindow(const QString &windowId);

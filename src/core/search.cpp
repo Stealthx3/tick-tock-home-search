@@ -496,16 +496,55 @@ Outcome SearchSession::key(const Key &key)
     if (!m_active) {
         return {};
     }
+    // Any key but Ctrl+A itself ends a select-all; typing and Backspace use it first.
+    const bool allSelected = m_allSelected && !m_query.empty();
+    m_allSelected = false;
     switch (key.kind) {
     case Key::Text:
         if (key.text.empty()) {
+            m_allSelected = allSelected;
             return {};
         }
-        m_query += key.text;
+        m_query = allSelected ? key.text : m_query + key.text;
         selectBest();
         return {Outcome::QueryChanged, std::nullopt, -1};
 
+    case Key::SelectAll:
+        if (m_query.empty()) {
+            return {};
+        }
+        m_allSelected = true;
+        return {Outcome::Moved, std::nullopt, -1};
+
+    case Key::DeleteWord: {
+        // The last word and the spaces after it; an empty field stays
+        // (only Backspace brings back the pie).
+        if (allSelected) {
+            m_query.clear();
+            selectBest();
+            return {Outcome::QueryChanged, std::nullopt, -1};
+        }
+        if (m_query.empty()) {
+            return {};
+        }
+        std::size_t n = m_query.size();
+        while (n > 0 && m_query[n - 1] == ' ') {
+            --n;
+        }
+        while (n > 0 && m_query[n - 1] != ' ') {
+            --n;
+        }
+        m_query.resize(n);
+        selectBest();
+        return {Outcome::QueryChanged, std::nullopt, -1};
+    }
+
     case Key::Backspace:
+        if (allSelected) {
+            m_query.clear();
+            selectBest();
+            return {Outcome::QueryChanged, std::nullopt, -1};
+        }
         if (!m_query.empty()) {
             // Remove the last UTF-8 character.
             std::size_t n = m_query.size() - 1;

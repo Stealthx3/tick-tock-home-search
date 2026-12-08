@@ -361,6 +361,39 @@ private Q_SLOTS:
 
     // ---- the field and its keys ----
 
+    // HS-17: Ctrl+Backspace deletes a word, Ctrl+A selects the query (the
+    // next key replaces it, Backspace empties the field), both staying in
+    // the search.
+    void fieldEditing()
+    {
+        SearchSession s;
+        s.start("tide ");
+        s.key({Key::Text, "tables"});
+        QCOMPARE(s.key({Key::DeleteWord, {}}).kind, Outcome::QueryChanged);
+        QCOMPARE(s.query(), std::string("tide "));
+        s.key({Key::DeleteWord, {}});
+        QCOMPARE(s.query(), std::string());
+        QCOMPARE(s.key({Key::DeleteWord, {}}).kind, Outcome::None); // an empty field stays
+        QVERIFY(s.active());
+
+        s.key({Key::Text, "harb"});
+        QCOMPARE(s.key({Key::SelectAll, {}}).kind, Outcome::Moved);
+        QVERIFY(s.allSelected());
+        s.key({Key::Text, "k"});
+        QCOMPARE(s.query(), std::string("k"));
+        QVERIFY(!s.allSelected());
+        s.key({Key::SelectAll, {}});
+        QCOMPARE(s.key({Key::Backspace, {}}).kind, Outcome::QueryChanged);
+        QCOMPARE(s.query(), std::string());
+        QVERIFY(s.active()); // emptied, not back to the pie
+        QCOMPARE(s.key({Key::SelectAll, {}}).kind, Outcome::None); // nothing to select
+        s.key({Key::Text, "ab"});
+        s.key({Key::SelectAll, {}});
+        s.key({Key::Down, {}}); // another key ends the selection
+        s.key({Key::Text, "c"});
+        QCOMPARE(s.query(), std::string("abc"));
+    }
+
     void typingAndBackToThePie()
     {
         SearchSession s;

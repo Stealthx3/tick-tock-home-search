@@ -22,7 +22,9 @@
 #include <QStandardPaths>
 #include <QQmlEngine>
 #include <QAccessible>
+#include <QClipboard>
 #include <QColor>
+#include <QGuiApplication>
 #include <QInputMethodEvent>
 #include <QAbstractItemModel>
 #include <QPointer>
@@ -442,6 +444,41 @@ private Q_SLOTS:
         QCoreApplication::sendEvent(overlay, &e);
         QCOMPARE(m_root->property("lastQuickSelect").toString(), QStringLiteral("Meta+T"));
         QCOMPARE(m_search->property("query").toString(), QStringLiteral("x"));
+        QMetaObject::invokeMethod(m_search, "reset");
+    }
+
+    // HS-17 (the maintainer's decision): Ctrl+V pastes (one line),
+    // Ctrl+Backspace deletes a word, Ctrl+A selects all; other Ctrl
+    // combinations stay quick-selects.
+    void ctrlEditsTheField()
+    {
+        QMetaObject::invokeMethod(m_search, "start", Q_ARG(QString, u"h"_s), Q_ARG(QString, QString()), Q_ARG(QString, QString()));
+        QTRY_COMPARE(m_root->property("overlay").value<QQuickItem *>()->property("morph").toReal(), 1.0);
+        QGuiApplication::clipboard()->setText(u"arbor\ncharts"_s);
+        QVERIFY(key(Qt::Key_V, u"\x16"_s, Qt::ControlModifier));
+        QCOMPARE(m_search->property("query").toString(), u"harbor charts"_s);
+        QVERIFY(key(Qt::Key_Backspace, QString(), Qt::ControlModifier));
+        QCOMPARE(m_search->property("query").toString(), u"harbor "_s);
+        QVERIFY(key(Qt::Key_A, u"\x01"_s, Qt::ControlModifier));
+        QVERIFY(m_search->property("allSelected").toBool());
+        auto *overlay = m_root->property("overlay").value<QQuickItem *>();
+        QQuickItem *selection = nullptr;
+        auto walk = [&](auto &&self, QQuickItem *item) -> void {
+            if (item->objectName() == u"querySelection"_s) {
+                selection = item;
+            }
+            for (QQuickItem *child : item->childItems()) {
+                self(self, child);
+            }
+        };
+        walk(walk, overlay);
+        QVERIFY(selection); // drawn while allSelected (its visible binding); effective visibility is not reliable offscreen here
+        QVERIFY(key(Qt::Key_T, u"t"_s));
+        QCOMPARE(m_search->property("query").toString(), u"t"_s);
+        QVERIFY(!m_search->property("allSelected").toBool());
+        QVERIFY(!key(Qt::Key_T, u"\x14"_s, Qt::ControlModifier)); // still a quick-select
+        QVERIFY(!key(Qt::Key_V, u"v"_s, Qt::AltModifier));
+        QVERIFY(m_search->property("active").toBool());
         QMetaObject::invokeMethod(m_search, "reset");
     }
 
