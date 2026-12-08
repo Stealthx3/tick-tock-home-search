@@ -253,5 +253,5 @@ The audit (Planning phase/Audit-2026-12-06/home-search.md: 163 paths walked, 20 
 
 New D-Bus members: `ReturnToSearch()`; test hooks `SelectedResult`, `PieInput`, `LastClose`. New controller properties: `selectedGroup`, `selectedRow`, `selectedIndex`, `actionsShown`, `actionIndex`; signal `submenuRequested(path)`; `runAction(i)`; `resultsModel()` for tests. The host's window info is asynchronous: `lookUpWindow(id)` answered by `desktopFileFound(id, file)`.
 
-Still open: the design questions HS-08 (small fans give a cramped overlay) and HS-17 (Ctrl combinations editing the field); starting a search from the pie with an IME (the pie keeps the keyboard; the first key arrives as a plain letter, then the field takes IME text); a test for HS-12 needs a KUriFilter stub.
+Still open: the design questions HS-08 (small fans give a cramped overlay) and HS-17 (Ctrl combinations editing the field); starting a search from the pie with an IME (the pie keeps the keyboard; the first key arrives as a plain letter, then the field takes IME text). HS-12 has its test since #87 (a test-only switch empties the web address).
 
