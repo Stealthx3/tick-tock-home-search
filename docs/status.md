@@ -253,5 +253,5 @@ The audit (Planning phase/Audit-2026-12-06/home-search.md: 163 paths walked, 20 
 
 New D-Bus members: `ReturnToSearch()`; test hooks `SelectedResult`, `PieInput`, `LastClose`. New controller properties: `selectedGroup`, `selectedRow`, `selectedIndex`, `actionsShown`, `actionIndex`; signal `submenuRequested(path)`; `runAction(i)`; `resultsModel()` for tests. The host's window info is asynchronous: `lookUpWindow(id)` answered by `desktopFileFound(id, file)`.
 
-Still open: the design questions HS-08 (small fans give a cramped overlay) and HS-17 (Ctrl combinations editing the field); starting a search from the pie with an IME (the pie keeps the keyboard; the first key arrives as a plain letter, then the field takes IME text). HS-12 has its test since #87 (a test-only switch empties the web address).
+Decided by the maintainer and done: HS-08 (a fan's or corner's search panel as large as the full pie, kept on the screen; #89) and HS-17 (Ctrl+V, Ctrl+Backspace and Ctrl+A edit the field; #88). Still open: starting a search from the pie with an IME (the pie keeps the keyboard; the first key arrives as a plain letter, then the field takes IME text). HS-12 has its test since #87 (a test-only switch empties the web address).
 
