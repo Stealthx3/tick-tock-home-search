@@ -676,10 +676,12 @@ private Q_SLOTS:
         overlay->setProperty("pieLevel", QVariantMap{{u"radius"_s, 200.0}, {u"spanStart"_s, 0.0}, {u"span"_s, 360.0}});
         QCOMPARE(overlay->property("panelHeight").toReal(), qRound(2 * 200.0 * 1.129) * 1.0); // whole pixels (HS-07)
         overlay->setProperty("pieLevel", QVariantMap{{u"radius"_s, 200.0}, {u"outerRadius"_s, 200.0}, {u"spanStart"_s, 0.0}, {u"span"_s, 360.0}});
+        // HS-08 (the maintainer's decision): a fan's and a corner's panel is as
+        // large as the full pie.
         overlay->setProperty("pieLevel", QVariantMap{{u"radius"_s, 200.0}, {u"outerRadius"_s, 200.0}, {u"spanStart"_s, 270.0}, {u"span"_s, 180.0}});
-        QCOMPARE(qRound(overlay->property("panelHeight").toReal()), 200);
+        QCOMPARE(qRound(overlay->property("panelHeight").toReal()), 400);
         overlay->setProperty("pieLevel", QVariantMap{{u"radius"_s, 200.0}, {u"outerRadius"_s, 200.0}, {u"spanStart"_s, 90.0}, {u"span"_s, 90.0}});
-        QCOMPARE(qRound(overlay->property("panelHeight").toReal()), 200);
+        QCOMPARE(qRound(overlay->property("panelHeight").toReal()), 400);
         overlay->setProperty("pieLevel", QVariantMap{{u"radius"_s, 200.0}, {u"outerRadius"_s, 200.0}, {u"spanStart"_s, 0.0}, {u"span"_s, 360.0}});
 
         overlay->setProperty("hubY", 790);
@@ -709,6 +711,17 @@ private Q_SLOTS:
                 QCOMPARE(item->y(), std::round(item->y()));
                 QCOMPARE(item->height(), std::round(item->height()));
             }
+        }
+        // HS-08: a corner fan's full-size panel stays whole on the screen,
+        // shifted inward from each corner, its field as near the hub as fits.
+        overlay->setProperty("pieLevel", QVariantMap{{u"radius"_s, 200.0}, {u"outerRadius"_s, 200.0}, {u"spanStart"_s, 90.0}, {u"span"_s, 90.0}});
+        for (const QPointF corner : {QPointF(0, 0), QPointF(1280, 0), QPointF(0, 800), QPointF(1280, 800)}) {
+            overlay->setProperty("hubX", corner.x());
+            overlay->setProperty("hubY", corner.y());
+            QVERIFY(panel->x() >= 0 && panel->y() >= 0);
+            QVERIFY(panel->x() + panel->width() <= 1280 && panel->y() + panel->height() <= 800);
+            QVERIFY(field->y() >= panel->y() && field->y() + field->height() <= panel->y() + panel->height());
+            QCOMPARE(panel->height(), 400.0);
         }
         overlay->setProperty("hubX", 500);
         overlay->setProperty("pieLevel", QVariant());

@@ -9,8 +9,8 @@
 // inside delegates.
 //
 // One panel (plates pp. 59 to 63): the field where the hub was, the list
-// beside it. Its height is the replaced pie's (the diameter at its zoom, or a
-// fan's height) and its width follows the plate's shape (rule 2.44,
+// beside it. Its height is the replaced pie's (the diameter at its zoom, a fan's
+// and a corner's too, HS-08) and its width follows the plate's shape (rule 2.44,
 // maintainer 2026-12-04); results that do not fit scroll. Inner sizes are the
 // plates' at a width of 680 and scale with it, to no less than 0.6 of them so
 // text stays readable in a small fan (PLACEHOLDER). No key hints (maintainer,
@@ -217,26 +217,11 @@ FocusScope {
         }
         return pieLevel.outerRadius > 0 ? pieLevel.outerRadius : pieLevel.radius * rimFactor
     }
-    // The replaced pie's height: from the highest to the lowest point of its
-    // sweep (degrees clockwise from 12 o'clock), the centre included in a fan.
-    readonly property real pieHeight: {
-        if (pieRadius <= 0) {
-            return 0
-        }
-        const span = pieLevel.span > 0 ? Math.min(360, pieLevel.span) : 360
-        if (span >= 360) {
-            return 2 * pieRadius
-        }
-        const start = pieLevel.spanStart
-        const angles = [start, start + span]
-        for (let a = 0; a <= 720; a += 180) {
-            if (a > start && a < start + span) {
-                angles.push(a)
-            }
-        }
-        const ys = [0].concat(angles.map((a) => -pieRadius * Math.cos(a * Math.PI / 180)))
-        return Math.max(...ys) - Math.min(...ys)
-    }
+    // The panel is as tall as the replaced pie at full size, a fan's and a
+    // corner's too (HS-08, the maintainer's decision: a fan's quarter or half
+    // height was cramped); the panel is shifted inward from the screen's
+    // edges where it would be cut off, still tied to the hub.
+    readonly property real pieHeight: pieRadius > 0 ? 2 * pieRadius : 0
     // Whole pixels for the layout (HS-07): a 1 px border and text on half
     // pixels blur. The growth while it opens stays a transform.
     readonly property real panelHeight: Math.round(Math.min(height, pieHeight > 0 ? pieHeight : 680 / plateRatio))
