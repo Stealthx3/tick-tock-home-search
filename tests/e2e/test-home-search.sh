@@ -450,6 +450,16 @@ click_on "$(slice_point Games)"
 echo "r_games=$(prop Control),$(prop IsOpen)" >>"$r"
 "$TT_FAKE" key 28 sleep 900
 echo "r_pick=$(prop LastAction),$(prop Control),$(prop IsOpen)" >>"$r"
+# A letter typed over the reel spins it there instead of searching (LW-53):
+# "e" then Enter picks Elm.
+meta_at 500 400
+click_on "$(slice_point Apps)"
+click_on "$(slice_point Games)"
+"$TT_FAKE" type e sleep 900
+echo "r_letter=$(prop SearchActive),$(prop Control)" >>"$r"
+"$TT_FAKE" key 28 sleep 900
+echo "r_letter_pick=$(prop LastAction)" >>"$r"
+for i in 1 2 3; do [ "$(prop IsOpen)" = "boolean false" ] && break; "$TT_FAKE" key 1 sleep 500; done
 # Scrolling turns the reel in the home pie opened by Meta: after scrolling
 # down, Enter picks another game than the first.
 meta_at 500 400
@@ -1013,6 +1023,8 @@ check 'q_again=boolean true,boolean true,boolean false$' "Meta did not open the 
 check 'q_over_pie=boolean false,0$' "Meta over another component's open pie opened the home pie behind it (LW-74)"
 check 'q_after_pie=boolean true$' "Meta did not open the home pie once the other pie was gone (LW-74)"
 check 'r_games=reel,boolean true$' "Apps > Games (nine) did not open as the A to Z reel"
+check 'r_letter=boolean false,reel$' "a letter typed over the A to Z reel started a search (LW-53)"
+check 'r_letter_pick=app.launch app=org.ticktock.game.Elm$' "the letter E did not spin the reel to Elm (LW-53)"
 check 'r_pick=app.launch app=org.ticktock.game.Ash,,boolean false$' "Enter on the reel did not launch the first game A to Z"
 check 'r_wheel=app.launch app=org.ticktock.game.[B-Z]' "scrolling did not turn the reel in the home pie opened by Meta"
 check 'r_all=reel$' "All apps did not open as the A to Z reel"

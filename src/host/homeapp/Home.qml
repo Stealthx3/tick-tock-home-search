@@ -274,6 +274,14 @@ Window {
         // the open pie starts the search (rule 2.44); combinations with Ctrl,
         // Alt or Meta go on to the pie as quick-selects (rule 2.35).
         Keys.onPressed: (event) => {
+            // A letter over an open A to Z reel spins it there first; only a
+            // letter it does not take starts the search (LW-53;
+            // tick-tock-controls' typeLetter).
+            if (pie.open && controls.activeType === "reel" && typeof controls.typeLetter === "function"
+                    && search.isSearchKey(event.text, event.modifiers) && controls.typeLetter(event.text)) {
+                event.accepted = true
+                return
+            }
             if (win.typeToSearch && pie.open && search.isSearchKey(event.text, event.modifiers)) {
                 search.start(event.text)
                 overlay.forceActiveFocus()
