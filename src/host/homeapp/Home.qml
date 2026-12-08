@@ -24,6 +24,8 @@ Window {
     property alias input: area
     property alias search: search
     property string homeMenu: ""
+    /// Why the pie last closed (a test hook, LastClose on D-Bus).
+    property string lastClose: ""
     // ticktockrc [Home] TypeToSearch, set by the host at each summon.
     property bool typeToSearch: true
 
@@ -136,7 +138,11 @@ Window {
         // The input in use, as the input layer writes it on its controller,
         // the wrapper below (IN-1): the flip hint reads for it.
         input: pieInput.input
-        onClosed: search.reset()
+        onClosed: (reason) => {
+            win.lastClose = reason === PieController.Swap ? "swap" : reason === PieController.Chosen ? "chosen"
+                : reason === PieController.Cancelled ? "cancelled" : "dismissed"
+            search.reset()
+        }
     }
     // The controls in the pie's place (tick-tock-controls): a level of more
     // than eight items, All apps and a long Apps group, opens as the A to Z

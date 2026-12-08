@@ -188,6 +188,7 @@ class HomeHost : public QObject, protected QDBusContext
     Q_PROPERTY(QString Shortcuts READ shortcuts)
     Q_PROPERTY(bool ShortcutsBlocked READ shortcutsBlocked)
     Q_PROPERTY(QString PieInput READ pieInput)
+    Q_PROPERTY(QString LastClose READ lastClose)
 
 public:
     HomeHost(QQuickWindow *window, QObject *root)
@@ -312,6 +313,12 @@ public:
     QString pieInput() const
     {
         return m_controller->property("input").toString() + (m_input->property("visible").toBool() ? u" shown"_s : u" hidden"_s);
+    }
+    /// Test hook: why the home pie last closed ("chosen", "cancelled",
+    /// "dismissed", "swap").
+    QString lastClose() const
+    {
+        return m_root->property("lastClose").toString();
     }
     /// Test hook: whether this app blocks global shortcuts now.
     bool shortcutsBlocked() const
@@ -764,12 +771,18 @@ private Q_SLOTS:
             // nothing there that gives a menu, nothing opens.
             const QString input = m_input->property("activeInput").toString();
             m_lastAction += u" at=%1,%2 input=%3"_s.arg(m_homePoint.x()).arg(m_homePoint.y()).arg(input);
-            // The home pie's own full-screen window is still up while it
-            // closes, and the context pies would find it at that spot (LW-02):
-            // it goes first, and the compositor has seen it go (a round trip)
-            // before they look.
-            m_window->hide();
-            QGuiApplication::sync();
+            // Home and context swap in place (motion studies; audit F-04):
+            // the home pie closes with the Swap reason, folding its slices
+            // into the hub while the context pie opens over it. The context
+            // pies' lookup skips Tick-Tock's own windows (LW-02), so the
+            // surface may stay up through the fold. With an engine that has
+            // no swapOut, the window goes first, as before.
+            if (m_controller->metaObject()->indexOfMethod("swapOut()") >= 0) {
+                QMetaObject::invokeMethod(m_controller, "swapOut");
+            } else {
+                m_window->hide();
+                QGuiApplication::sync();
+            }
             QDBusMessage call = QDBusMessage::createMethodCall(u"org.ticktock.ContextPies"_s, u"/ContextPies"_s, u"org.ticktock.ContextPies"_s,
                                                                u"ShowContextAt"_s);
             call << m_homePoint.x() << m_homePoint.y() << input;
