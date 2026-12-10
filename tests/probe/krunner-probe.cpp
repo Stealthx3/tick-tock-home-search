@@ -70,27 +70,29 @@ int main(int argc, char **argv)
         QElapsedTimer t;
         t.start();
         model.setQueryString(query);
-        // Wait for the query to finish, then a little longer for D-Bus runners.
+        // Wait until the answer has settled: the query finished and no row
+        // came or went for a second, as the overlay waits (the e2e step 12f
+        // reads it when unchanged for a second). The runners load in threads
+        // on the first query and a busy machine answers late, so wait at
+        // least 1.5 s, and give up only after 10 s (a query with no results
+        // at all takes the full 10 s). On Plasma 6.7 the global shortcuts
+        // runner answers after the query reports it has finished.
         QEventLoop loop;
-        QTimer settle;
-        settle.setSingleShot(true);
-        QObject::connect(&settle, &QTimer::timeout, &loop, [&] {
-            if (model.rowCount() > 0) {
-                loop.quit();
-            }
-        });
-        QObject::connect(&model, &KRunner::ResultsModel::queryingChanged, &loop, [&] {
-            if (!model.querying()) {
-                settle.start(300);
-            }
-        });
-        // The runners load in threads on the first query: on a busy machine
-        // they answer late, so wait for an answer (rows, and no query
-        // running) for at least 1.5 s, and give up only after 10 s. A query
-        // with no results at all therefore takes the full 10 s.
+        QTimer quiet;
+        quiet.setSingleShot(true);
+        quiet.setInterval(1000);
+        const auto changed = [&] {
+            quiet.start();
+        };
+        QObject::connect(&model, &QAbstractItemModel::rowsInserted, &loop, changed);
+        QObject::connect(&model, &QAbstractItemModel::rowsRemoved, &loop, changed);
+        QObject::connect(&model, &QAbstractItemModel::modelReset, &loop, changed);
+        QObject::connect(&model, &QAbstractItemModel::layoutChanged, &loop, changed);
+        QObject::connect(&model, &KRunner::ResultsModel::queryingChanged, &loop, changed);
+        quiet.start();
         QTimer poll;
         QObject::connect(&poll, &QTimer::timeout, &loop, [&] {
-            if (t.elapsed() >= 1500 && !model.querying() && model.rowCount() > 0 && !settle.isActive()) {
+            if (t.elapsed() >= 1500 && !model.querying() && model.rowCount() > 0 && !quiet.isActive()) {
                 loop.quit();
             }
         });
