@@ -17,6 +17,7 @@
 #endif
 
 #include <QDir>
+#include <QFileInfo>
 #include <QFile>
 #include <QQmlComponent>
 #include <QStandardPaths>
@@ -30,10 +31,7 @@
 #include <QPointer>
 #include <QTimer>
 
-#include <KConfig>
-#include <KConfigGroup>
 #include <KPluginMetaData>
-#include <KSharedConfig>
 #include <KRunner/RunnerManager>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -115,21 +113,34 @@ class RendererTest : public QObject
     // With no display there both abort and leave a core dump.
     static void disableSystemRunners()
     {
-        KSharedConfig::Ptr rc = KSharedConfig::openConfig(u"krunnerrc"_s);
-        KConfigGroup plugins = rc->group(u"Plugins"_s);
+        QStringList ids;
         for (const KPluginMetaData &runner : KPluginMetaData::findPlugins(u"kf6/krunner"_s)) {
-            plugins.writeEntry(runner.pluginId() + u"Enabled"_s, false);
+            ids << runner.pluginId();
         }
+        // D-Bus runners: their id is X-KDE-PluginInfo-Name, else the file's name.
         const QStringList dirs = QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, u"krunner/dbusplugins"_s, QStandardPaths::LocateDirectory);
         for (const QString &dir : dirs) {
-            for (const QFileInfo &file : QDir(dir).entryInfoList({u"*.desktop"_s}, QDir::Files)) {
-                const KConfig desktop(file.absoluteFilePath(), KConfig::SimpleConfig);
-                const QString id = desktop.group(u"Desktop Entry"_s).readEntry("X-KDE-PluginInfo-Name", file.completeBaseName());
-                plugins.writeEntry(id + u"Enabled"_s, false);
-                plugins.writeEntry(file.completeBaseName() + u"Enabled"_s, false);
+            for (const QFileInfo &info : QDir(dir).entryInfoList({u"*.desktop"_s}, QDir::Files)) {
+                ids << info.completeBaseName();
+                QFile desktop(info.absoluteFilePath());
+                if (desktop.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                    for (const QByteArray &line : desktop.readAll().split('\n')) {
+                        if (line.startsWith("X-KDE-PluginInfo-Name=")) {
+                            ids << QString::fromUtf8(line.mid(22).trimmed());
+                        }
+                    }
+                }
             }
         }
-        rc->sync();
+        const QString config = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+        QDir().mkpath(config);
+        QFile rc(config + u"/krunnerrc"_s);
+        QVERIFY(rc.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text));
+        rc.write("[Plugins]\n");
+        ids.removeDuplicates();
+        for (const QString &id : std::as_const(ids)) {
+            rc.write((id + u"Enabled=false\n"_s).toUtf8());
+        }
     }
 
     // A controller's KRunner with only the test runner. Every overlay of this
