@@ -90,6 +90,10 @@ if(TICKTOCK_HOME_HAS_HOST AND KWIN_WAYLAND_EXECUTABLE AND TICKTOCK_INPUT_MATRIX
     target_link_libraries(ticktock-home-test-window PRIVATE Qt6::Gui)
     add_executable(ticktock-home-fake-windows e2e/fakewindows.cpp)
     target_link_libraries(ticktock-home-fake-windows PRIVATE Qt6::DBus)
+    # Preloaded into the run the test crashes on purpose (CrashForTest, and
+    # KCrash's restarts of it): no core, no systemd-coredump entry, no DrKonqi.
+    add_library(ticktock-home-no-core MODULE e2e/no-core.c)
+    set_target_properties(ticktock-home-no-core PROPERTIES AUTOMOC OFF LINKER_LANGUAGE C PREFIX "")
 
     set(_qml_path "${CMAKE_BINARY_DIR}/bin")
     foreach(_dir IN ITEMS ${TICKTOCK_PIEENGINE_QML_DIR} ${TICKTOCK_INPUT_QML_DIR} ${TICKTOCK_CONTROLS_QML_DIR})
@@ -100,7 +104,7 @@ if(TICKTOCK_HOME_HAS_HOST AND KWIN_WAYLAND_EXECUTABLE AND TICKTOCK_INPUT_MATRIX
             $<TARGET_FILE:tick-tock-home> "${_qml_path}" "${TICKTOCK_INPUT_MATRIX}"
             $<TARGET_FILE:ticktock-home-fake-input> $<TARGET_FILE:ticktock-home-test-window>
             "${PROJECT_SOURCE_DIR}/src/host/homeapp/kwinscript" $<TARGET_FILE:ticktock-krunner-probe>
-            $<TARGET_FILE:ticktock-home-fake-windows>)
+            $<TARGET_FILE:ticktock-home-fake-windows> $<TARGET_FILE:ticktock-home-no-core>)
     set_tests_properties(tick-tock-home-search.e2e.home-search PROPERTIES LABELS e2e TIMEOUT 900)
     if(TARGET Plasma::ActivitiesStats)
         set_property(TEST tick-tock-home-search.e2e.home-search APPEND PROPERTY ENVIRONMENT TICKTOCK_EXPECT_RECENT=1)

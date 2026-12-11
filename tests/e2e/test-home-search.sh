@@ -19,9 +19,16 @@
 # pointer position. Power actions and settings pages run dry
 # (TICKTOCK_HOME_DRY_RUN=1).
 #
+# Step 14 crashes tick-tock-home on purpose. That run, and KCrash's restarts of
+# it, leave no core and start no DrKonqi: under `ulimit -c 0`, with KDE_DEBUG=1
+# (KCrash starts no DrKonqi itself) and with ticktock-home-no-core preloaded
+# (tests/e2e/no-core.c), which makes the process undumpable before main. With
+# systemd-coredump in core_pattern the kernel ignores RLIMIT_CORE; each entry
+# it writes starts DrKonqi's "crashed" notification in the real session.
+#
 # Usage: test-home-search.sh <tick-tock-home> <qml import path> <matrix>
 #          <fake input> <test window> <kwin script folder> <krunner probe>
-#          <fake windows service>
+#          <fake windows service> <no-core library>
 # TICKTOCK_TEST_KEEP=<dir> keeps the logs there; TICKTOCK_WAYLAND_DEBUG=1 logs
 # the app's Wayland traffic; TICKTOCK_GDB=1 runs the app under gdb.
 set -u
@@ -31,7 +38,7 @@ export LANG=C.UTF-8 LC_ALL=C.UTF-8
 # KService lists apps through the XDG menu; a Plasma session selects Plasma's
 # (startplasma sets this).
 export XDG_MENU_PREFIX=plasma-
-APP="$1"; QMLPATH="$2"; MATRIX="$3"; FAKE="$4"; TESTWIN="$5"; KWINSCRIPT="$6"; PROBE="$7"; FAKEWINDOWS="$8"
+APP="$1"; QMLPATH="$2"; MATRIX="$3"; FAKE="$4"; TESTWIN="$5"; KWINSCRIPT="$6"; PROBE="$7"; FAKEWINDOWS="$8"; NOCORE="$9"
 
 if [ -n "${TICKTOCK_TEST_KEEP:-}" ]; then
     home="$TICKTOCK_TEST_KEEP"; rm -rf "$home"; mkdir -p "$home"
@@ -933,7 +940,10 @@ echo "s_plain=$(describe)" >>"$r"
 # minute) they are unblocked and the pie stays open; the next input blocks
 # them again. A crash with the pie open restarts tick-tock-home (KCrash),
 # which unblocks them at start.
+# The crashed run is undumpable (see the top of this file).
+ulimit -c 0
 owner() { dbus-send --session --print-reply=literal --dest=org.freedesktop.DBus / org.freedesktop.DBus.GetConnectionUnixProcessID string:org.ticktock.Home 2>/dev/null | awk '{print $NF}'; }
+LD_PRELOAD="$TT_NOCORE${LD_PRELOAD:+:$LD_PRELOAD}" TICKTOCK_NO_CORE_LOG=1 KDE_DEBUG=1 \
 QML_IMPORT_PATH="$TT_QMLPATH" TICKTOCK_INPUT_MATRIX="$TT_MATRIX" TICKTOCK_HOME_DRY_RUN=1 TICKTOCK_HOME_BLOCK_TIMEOUT_MS=2000 TICKTOCK_HOME_TEST_CRASH=1 QT_FORCE_STDERR_LOGGING=1 "$TT_APP" >"$h/app3.log" 2>&1 &
 app_pid=$!
 pids="$pids $app_pid"
@@ -952,9 +962,14 @@ echo "u_input=$(prop IsOpen),$(prop ShortcutsBlocked)" >>"$r"
 # restart a process that crashes within about 10 s of starting, so each crash
 # waits 11 s after the start.
 # (--print-reply: without it the call is not delivered before dbus-send exits.)
-crash() { sleep 11; dbus-send --session --print-reply --dest=org.ticktock.Home /Home org.ticktock.Home.CrashForTest >>"$h/crash.log" 2>&1 & }
+# Before each crash, that it will leave no core: the preload ran in that very
+# process (KCrash's restarts inherit it), and the kernel made the files in its
+# /proc entry root's, as for any undumpable process.
+crash() { # PID
+    echo "$1 at $(date +%s) logged=$(grep -c "tick-tock-no-core: pid $1 core limit 0, undumpable" "$h/app3.log") proc_owner=$(stat -c %u "/proc/$1/status" 2>/dev/null) me=$(id -u)" >>"$h/crashed.txt"
+    sleep 11; dbus-send --session --print-reply --dest=org.ticktock.Home /Home org.ticktock.Home.CrashForTest >>"$h/crash.log" 2>&1 & }
 echo "note: the next \"Segmentation fault\" line is this test's own CrashForTest, to see KCrash restart the app" >&2
-crash
+crash "$app_pid"
 new=""
 for i in $(seq 1 60); do new=$(owner); [ -n "$new" ] && [ "$new" != "$app_pid" ] && break; new=""; sleep 0.25; done
 sleep 1
@@ -967,7 +982,7 @@ loop=""
 cur="$new"
 for n in 2 3 4; do
     [ -n "$cur" ] || break
-    crash
+    crash "$cur"
     nxt=""
     for i in $(seq 1 80); do nxt=$(owner); [ -n "$nxt" ] && [ "$nxt" != "$cur" ] && break; nxt=""; sleep 0.25; done
     loop="$loop${loop:+,}$([ -n "$nxt" ] && echo up || echo down)"
@@ -982,7 +997,7 @@ exit 0
 SESSION
 chmod +x "$home/session.sh"
 
-TT_DESCRIPTOR="$(cd "$(dirname "$0")/../.." && pwd)/src/host/homeapp/home.json" TT_GDB="${TICKTOCK_GDB:-}" TT_WAYLAND_DEBUG="${TICKTOCK_WAYLAND_DEBUG:-0}" TT_HOME="$home" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_MATRIX="$MATRIX" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" TT_PROBE="$PROBE" TT_FAKEWINDOWS="$FAKEWINDOWS" \
+TT_DESCRIPTOR="$(cd "$(dirname "$0")/../.." && pwd)/src/host/homeapp/home.json" TT_GDB="${TICKTOCK_GDB:-}" TT_WAYLAND_DEBUG="${TICKTOCK_WAYLAND_DEBUG:-0}" TT_HOME="$home" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_MATRIX="$MATRIX" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" TT_PROBE="$PROBE" TT_FAKEWINDOWS="$FAKEWINDOWS" TT_NOCORE="$NOCORE" \
 XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache" XDG_RUNTIME_DIR="$home/runtime" \
 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 \
     setsid sh -c 'echo $$ >"$0"; exec "$@"' "$group" timeout 600 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
@@ -994,7 +1009,33 @@ left=0
 for p in $(pgrep -u "$(id -u)"); do
     tr '\0' '\n' <"/proc/$p/environ" 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$home/runtime" && [ "$(cat /proc/$p/comm 2>/dev/null)" != drkonqi ] && left=$((left + 1))
 done
+# A restarted run of step 14 is undumpable, so its environ is unreadable: a
+# tick-tock-home of ours whose /proc entry is root's is one (the live
+# session's own is dumpable).
+if [ "$(id -u)" != 0 ]; then
+    for p in $(pgrep -u "$(id -u)" -x tick-tock-home); do
+        [ "$(stat -c %u "/proc/$p/status" 2>/dev/null)" = 0 ] && left=$((left + 1))
+    done
+fi
 echo "z_left=$left" >>"$home/result"
+
+# Step 14's crashes: how many, how many loaded no-core, how many were
+# undumpable. Where systemd-coredump runs, it has no entry for any of them (an
+# entry, even with no core stored, is what starts DrKonqi in the real
+# session); elsewhere (CI containers) there is nothing to ask.
+c="$home/crashed.txt"
+echo "v_crashes=$(grep -c . "$c" 2>/dev/null),$(grep -c ' logged=1 ' "$c" 2>/dev/null),$(grep -c ' proc_owner=0 ' "$c" 2>/dev/null)" >>"$home/result"
+since=$(sed -n '1s/^[0-9]* at \([0-9]*\) .*/\1/p' "$c" 2>/dev/null)
+if [ -n "$since" ] && command -v coredumpctl >/dev/null 2>&1 && [ -d /run/systemd/system ] && grep -q systemd-coredump /proc/sys/kernel/core_pattern; then
+    sleep 3
+    entries=0
+    for p in $(sed -n 's/^\([0-9]*\) at .*/\1/p' "$c"); do
+        entries=$((entries + $(coredumpctl --no-pager list --no-legend --since="@$((since - 1))" "$p" 2>/dev/null | grep -c .)))
+    done
+    echo "v_core_entries=$entries" >>"$home/result"
+else
+    echo "v_core_entries=n/a" >>"$home/result"
+fi
 
 # A crash may leave this build's drkonqi behind: only those started with this run's runtime dir.
 for p in $(pgrep -x drkonqi); do tr '\0' '\n' <"/proc/$p/environ" 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$home/runtime" && kill "$p" 2>/dev/null; done
@@ -1169,7 +1210,11 @@ check 'u_closed=.*false$' "global shortcuts were blocked with no pie open"
 check 'u_open=.*true,.*true$' "opening the pie did not block global shortcuts"
 check 'u_idle=.*true,.*false$' "the safety timeout did not unblock global shortcuts"
 check 'u_input=.*true,.*true$' "input after the timeout did not block global shortcuts again"
+check 'v_crashes=\([1-9][0-9]*\),\1,' "a run crashed on purpose had not loaded ticktock-home-no-core (core limit 0, undumpable)"
+check 'v_crashes=\([1-9][0-9]*\),[0-9]*,\1$' "a run crashed on purpose was still dumpable (its /proc/PID/status not root's)"
+check 'v_core_entries=\(0\|n/a\)$' "a crash on purpose left a systemd-coredump entry (and with it a DrKonqi notification)"
 if [ "${TICKTOCK_EXPECT_KCRASH:-0}" = 1 ]; then
+    check 'v_crashes=4,' "step 14 did not crash tick-tock-home 4 times (once, then each of 3 restarts)"
     check 'u_restarted=yes,.*false,.*false$' "tick-tock-home was not restarted after a crash with global shortcuts unblocked"
     check 'u_loop=up,up,down,3$' "a crash loop did not stay down after 3 restarts within 60 s (or a restart was missing)"
 fi
