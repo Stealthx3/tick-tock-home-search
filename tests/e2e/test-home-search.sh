@@ -135,6 +135,10 @@ export QT_QPA_PLATFORM=wayland
 export XDG_CURRENT_DESKTOP=KDE
 dbus-update-activation-environment WAYLAND_DISPLAY QT_QPA_PLATFORM XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME 2>/dev/null
 h="$TT_HOME"; r="$h/result"
+# Where the time goes: when each numbered step starts (the outer script
+# prints the slowest).
+step() { echo "$(date +%s.%N) $1" >>"$h/steps.txt"; }
+step start
 prop() {
     dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.freedesktop.DBus.Properties.Get \
         string:org.ticktock.Home "string:$1" 2>/dev/null | sed 's/^ *variant *//; s/^ *//; s/ *$//'
@@ -232,11 +236,13 @@ for i in $(seq 1 50); do
     sleep 0.2
 done
 
+step 0
 # 0. Who holds Meta and Meta+T: before tick-tock-home started (its
 # --describe-shortcuts asks kglobalaccel) and after it took them.
 sleep 0.5
 echo "s_after=$(prop Shortcuts | tr '\n' '|')|" >>"$r"
 
+step 1
 # 1. Meta opens the home pie at the pointer, with its eight slices.
 meta_at 500 400
 # The first Meta opens the pie by itself, with no retry (a retry would hide a
@@ -270,6 +276,7 @@ files=$(call Menu | tr -d '\n' | awk '{ s = s $0 } END {
     } }')
 if [ -e /usr/share/applications/org.kde.dolphin.desktop ]; then echo "a_files=$files" >>"$r"; else echo "a_files=no-dolphin" >>"$r"; fi
 
+step 2
 # 2. Typing swaps the pie for the overlay; KRunner's results, grouped; Enter
 # launches the best match.
 "$TT_FAKE" type harb sleep 2000
@@ -285,7 +292,7 @@ dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.fre
 # back empty (seen once in eight runs on Arch), so an empty answer is asked
 # again, up to three times. A wrong answer is never retried.
 for try in 1 2 3; do
-    QT_FORCE_STDERR_LOGGING=1 "$TT_PROBE" harb >"$h/probe-$try.txt" 2>>"$h/probe.err"; echo "exit $?" >>"$h/probe-$try.txt"
+    QT_FORCE_STDERR_LOGGING=1 "$TT_PROBE" harb >"$h/probe-$try.txt" 2>>"$h/probe-err.log"; echo "exit $?" >>"$h/probe-$try.txt"
     awk -F '\t' '$1 == "0" { print $7 }' "$h/probe-$try.txt" | sort -u >"$h/krunner-harb.txt"
     [ -s "$h/krunner-harb.txt" ] && break
     echo "probe for \"harb\" came back empty (try $try)" >>"$h/probe-retries.log"
@@ -298,6 +305,7 @@ echo "b_open_after_enter=$(prop IsOpen)" >>"$r"
 echo "b_action=$(prop LastAction)" >>"$r"
 echo "b_started=$(grep -c '^Harbor charts started' "$h/windows.log")" >>"$r"
 
+step 3
 # 3. An open window ranks above its app: "tidewatch" names the app, and Enter
 # switches to its open window.
 meta_at 600 400
@@ -315,6 +323,7 @@ echo "c_action=$(prop LastAction)" >>"$r"
 echo "c_tide_last=$(grep '^Tide tables ' "$h/windows.log" | tail -n 1)" >>"$r"
 echo "c_tide_started=$(grep -c '^Tide tables started' "$h/windows.log")" >>"$r"
 
+step 4
 # 4. Backspace on an empty field and Esc bring back the pie with the same aim;
 # a second Esc closes it (rule 2.49). The arrow keys aim first.
 meta_at 500 400
@@ -335,6 +344,7 @@ echo "d_esc=$(prop SearchActive),$(prop IsOpen),$(prop AimedLabel)" >>"$r"
 "$TT_FAKE" key 1 sleep 600
 echo "d_second_esc=$(prop IsOpen)" >>"$r"
 
+step 4b
 # 4b. Meta tapped while the home pie is open closes it, and so it does over
 # the search (the maintainer's decision of 2026-12-07, HS-18). While a pie is
 # open global shortcuts are blocked, so this Meta reaches the pie's window.
@@ -347,6 +357,7 @@ meta_at 500 400
 echo "d_meta_closes_search=$(prop IsOpen),$(prop SearchActive)" >>"$r"
 for i in 1 2; do [ "$(prop IsOpen)" = "boolean false" ] && break; "$TT_FAKE" key 1 sleep 500; done
 
+step 5
 # 5. Mouse: a loose flick toward Table, far past the drawn pie (rule 1.12),
 # and a click.
 meta_at 500 400
@@ -358,6 +369,7 @@ echo "e_table_direction=$angle" >>"$r"
 echo "e_action=$(prop LastAction)" >>"$r"
 echo "e_open=$(prop IsOpen)" >>"$r"
 
+step 5b
 # 5b. The first Meta after start is not much slower than the next ones
 # (HS-13): the app's own "N ms after Meta" lines, the first against the median
 # of the next three, with 40 ms to spare for a loaded machine.
@@ -367,6 +379,7 @@ grep -o '[0-9]* ms after Meta' "$h/app.log" | head -n 4 | awk '{print $1}' | tr 
     echo "a_first_meta=$first,$median,$([ -n "$first" ] && [ -n "$median" ] && [ "$((first * 2))" -le "$((median * 3 + 80))" ] && echo ok || echo slow)" >>"$r"
 }
 
+step 6
 # 6. Keyboard: the arrow keys step around the ring (dimmed slices are
 # skipped: Apps, Table, Power actions), Enter opens Power actions as a child
 # ring, Right aims Lock, Enter chooses it.
@@ -381,12 +394,14 @@ echo "f_ring_aim=$(prop AimedLabel)" >>"$r"
 echo "f_action=$(prop LastAction)" >>"$r"
 echo "f_open=$(prop IsOpen)" >>"$r"
 
+step 7
 # 7. Quick-select: Meta+T chooses Table at once (rule 2.35; plate p. 58).
 meta_at 500 400
 "$TT_FAKE" keydown 125 sleep 100 key 20 sleep 100 keyup 125 sleep 800
 echo "g_action=$(prop LastAction)" >>"$r"
 echo "g_open=$(prop IsOpen)" >>"$r"
 
+step 7b
 # 7b. A quick-select typed into the overlay still selects the pie's slice: Meta+P
 # opens Power actions, and the pie comes back with it.
 meta_at 500 400
@@ -396,6 +411,7 @@ echo "g2_search=$(prop SearchActive)" >>"$r"
 echo "g2_after=$(prop SearchActive),$(prop IsOpen),$(prop Depth)" >>"$r"
 "$TT_FAKE" key 1 sleep 300 key 1 sleep 500
 
+step 7b2
 # 7b2. A ring of the home pie is found by the search (LW-57): "favo", then
 # Enter brings back the pie open at Favorites.
 meta_at 500 400
@@ -406,6 +422,7 @@ echo "g3_best=$(prop BestMatch)" >>"$r"
 echo "g3_ring=$(prop SearchActive),$(prop IsOpen),$(prop Depth)" >>"$r"
 for i in 1 2 3; do [ "$(prop IsOpen)" = "boolean false" ] && break; "$TT_FAKE" key 1 sleep 500; done
 
+step 7c
 # 7c. Answers (rule 2.47, plate p. 60): a number starts the search like a
 # letter; a sum answers as the best match, and Enter copies it and closes.
 meta_at 500 400
@@ -421,6 +438,7 @@ echo "i_after=$(prop IsOpen),$(prop LastAction)" >>"$r"
 # Whatever happened, leave the pie closed so the next step starts clean.
 for i in 1 2 3; do [ "$(prop IsOpen)" = "boolean false" ] && break; "$TT_FAKE" key 1 sleep 500; done
 
+step 8
 # 8. Touchpad (KWin's fake pointer reaches Qt as a touchpad): the pie
 # navigation rule's held path at each level (tick-tock-pie-engine#39; moving
 # alone never opens or chooses): pressed at the hub, out to Favorites,
@@ -438,6 +456,7 @@ echo "h_favorites_direction=$fav" >>"$r"
 echo "h_action=$(prop LastAction)" >>"$r"
 echo "h_started=$(grep -c '^Harbor charts started' "$h/windows.log")" >>"$r"
 
+step 8b
 # 8b. Touch screen (the matrix's touch-screen row, through KWin's fake touch):
 # a tap on Table chooses it; a tap on Power actions opens its ring, a hold
 # goes back (rule 2.10; held at the root's hub, where the release that
@@ -463,6 +482,7 @@ tap "$(slice_point 'Power actions')"
 tap "$(slice_point Lock)"
 echo "t_lock=$(prop LastAction),$(prop IsOpen)" >>"$r"
 
+step 8c
 # 8c. A level of more than eight opens as the controls' A to Z reel in the
 # pie's place (rules 2.15 and 2.21; tick-tock-controls): Apps > Games, nine
 # games, by clicks; Enter picks the name at the marker, the first A to Z. All
@@ -500,6 +520,7 @@ echo "r_all=$(prop Control)" >>"$r"
 echo "r_back=$(prop Control),$(prop Depth),$(prop IsOpen)" >>"$r"
 "$TT_FAKE" key 1 sleep 400 key 1 sleep 600
 
+step 8d
 # 8d. Opened as a fan, the home pie takes its fan order (home.json's
 # layoutFan): left to right on the bottom edge, from Meta and from the clock.
 left_to_right() {
@@ -514,6 +535,7 @@ call SummonAnchored int32:640 int32:790 string:top string: >/dev/null
 sleep 0.8
 echo "fan_clock=$(left_to_right)" >>"$r"
 "$TT_FAKE" key 1 sleep 600
+step 9
 # 9. Opened from another component's widget (The Timepiece's clock, rule
 # 4.2): SummonAnchored over D-Bus opens the home pie as the engine's anchored,
 # hubless fan, apex exactly at the point and opening toward the named side;
@@ -549,6 +571,7 @@ dbus-send --session --print-reply --dest=org.ticktock.Home /Home org.ticktock.Ho
 sleep 0.3
 echo "l_open=$(prop IsOpen)" >>"$r"
 
+step 10
 # 10. For strokes the other component draws itself: Menu() is the home menu
 # as a menu document; Activate(path) runs a leaf here as choosing it would,
 # and refuses unknown, dimmed and submenu paths without running anything.
@@ -573,6 +596,7 @@ sleep 1.5
 echo "m_started=$(( $(grep -c '^Harbor charts started' "$h/windows.log") - before ))" >>"$r"
 echo "m_refused=$(call Activate string:windows),$(call Activate string:power),$(call Activate string:no/such),$(call Activate string:),$(prop LastAction)" >>"$r"
 
+step 10b
 # 10b. Settings ▸ Input opens the page for the input in use (artbook 5.13,
 # rule 1.5): the input layer's active input when it is chosen. The arrow keys
 # make it the keyboard: Meta, Right, Esc; then Input is chosen.
@@ -580,6 +604,7 @@ meta_at 500 400
 "$TT_FAKE" key 106 sleep 200 key 1 sleep 400
 echo "o_input=$(call Activate string:settings/input),$(prop LastAction)" >>"$r"
 
+step 11
 # 11. Recent (maintainer decision, 2026-11-30): the apps launched above are
 # in Plasma's activity history, so Recent holds Harbormaster, and choosing it
 # there launches it. Only where the build reads the history.
@@ -596,6 +621,7 @@ else
     echo "n_recent=skipped" >>"$r"
 fi
 
+step 11b
 # 11b. HS-01: windows with one title each stay reachable from the keyboard. A
 # second "Harbor charts" window of its own makes sure there are two or more;
 # Enter on the best match switches to one, then Down and Enter to another.
@@ -624,6 +650,7 @@ echo "w_other=$([ -n "$first" ] && [ -n "$second" ] && [ "$first" != "$second" ]
 for i in 1 2; do [ "$(prop IsOpen)" = "boolean false" ] && break; "$TT_FAKE" key 1 sleep 500; done
 kill "$harbor_extra_pid" 2>/dev/null
 
+step 12
 # 12. Windows opens the window overview once tick-tock-windows runs (here a
 # stand-in that owns org.ticktock.Windows and logs its calls); until then,
 # as in every step above, it is dimmed in its slot. Right, Right aims it
@@ -640,6 +667,7 @@ echo "p_aim=$(prop AimedLabel)" >>"$r"
 echo "p_action=$(prop LastAction),$(prop IsOpen)" >>"$r"
 echo "p_overview=$(cat "$h/overview.log" 2>/dev/null | tr '\n' '|')" >>"$r"
 
+step 12a
 # 12a. Context (rule 1.5) once the context pies run (the same stand-in owns
 # org.ticktock.ContextPies): a click on it closes the home pie and asks for
 # the context pie of what is where the home pie was, with the input in use
@@ -652,6 +680,7 @@ echo "k_call=$(grep '^ShowContextAt' "$h/overview.log")" >>"$r"
 echo "k_close=$(prop LastClose)" >>"$r"
 
 aim() { for i in $(seq 1 10); do [ "$(prop AimedLabel)" = "$1" ] && return; "$TT_FAKE" key 106 sleep 250; done; }
+step 12a0
 # 12a0. Table also restarts The Timepiece (the escape hatch), here asked of the
 # stand-in's systemd. Activate is the way the clock's fan runs it.
 # Only a Timepiece that does not answer is restarted, and the Table is shown
@@ -669,6 +698,7 @@ call Activate string:table >/dev/null
 sleep 3
 echo "rt_alive=$(( $(grep -c '^RestartUnit' "$h/overview.log") - before )),$(showing)" >>"$r"
 dbus-send --session --print-reply --dest=org.kde.KWin /KWin org.kde.KWin.showDesktop boolean:false >/dev/null 2>&1
+step 12a1
 # 12a1. Every home slice from every input row KWin can fake (README, "Done
 # when"): a mouse (or touchpad) click, the arrow keys and Enter, and a touch
 # tap. A slice that stays open reports its depth, one that closes the pie
@@ -709,6 +739,7 @@ tap "$(slice_point 'Power actions')"
 tap "500 400"
 echo "bk_tap=$(outcome)" >>"$r"
 close_pie
+step 12a2
 # 12a2. The context trigger on an app's search result asks for its app-icon
 # pie (context-pies' ShowAppActions; rules 2.17 and 2.18): here Shift+F10 on
 # the selected best match, the game Ironwood (not running, so no window of
@@ -726,6 +757,7 @@ echo "w_call=$(grep '^ShowAppActions' "$h/overview.log")" >>"$r"
 echo "w_return=$(call ReturnToSearch),$(prop SearchActive),$(prop Query),$(call ReturnToSearch)" >>"$r"
 "$TT_FAKE" key 1 sleep 400 key 1 sleep 600
 
+step 12a3
 # 12a3. The context trigger on the open pie (tick-tock-input's item-context,
 # the maintainer's decision of 2026-12-02): over an aimed app slice it asks
 # for that app's app-icon pie, where the right-click was; over a slice that
@@ -755,6 +787,7 @@ pt=$(slice_point Internet)
 echo "y_back=$(prop Depth),$(prop IsOpen),$(grep -c '^ShowAppActions' "$h/overview.log")" >>"$r"
 "$TT_FAKE" key 1 sleep 600
 
+step 12b
 # 12b. The home pie remembers its own zoom, an accessibility setting kept per
 # device (tick-tock-pie-engine docs/zoom.md), under the key "home": a size
 # stored there is where the next summon starts, from Meta and from
@@ -789,6 +822,7 @@ echo "z_keyed_empty=$(prop Zoom)" >>"$r"
 echo "z_keyed_bad=$(call SummonAnchoredKeyed int32:640 int32:790 string:up string: string:timepiece/home; prop IsOpen)" >>"$r"
 cp "$h/ticktockrc.before" "$XDG_CONFIG_HOME/ticktockrc"
 
+step 12c
 # 12c. One pie at a time (tick-tock-pie-engine docs/one-pie.md): an open
 # home pie owns org.ticktock.ActivePie, and when another pie opens anywhere in
 # the session, it takes that name and the home pie closes as dismissed: the
@@ -817,6 +851,7 @@ meta_at 500 400
 echo "q_again=$(prop IsOpen),$(prop WindowVisible),$(prop SearchActive)" >>"$r"
 "$TT_FAKE" key 1 sleep 600
 
+step 12c2
 # 12c2. Meta over another component's open pie (here a stand-in that owns
 # org.ticktock.ActivePie) is that pie's to close: the home pie does not open
 # behind it (LW-74). Once it is gone, Meta opens home again.
@@ -832,6 +867,7 @@ meta_at 500 400
 echo "q_after_pie=$(prop IsOpen)" >>"$r"
 "$TT_FAKE" key 1 sleep 600
 
+step 12d
 # 12d. Search(text, x, y) over D-Bus (tick-tock-context-pies' text-selection
 # pie, Look up: Search): the home pie opens at (x, y) and the overlay takes its
 # place with the text typed in; Esc brings back the pie (rule 2.49); empty
@@ -844,6 +880,7 @@ echo "x_esc=$(prop SearchActive),$(prop IsOpen)" >>"$r"
 "$TT_FAKE" key 1 sleep 600
 echo "x_empty=$(call Search string: int32:640 int32:300)|$(prop IsOpen)" >>"$r"
 
+step 12d2
 # 12d2. ticktockrc [Home] TypeToSearch=false (rule 2.44's typing, check 6.4):
 # a letter typed into the open pie starts no search; read at the next summon.
 cp "$XDG_CONFIG_HOME/ticktockrc" "$h/ticktockrc.typing"
@@ -858,6 +895,7 @@ meta_at 500 400
 echo "x_on=$(prop SearchActive)" >>"$r"
 "$TT_FAKE" key 1 sleep 600 key 1 sleep 600
 
+step 12d3
 # 12d3. ticktockrc [Layouts] home (tick-tock-themes, docs/pie-layouts.md): the
 # next home menu is arranged by it, and without it is the default again.
 cp "$XDG_CONFIG_HOME/ticktockrc" "$h/ticktockrc.layout"
@@ -869,6 +907,7 @@ echo "l_open=$(prop IsOpen)" >>"$r"
 cp "$h/ticktockrc.layout" "$XDG_CONFIG_HOME/ticktockrc"
 echo "l_default=$(call Menu | tr -d ' \n' | grep -c '"id":"music"')" >>"$r"
 
+step 12d4
 # 12d4. SummonFromContext: the home hub leads back through ReopenLast(x, y)
 # (needs tick-tock-pie-engine #52). Refused (x = 300), home stays open and the
 # hub leads back no more.
@@ -883,6 +922,7 @@ call SummonFromContext int32:300 int32:300 string:gone.txt >/dev/null
 echo "w_gone=$(grep -c '^ReopenLast 300 300' "$h/overview.log")" >>"$r"
 "$TT_FAKE" key 1 sleep 600
 
+step 12e
 # 12e. Favorites over D-Bus (for tick-tock-context-pies' app-icon pie, Pin):
 # IsFavorite reads the ring, SetFavorite adds an app at its end or removes
 # it, stores it in ticktockrc [Home] FavoriteApps and sends FavoritesChanged;
@@ -901,6 +941,7 @@ sleep 0.5
 kill $monitor_pid 2>/dev/null
 echo "f_signals=$(grep -c 'member=FavoritesChanged' "$h/favorites-signals.log")" >>"$r"
 
+step 12f
 # 12f. "Search returns the same results as KRunner" (README, "Done when"):
 # for several queries, the overlay's results (without the shell's own slices)
 # are the same set as KRunner's own model, and each group keeps KRunner's
@@ -925,7 +966,8 @@ for query in harb tidewatch tide 2+3 iron other; do
         for i in $(seq 1 10); do sleep 1; now=$(results); [ -n "$now" ] && [ "$now" = "$last" ] && break; last=$now; done
         results | awk -F '\t' '$1 != "Home pie" && $2 !~ /^Search the web for/ && NF >= 2 { print $1 "\t" $2 }' >"$h/cmp-overlay-$n.txt"
         for try in 1 2 3; do
-            QT_FORCE_STDERR_LOGGING=1 "$TT_PROBE" "$query" 2>>"$h/probe.err" | awk -F '\t' '$1 == "0" { print $7 }' >"$h/cmp-krunner-$n.txt"
+            QT_FORCE_STDERR_LOGGING=1 "$TT_PROBE" "$query" >"$h/cmp-probe-$n.$round.txt" 2>>"$h/probe-err.log"
+            awk -F '\t' '$1 == "0" { print $7 }' "$h/cmp-probe-$n.$round.txt" >"$h/cmp-krunner-$n.txt"
             [ -s "$h/cmp-krunner-$n.txt" ] && break
             sleep 1
         done
@@ -938,12 +980,17 @@ for query in harb tidewatch tide 2+3 iron other; do
             END { exit bad }' "$h/cmp-krunner-$n.txt" "$h/cmp-overlay-$n.txt" && order=yes
         echo "$query round $round: $set,$order" >>"$h/cmp-rounds.txt"
         [ "$set,$order" = yes,yes ] && break
+        # What differed, for the log (CI keeps only the printed output and
+        # the *.txt and *.log files).
+        { echo "--- \"$query\" round $round: overlay (group, text), then KRunner's probe"
+          cat "$h/cmp-overlay-$n.txt"; echo "-- probe"; cat "$h/cmp-probe-$n.$round.txt"; } >>"$h/cmp-mismatch.txt"
     done
     echo "cmp_$query=$set,$order" >>"$r"
     call Search "string:" int32:640 int32:300 >/dev/null
     "$TT_FAKE" key 1 sleep 500 key 1 sleep 600
     close_pie
 done
+step 13
 # 13. Giving back: on SIGTERM (logout) tick-tock-home gives Meta back to the
 # launcher and Meta+T to Edit Tiles, and leaves its own shortcut empty. After
 # a crash (SIGKILL), its record stays; --give-back-shortcuts does nothing in
@@ -962,6 +1009,7 @@ echo "s_ticktock=$(describe)" >>"$r"
 PLASMA_DEFAULT_SHELL= "$TT_APP" --give-back-shortcuts
 echo "s_plain=$(describe)" >>"$r"
 
+step 14
 # 14. Global shortcuts are blocked only while a pie is open, and never stay
 # blocked: after the safety timeout with no input (2 s here instead of a
 # minute) they are unblocked and the pie stays open; the next input blocks
@@ -1001,6 +1049,7 @@ new=""
 for i in $(seq 1 60); do new=$(owner); [ -n "$new" ] && [ "$new" != "$app_pid" ] && break; new=""; sleep 0.25; done
 sleep 1
 echo "u_restarted=$([ -n "$new" ] && echo yes || echo no),$(prop IsOpen),$(prop ShortcutsBlocked)" >>"$r"
+step 15
 # 15. A crash loop stays down (Phase 7.2): KCrash restarts the app, and the
 # restarted run records its start in $XDG_RUNTIME_DIR/tick-tock/*.crashes; at the
 # 3rd restart within 60 s it no longer arms the restart. Crash it again and
@@ -1020,6 +1069,7 @@ echo "u_loop=$loop,$(grep -c . "$XDG_RUNTIME_DIR/tick-tock/tick-tock-home.crashe
 [ -n "$cur" ] && kill -TERM "$cur" 2>/dev/null
 
 # The trap kills what is left by pid (the stand-in outlives the session's bus).
+step end
 exit 0
 SESSION
 chmod +x "$home/session.sh"
@@ -1070,6 +1120,11 @@ echo "--- result"; cat "$home/result" 2>/dev/null
 echo "--- overlay for \"harb\""; cat "$home/results-harb.txt" 2>/dev/null; echo
 echo "--- KRunner for \"harb\""; cat "$home/krunner-harb.txt" 2>/dev/null
 echo "--- overlay for \"tidewatch\""; cat "$home/results-tidewatch.txt" 2>/dev/null; echo
+if [ -s "$home/steps.txt" ]; then
+    echo "--- the slowest steps, in seconds ($(awk 'NR == 1 { a = $1 } { b = $1 } END { printf "%.0f", b - a }' "$home/steps.txt") in the session)"
+    awk 'NR > 1 { printf "%6.1f  %s\n", $1 - t, s } { t = $1; s = $2 }' "$home/steps.txt" | sort -rn | head -n 8
+fi
+[ -s "$home/cmp-mismatch.txt" ] && { echo "--- KRunner comparisons that differed"; cat "$home/cmp-mismatch.txt"; }
 ok=1
 check() { grep -q "^$1" "$home/result" 2>/dev/null || { echo "FAIL: $2"; ok=0; }; }
 check 'a_summon=500,400$' "Meta did not open the home pie at the pointer (500,400)"
