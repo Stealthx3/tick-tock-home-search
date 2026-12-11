@@ -5,6 +5,7 @@
 - Step 14 of `e2e.home-search` crashes tick-tock-home on purpose (`CrashForTest`): once, then each of KCrash's 3 restarts. On the Dell each crash got a systemd-coredump entry, and each entry started DrKonqi's "crashed" notification in the maintainer's real session.
 - Now that run starts under `ulimit -c 0`, with `KDE_DEBUG=1` and with `ticktock-home-no-core` preloaded. That is `tests/e2e/no-core.c` from tick-tock-table#114: RLIMIT_CORE 0 and undumpable before `main`. KCrash's restarts inherit it. `ulimit -c 0` alone does not stop it: with a pipe `core_pattern` the kernel ignores RLIMIT_CORE.
 - Checked before each crash: the preload's log line for that pid, and its `/proc/PID/status` owned by root. After the run, where systemd-coredump runs: no `coredumpctl` entry for any crashed pid.
+- `renderer.overlay` aborted services by accident: its main overlay loaded the system's KRunner runners, which D-Bus-activated `baloorunner` and `kactivitymanagerd` on the test's bus. With no display there, both aborted and each left a core. Every overlay in that test now has only the test runner (`tests/fakerunner`), as the isolated ones already did.
 
 ## Check first: KRunner's grouping and ranking, and a context pie's target (answered 2026-11-29)
 

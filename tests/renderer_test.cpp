@@ -100,20 +100,33 @@ class RendererTest : public QObject
         out.search = out.root->property("search").value<QObject *>();
         out.overlay = out.root->property("overlay").value<QQuickItem *>();
         out.search->setProperty("shellMenu", m_search->property("shellMenu"));
+        out.model = onlyTestRunner(out.search);
+        return out.model != nullptr;
+    }
+
+    // A controller's KRunner with only the test runner. Every overlay of this
+    // test has it, not just the isolated ones: the system's runners would
+    // D-Bus-activate services (baloorunner, kactivitymanagerd) on the test's
+    // bus, and with no display there they abort and leave a core dump, which
+    // starts DrKonqi in the real session.
+    static QAbstractItemModel *onlyTestRunner(QObject *search)
+    {
         QObject *model = nullptr;
-        QMetaObject::invokeMethod(out.search, "resultsModel", Q_RETURN_ARG(QObject *, model));
-        out.model = qobject_cast<QAbstractItemModel *>(model);
-        if (!out.model) {
-            return false;
+        QMetaObject::invokeMethod(search, "resultsModel", Q_RETURN_ARG(QObject *, model));
+        if (!model) {
+            return nullptr;
         }
         // A child of the model: it goes with it, whoever deletes it first.
         auto *manager = new KRunner::RunnerManager(model);
         manager->setAllowedRunners({u"ticktock_fakerunner"_s});
         if (!manager->loadRunner(KPluginMetaData(QStringLiteral(FAKE_RUNNER)))) {
             qWarning("the test runner did not load from %s", FAKE_RUNNER);
-            return false;
+            return nullptr;
         }
-        return model->setProperty("runnerManager", QVariant::fromValue(manager));
+        if (!model->setProperty("runnerManager", QVariant::fromValue(manager))) {
+            return nullptr;
+        }
+        return qobject_cast<QAbstractItemModel *>(model);
     }
 
 private Q_SLOTS:
@@ -146,6 +159,7 @@ private Q_SLOTS:
         QVERIFY2(m_root, qPrintable(c.errorString()));
         m_search = m_root->property("search").value<QObject *>();
         QVERIFY(m_search);
+        QVERIFY(onlyTestRunner(m_search));
         HomeEnvironment env;
         env.settingsModules = {"kcm_kscreen"};
         m_search->setProperty("shellMenu", QString::fromStdString(ticktock::pieengine::writeMenu(homeMenu(env))));
