@@ -1,5 +1,11 @@
 # Status
 
+## The e2e's intended crashes leave no core and no DrKonqi: in review (branch `no-core`)
+
+- Step 14 of `e2e.home-search` crashes tick-tock-home on purpose (`CrashForTest`): once, then each of KCrash's 3 restarts. On the Dell each crash got a systemd-coredump entry, and each entry started DrKonqi's "crashed" notification in the maintainer's real session.
+- Now that run starts under `ulimit -c 0`, with `KDE_DEBUG=1` and with `ticktock-home-no-core` preloaded. That is `tests/e2e/no-core.c` from tick-tock-table#114: RLIMIT_CORE 0 and undumpable before `main`. KCrash's restarts inherit it. `ulimit -c 0` alone does not stop it: with a pipe `core_pattern` the kernel ignores RLIMIT_CORE.
+- Checked before each crash: the preload's log line for that pid, and its `/proc/PID/status` owned by root. After the run, where systemd-coredump runs: no `coredumpctl` entry for any crashed pid.
+
 ## Check first: KRunner's grouping and ranking, and a context pie's target (answered 2026-11-29)
 
 Measured with `tests/probe/` (`ticktock-krunner-probe` runs queries through KRunner's own `KRunner::ResultsModel`; `probe-session.sh` runs it in a headless nested `kwin_wayland --virtual` with a test app "Tidewatch" whose window "Tide tables" is open). KRunner 6.32 with KWin 6.8.3 (Arch); KRunner 6.24 with KWin 6.6.7 (Ubuntu 26.04) behaves the same in the end-to-end test.
