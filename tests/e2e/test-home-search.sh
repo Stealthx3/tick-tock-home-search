@@ -180,10 +180,13 @@ TT_FAKE="$h/fake-settled"
 # device in KWin (tick-tock-input's tests/e2e).
 # Meta at a point, then until the pie is open (a loaded machine can take longer
 # than the fixed sleep; if it still is not open after 6 s, Meta once more).
+# A third argument shortens the fixed wait after Meta (ms, default 900) where
+# what follows polls for what it needs (a slice's point, the aim); the polling
+# grows by as much, so Meta is retried no sooner.
 wait_open() { for _ in $(seq 1 ${1:-24}); do [ "$(prop IsOpen)" = "boolean true" ] && return 0; sleep 0.25; done; return 1; }
 meta_at() {
-    "$TT_FAKE" move "$1" "$2" sleep 300 key 125 sleep 900
-    wait_open || { META_RETRIES=$((META_RETRIES + 1)); echo "retried Meta: the pie was not open 6 s after Meta at $1,$2 (retry $META_RETRIES)" >&2; "$TT_FAKE" key 125 sleep 900; wait_open; }
+    "$TT_FAKE" move "$1" "$2" sleep 300 key 125 sleep "${3:-900}"
+    wait_open $((24 + (900 - ${3:-900}) / 250)) || { META_RETRIES=$((META_RETRIES + 1)); echo "retried Meta: the pie was not open 6 s after Meta at $1,$2 (retry $META_RETRIES)" >&2; "$TT_FAKE" key 125 sleep 900; wait_open; }
 }
 META_RETRIES=0
 # Points along a direction (degrees clockwise from 12 o'clock) from (x, y).
@@ -711,7 +714,7 @@ for row in mouse keys touch; do
     line=""
     for slice in Apps Windows Context Table 'Power actions' Settings Music Favorites; do
         [ $row = keys ] && [ "$slice" = Music ] && continue
-        meta_at 500 400
+        meta_at 500 400 300 # slice_point and aim below poll
         case $row in
         mouse) click_on "$(slice_point "$slice")" ;;
         touch) tap "$(slice_point "$slice")" ;;
@@ -1074,11 +1077,18 @@ exit 0
 SESSION
 chmod +x "$home/session.sh"
 
+# The nested session's cap: under ctest's TIMEOUT of 900 s (tests/CMakeLists.txt),
+# with room for what runs after it. A session past 540 s warns (in the output
+# and as s_took), so a drift shows before a slower runner reaches the cap.
+cap=780
+session_start=$(date +%s)
 TT_DESCRIPTOR="$(cd "$(dirname "$0")/../.." && pwd)/src/host/homeapp/home.json" TT_GDB="${TICKTOCK_GDB:-}" TT_WAYLAND_DEBUG="${TICKTOCK_WAYLAND_DEBUG:-0}" TT_HOME="$home" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_MATRIX="$MATRIX" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" TT_PROBE="$PROBE" TT_FAKEWINDOWS="$FAKEWINDOWS" TT_NOCORE="$NOCORE" \
 XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache" XDG_RUNTIME_DIR="$home/runtime" \
 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 \
-    setsid sh -c 'echo $$ >"$0"; exec "$@"' "$group" timeout 600 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
+    setsid sh -c 'echo $$ >"$0"; exec "$@"' "$group" timeout "$cap" dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
     --exit-with-session "$home/session.sh" >"$home/kwin.log" 2>&1
+session_rc=$?
+took=$(($(date +%s) - session_start))
 kill -- -"$(cat "$group" 2>/dev/null)" 2>/dev/null # what outlived the session
 # Nothing of this run may outlive it (IN-18: stand-ins held the Dell's lock).
 sleep 1
@@ -1095,6 +1105,8 @@ if [ "$(id -u)" != 0 ]; then
     done
 fi
 echo "z_left=$left" >>"$home/result"
+echo "s_took=$took,$session_rc" >>"$home/result"
+[ "$took" -gt 540 ] && echo "warning: the nested session took $took s, past 540 s of its $cap s cap (ctest's TIMEOUT: 900 s)"
 
 # Step 14's crashes: how many, how many loaded no-core, how many were
 # undumpable. Where systemd-coredump runs, it has no entry for any of them (an
@@ -1126,6 +1138,7 @@ if [ -s "$home/steps.txt" ]; then
 fi
 [ -s "$home/cmp-mismatch.txt" ] && { echo "--- KRunner comparisons that differed"; cat "$home/cmp-mismatch.txt"; }
 ok=1
+[ "$session_rc" = 124 ] && { echo "FAIL: the nested session reached its $cap s cap and was stopped; the steps after that did not run"; ok=0; }
 check() { grep -q "^$1" "$home/result" 2>/dev/null || { echo "FAIL: $2"; ok=0; }; }
 check 'a_summon=500,400$' "Meta did not open the home pie at the pointer (500,400)"
 check 'z_left=0$' "processes of this run outlived it"
