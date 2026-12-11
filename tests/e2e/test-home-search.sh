@@ -889,22 +889,32 @@ n=0
 for query in harb tidewatch tide 2+3 iron other; do
     n=$((n + 1))
     call Search "string:$query" int32:640 int32:300 >/dev/null
-    # Settled: unchanged for a second.
-    last=""
-    for i in $(seq 1 10); do sleep 1; now=$(results); [ -n "$now" ] && [ "$now" = "$last" ] && break; last=$now; done
-    results | awk -F '\t' '$1 != "Home pie" && $2 !~ /^Search the web for/ && NF >= 2 { print $1 "\t" $2 }' >"$h/cmp-overlay-$n.txt"
-    for try in 1 2 3; do
-        QT_FORCE_STDERR_LOGGING=1 "$TT_PROBE" "$query" 2>>"$h/probe.err" | awk -F '\t' '$1 == "0" { print $7 }' >"$h/cmp-krunner-$n.txt"
-        [ -s "$h/cmp-krunner-$n.txt" ] && break
-        sleep 1
+    # A runner can answer more than a second after the others (Discover's
+    # krunner_appstream on the Dell, its "Get ..." rows for "other"): the
+    # probe waits for KRunner's answer to settle, the overlay's read below
+    # only for a second without change. So a second round reads the overlay
+    # again after the probe, when the late rows have had the probe's time to
+    # arrive in it too. Rows the overlay really drops stay missing in both.
+    for round in 1 2; do
+        # Settled: unchanged for a second.
+        last=""
+        for i in $(seq 1 10); do sleep 1; now=$(results); [ -n "$now" ] && [ "$now" = "$last" ] && break; last=$now; done
+        results | awk -F '\t' '$1 != "Home pie" && $2 !~ /^Search the web for/ && NF >= 2 { print $1 "\t" $2 }' >"$h/cmp-overlay-$n.txt"
+        for try in 1 2 3; do
+            QT_FORCE_STDERR_LOGGING=1 "$TT_PROBE" "$query" 2>>"$h/probe.err" | awk -F '\t' '$1 == "0" { print $7 }' >"$h/cmp-krunner-$n.txt"
+            [ -s "$h/cmp-krunner-$n.txt" ] && break
+            sleep 1
+        done
+        set=no; order=no
+        cut -f2 "$h/cmp-overlay-$n.txt" | sort -u >"$h/cmp-a.txt"
+        sort -u "$h/cmp-krunner-$n.txt" >"$h/cmp-b.txt"
+        [ -s "$h/cmp-b.txt" ] && cmp -s "$h/cmp-a.txt" "$h/cmp-b.txt" && set=yes
+        awk -F '\t' 'NR == FNR { k[++len] = $0; next }
+            { i = at[$1] + 1; while (i <= len && k[i] != $2) i++; if (i > len) bad = 1; at[$1] = i }
+            END { exit bad }' "$h/cmp-krunner-$n.txt" "$h/cmp-overlay-$n.txt" && order=yes
+        echo "$query round $round: $set,$order" >>"$h/cmp-rounds.txt"
+        [ "$set,$order" = yes,yes ] && break
     done
-    set=no; order=no
-    cut -f2 "$h/cmp-overlay-$n.txt" | sort -u >"$h/cmp-a.txt"
-    sort -u "$h/cmp-krunner-$n.txt" >"$h/cmp-b.txt"
-    [ -s "$h/cmp-b.txt" ] && cmp -s "$h/cmp-a.txt" "$h/cmp-b.txt" && set=yes
-    awk -F '\t' 'NR == FNR { k[++len] = $0; next }
-        { i = at[$1] + 1; while (i <= len && k[i] != $2) i++; if (i > len) bad = 1; at[$1] = i }
-        END { exit bad }' "$h/cmp-krunner-$n.txt" "$h/cmp-overlay-$n.txt" && order=yes
     echo "cmp_$query=$set,$order" >>"$r"
     call Search "string:" int32:640 int32:300 >/dev/null
     "$TT_FAKE" key 1 sleep 500 key 1 sleep 600
