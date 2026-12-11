@@ -17,6 +17,7 @@
 #endif
 
 #include <QDir>
+#include <QFileInfo>
 #include <QFile>
 #include <QQmlComponent>
 #include <QStandardPaths>
@@ -100,20 +101,71 @@ class RendererTest : public QObject
         out.search = out.root->property("search").value<QObject *>();
         out.overlay = out.root->property("overlay").value<QQuickItem *>();
         out.search->setProperty("shellMenu", m_search->property("shellMenu"));
+        out.model = onlyTestRunner(out.search);
+        return out.model != nullptr;
+    }
+
+    // Every system runner off in the test's own krunnerrc (test mode: under
+    // ~/.qttest), before any ResultsModel exists. A ResultsModel builds its
+    // default RunnerManager from krunnerrc before onlyTestRunner() can replace
+    // it, and that manager loads the D-Bus runners: org.kde.activities2 starts
+    // kactivitymanagerd and baloosearch starts baloorunner on the test's bus.
+    // With no display there both abort and leave a core dump.
+    static void disableSystemRunners()
+    {
+        QStringList ids;
+        for (const KPluginMetaData &runner : KPluginMetaData::findPlugins(u"kf6/krunner"_s)) {
+            ids << runner.pluginId();
+        }
+        // D-Bus runners: their id is X-KDE-PluginInfo-Name, else the file's name.
+        const QStringList dirs = QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, u"krunner/dbusplugins"_s, QStandardPaths::LocateDirectory);
+        for (const QString &dir : dirs) {
+            for (const QFileInfo &info : QDir(dir).entryInfoList({u"*.desktop"_s}, QDir::Files)) {
+                ids << info.completeBaseName();
+                QFile desktop(info.absoluteFilePath());
+                if (desktop.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                    for (const QByteArray &line : desktop.readAll().split('\n')) {
+                        if (line.startsWith("X-KDE-PluginInfo-Name=")) {
+                            ids << QString::fromUtf8(line.mid(22).trimmed());
+                        }
+                    }
+                }
+            }
+        }
+        const QString config = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+        QDir().mkpath(config);
+        QFile rc(config + u"/krunnerrc"_s);
+        QVERIFY(rc.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text));
+        rc.write("[Plugins]\n");
+        ids.removeDuplicates();
+        for (const QString &id : std::as_const(ids)) {
+            rc.write((id + u"Enabled=false\n"_s).toUtf8());
+        }
+    }
+
+    // A controller's KRunner with only the test runner. Every overlay of this
+    // test has it, not just the isolated ones: the system's runners would
+    // D-Bus-activate services (baloorunner, kactivitymanagerd) on the test's
+    // bus, and with no display there they abort and leave a core dump, which
+    // starts DrKonqi in the real session.
+    static QAbstractItemModel *onlyTestRunner(QObject *search)
+    {
         QObject *model = nullptr;
-        QMetaObject::invokeMethod(out.search, "resultsModel", Q_RETURN_ARG(QObject *, model));
-        out.model = qobject_cast<QAbstractItemModel *>(model);
-        if (!out.model) {
-            return false;
+        QMetaObject::invokeMethod(search, "resultsModel", Q_RETURN_ARG(QObject *, model));
+        if (!model) {
+            return nullptr;
         }
         // A child of the model: it goes with it, whoever deletes it first.
         auto *manager = new KRunner::RunnerManager(model);
         manager->setAllowedRunners({u"ticktock_fakerunner"_s});
         if (!manager->loadRunner(KPluginMetaData(QStringLiteral(FAKE_RUNNER)))) {
             qWarning("the test runner did not load from %s", FAKE_RUNNER);
-            return false;
+            return nullptr;
         }
-        return model->setProperty("runnerManager", QVariant::fromValue(manager));
+        if (!model->setProperty("runnerManager", QVariant::fromValue(manager))) {
+            return nullptr;
+        }
+        return qobject_cast<QAbstractItemModel *>(model);
     }
 
 private Q_SLOTS:
@@ -121,6 +173,7 @@ private Q_SLOTS:
     {
         // A test app for plain text in the test's own data folder (Open with).
         QStandardPaths::setTestModeEnabled(true);
+        disableSystemRunners();
         m_engine.addImportPath(QStringLiteral(QML_IMPORT_DIR));
         QQmlComponent c(&m_engine);
         c.setData(R"(
@@ -146,6 +199,7 @@ private Q_SLOTS:
         QVERIFY2(m_root, qPrintable(c.errorString()));
         m_search = m_root->property("search").value<QObject *>();
         QVERIFY(m_search);
+        QVERIFY(onlyTestRunner(m_search));
         HomeEnvironment env;
         env.settingsModules = {"kcm_kscreen"};
         m_search->setProperty("shellMenu", QString::fromStdString(ticktock::pieengine::writeMenu(homeMenu(env))));
@@ -863,6 +917,7 @@ private Q_SLOTS:
         QTest::qWait(1500);
         m_root.reset();
         QTest::qWait(200);
+        QFile::remove(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + u"/krunnerrc"_s);
     }
 };
 
