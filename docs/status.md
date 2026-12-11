@@ -1,5 +1,7 @@
 # Status
 
+Per-PR entries are in docs/status/, newest first by file name.
+
 ## e2e timing and the KRunner comparison on Ubuntu 26.10: in review (branch `e2e-timing-cmp-dump`)
 
 - shell#80's Ubuntu 26.10 leg failed `cmp_other=no,no` at home-search `cec232f`; the next run at the same pin (main, the shell#80 merge) passed, and the Dell passes it. So it is intermittent. The failed run printed only the overlay's side: the window "Other" and two Global Shortcuts rows from `krunner_keys` ("Keep Window Below/Above Others - Window Management"), which tie in relevance (0.7) and share one match id. Cause, found on the Dell (where it then failed too, `cmp_other=yes,no`): the overlay's Applications group holds two KRunner categories, "Applications" (`krunner_services`) and "Global Shortcuts" (`krunner_keys`), with the same category relevance (50). KRunner puts two tied categories in either order, and the overlay's model and the probe's can differ. Each is KRunner's order. The check now compares the order within each KRunner category, and between categories unless they tie. The overlay's `describe()` (the `Results` test property) has a fourth column for that: KRunner's category.

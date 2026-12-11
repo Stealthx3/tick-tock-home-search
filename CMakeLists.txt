@@ -66,6 +66,13 @@ if(NOT TARGET TickTock::PieEngineCore)
     message(STATUS "tick-tock-home-search: tick-tock-pie-engine fetched (${ticktockpieengine_SOURCE_DIR})")
 endif()
 
+# No implicit conversions between C strings and QString or QUrl, for every
+# target of this project, tests included: Debian 13's ECM turns these on, so
+# each build here catches what only that leg caught before (timepiece#125,
+# pie-engine#100). Strings are u""_s, QStringLiteral or QLatin1StringView.
+# Set after the engine is fetched, so only this project's own code is held to it.
+add_compile_definitions(QT_NO_CAST_FROM_ASCII QT_NO_CAST_TO_ASCII QT_NO_URL_CAST_FROM_STRING)
+
 # Core layer: the C++ standard library and the engine's core (which uses Qt
 # Core inside its format reader); no Qt GUI and no Plasma.
 add_subdirectory(src/core)
