@@ -250,7 +250,24 @@ echo "a_shape=$(prop PieShape)" >>"$r"
 echo "a_open=$(prop IsOpen)" >>"$r"
 call SliceLabels | tr '\n' '|' | sed 's/^/a_slices=/; s/$/\n/' >>"$r"
 # Apps > Files opens the session's file manager: Dolphin where it is installed.
-files=$(call Menu | tr -d ' \n' | grep -o '"id":"files".\{0,200\}' | grep -o '"app":"[^"]*"' | head -n 1 | cut -d'"' -f4)
+# The app is read from the Files item's own object, whatever its key order:
+# the menu format writes "action" before "id", so the text after "id":"files"
+# is the next item's (on the Dell, Internet's Falkon).
+files=$(call Menu | tr -d '\n' | awk '{ s = s $0 } END {
+    n = length(s); d = 0; q = 0
+    for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (q) { if (c == "\\") i++; else if (c == "\"") q = 0; continue }
+        if (c == "\"") q = 1
+        else if (c == "{") at[++d] = i
+        else if (c == "}") {
+            o = substr(s, at[d], i - at[d] + 1); d--
+            if (o ~ /"id": *"files"/) {
+                if (match(o, /"app": *"[^"]*"/)) { a = substr(o, RSTART, RLENGTH); sub(/^"app": *"/, "", a); sub(/"$/, "", a); print a }
+                exit
+            }
+        }
+    } }')
 if [ -e /usr/share/applications/org.kde.dolphin.desktop ]; then echo "a_files=$files" >>"$r"; else echo "a_files=no-dolphin" >>"$r"; fi
 
 # 2. Typing swaps the pie for the overlay; KRunner's results, grouped; Enter
