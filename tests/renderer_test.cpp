@@ -30,7 +30,10 @@
 #include <QPointer>
 #include <QTimer>
 
+#include <KConfig>
+#include <KConfigGroup>
 #include <KPluginMetaData>
+#include <KSharedConfig>
 #include <KRunner/RunnerManager>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -104,6 +107,31 @@ class RendererTest : public QObject
         return out.model != nullptr;
     }
 
+    // Every system runner off in the test's own krunnerrc (test mode: under
+    // ~/.qttest), before any ResultsModel exists. A ResultsModel builds its
+    // default RunnerManager from krunnerrc before onlyTestRunner() can replace
+    // it, and that manager loads the D-Bus runners: org.kde.activities2 starts
+    // kactivitymanagerd and baloosearch starts baloorunner on the test's bus.
+    // With no display there both abort and leave a core dump.
+    static void disableSystemRunners()
+    {
+        KSharedConfig::Ptr rc = KSharedConfig::openConfig(u"krunnerrc"_s);
+        KConfigGroup plugins = rc->group(u"Plugins"_s);
+        for (const KPluginMetaData &runner : KPluginMetaData::findPlugins(u"kf6/krunner"_s)) {
+            plugins.writeEntry(runner.pluginId() + u"Enabled"_s, false);
+        }
+        const QStringList dirs = QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, u"krunner/dbusplugins"_s, QStandardPaths::LocateDirectory);
+        for (const QString &dir : dirs) {
+            for (const QFileInfo &file : QDir(dir).entryInfoList({u"*.desktop"_s}, QDir::Files)) {
+                const KConfig desktop(file.absoluteFilePath(), KConfig::SimpleConfig);
+                const QString id = desktop.group(u"Desktop Entry"_s).readEntry("X-KDE-PluginInfo-Name", file.completeBaseName());
+                plugins.writeEntry(id + u"Enabled"_s, false);
+                plugins.writeEntry(file.completeBaseName() + u"Enabled"_s, false);
+            }
+        }
+        rc->sync();
+    }
+
     // A controller's KRunner with only the test runner. Every overlay of this
     // test has it, not just the isolated ones: the system's runners would
     // D-Bus-activate services (baloorunner, kactivitymanagerd) on the test's
@@ -134,6 +162,7 @@ private Q_SLOTS:
     {
         // A test app for plain text in the test's own data folder (Open with).
         QStandardPaths::setTestModeEnabled(true);
+        disableSystemRunners();
         m_engine.addImportPath(QStringLiteral(QML_IMPORT_DIR));
         QQmlComponent c(&m_engine);
         c.setData(R"(
@@ -877,6 +906,7 @@ private Q_SLOTS:
         QTest::qWait(1500);
         m_root.reset();
         QTest::qWait(200);
+        QFile::remove(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + u"/krunnerrc"_s);
     }
 };
 
