@@ -1,6 +1,13 @@
 # Status
 
-## The e2e's intended crashes leave no core and no DrKonqi: in review (branch `no-core`)
+## e2e timing and the KRunner comparison on Ubuntu 26.10: in review (branch `e2e-timing-cmp-dump`)
+
+- shell#80's Ubuntu 26.10 leg failed `cmp_other=no,no` at home-search `cec232f`; the next run at the same pin (main, the shell#80 merge) passed, and the Dell passes it. So it is intermittent. The failed run printed only the overlay's side: the window "Other" and two Global Shortcuts rows from `krunner_keys` ("Keep Window Below/Above Others - Window Management"), which tie in relevance (0.7) and share one match id. KRunner's side was not printed and no logs were uploaded, so the cause is still open.
+- A comparison that differs now writes the overlay's rows and the probe's whole answer, with runner ids and relevance, for each round into `cmp-mismatch.txt`. That file is printed and kept with the failed logs. The probe's stderr goes to `probe-err.log`.
+- Each numbered step records its start (`steps.txt`); the output lists the slowest steps and the session's total. On the Dell the session took 499 s, with no long timeout waited out: 12a1 (every slice from every input row, 23 gestures) 132 s, 15 and 14 (the crashes, each 11 s after a start for KCrash) 59 s and 21 s, 12f 34 s, 8c 31 s. The session runs under `timeout 600`, so about 100 s of headroom is left.
+- `a_files=no-dolphin` on 26.10 is not a failure: the HS-16 check accepts it where `org.kde.dolphin.desktop` is not installed.
+
+## The e2e's intended crashes leave no core and no DrKonqi: merged (#91)
 
 - Step 14 of `e2e.home-search` crashes tick-tock-home on purpose (`CrashForTest`): once, then each of KCrash's 3 restarts. On the Dell each crash got a systemd-coredump entry, and each entry started DrKonqi's "crashed" notification in the maintainer's real session.
 - Now that run starts under `ulimit -c 0`, with `KDE_DEBUG=1` and with `ticktock-home-no-core` preloaded. That is `tests/e2e/no-core.c` from tick-tock-table#114: RLIMIT_CORE 0 and undumpable before `main`. KCrash's restarts inherit it. `ulimit -c 0` alone does not stop it: with a pipe `core_pattern` the kernel ignores RLIMIT_CORE.
