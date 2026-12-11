@@ -697,7 +697,7 @@ QString SearchController::describe() const
     QStringList lines;
     for (const Group &g : m_session.arrangement().groups) {
         for (const Result &r : g.results) {
-            lines << q(g.title) + u'\t' + q(r.text) + u'\t' + q(r.subtext);
+            lines << q(g.title) + u'\t' + q(r.text) + u'\t' + q(r.subtext) + u'\t' + q(r.category);
         }
     }
     return lines.join(u'\n');

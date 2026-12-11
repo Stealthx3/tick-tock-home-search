@@ -945,7 +945,12 @@ step 12f
 # 12f. "Search returns the same results as KRunner" (README, "Done when"):
 # for several queries, the overlay's results (without the shell's own slices)
 # are the same set as KRunner's own model, and each group keeps KRunner's
-# order.
+# order. One group can hold several of KRunner's categories (Applications
+# holds "Applications" and "Global Shortcuts"). KRunner orders categories by
+# their category relevance, and two that tie (both 50 there) come in either
+# order, which can differ between the overlay's model and the probe's. So
+# the order is KRunner's within each category, and between categories unless
+# they tie.
 results() {
     dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.freedesktop.DBus.Properties.Get \
         string:org.ticktock.Home string:Results 2>/dev/null | sed 's/^ *variant *//; s/^ *//'
@@ -964,7 +969,7 @@ for query in harb tidewatch tide 2+3 iron other; do
         # Settled: unchanged for a second.
         last=""
         for i in $(seq 1 10); do sleep 1; now=$(results); [ -n "$now" ] && [ "$now" = "$last" ] && break; last=$now; done
-        results | awk -F '\t' '$1 != "Home pie" && $2 !~ /^Search the web for/ && NF >= 2 { print $1 "\t" $2 }' >"$h/cmp-overlay-$n.txt"
+        results | awk -F '\t' '$1 != "Home pie" && $2 !~ /^Search the web for/ && NF >= 2 { print $1 "\t" $2 "\t" $4 }' >"$h/cmp-overlay-$n.txt"
         for try in 1 2 3; do
             QT_FORCE_STDERR_LOGGING=1 "$TT_PROBE" "$query" >"$h/cmp-probe-$n.$round.txt" 2>>"$h/probe-err.log"
             awk -F '\t' '$1 == "0" { print $7 }' "$h/cmp-probe-$n.$round.txt" >"$h/cmp-krunner-$n.txt"
@@ -975,14 +980,23 @@ for query in harb tidewatch tide 2+3 iron other; do
         cut -f2 "$h/cmp-overlay-$n.txt" | sort -u >"$h/cmp-a.txt"
         sort -u "$h/cmp-krunner-$n.txt" >"$h/cmp-b.txt"
         [ -s "$h/cmp-b.txt" ] && cmp -s "$h/cmp-a.txt" "$h/cmp-b.txt" && set=yes
-        awk -F '\t' 'NR == FNR { k[++len] = $0; next }
-            { i = at[$1] + 1; while (i <= len && k[i] != $2) i++; if (i > len) bad = 1; at[$1] = i }
-            END { exit bad }' "$h/cmp-krunner-$n.txt" "$h/cmp-overlay-$n.txt" && order=yes
+        # Each overlay row (group, text, category) is the first unused probe
+        # row with its text and category; no earlier row of its group may
+        # come after it in KRunner's answer, unless the two are of different
+        # categories with the same category relevance.
+        awk -F '\t' 'NR == FNR { if ($1 == "0") { n++; t[n] = $7; c[n] = $2; cr[n] = $3 } next }
+            { for (i = 1; i <= n && (used[i] || t[i] != $2 || c[i] != $3); i++) ;
+              if (i > n) { bad = 1; next }
+              used[i] = 1
+              if ($1 != g) { m = 0; g = $1 }
+              for (k = 1; k <= m; k++) { j = seen[k]; if (j > i && !(c[j] != c[i] && cr[j] == cr[i])) bad = 1 }
+              seen[++m] = i }
+            END { exit bad }' "$h/cmp-probe-$n.$round.txt" "$h/cmp-overlay-$n.txt" && order=yes
         echo "$query round $round: $set,$order" >>"$h/cmp-rounds.txt"
         [ "$set,$order" = yes,yes ] && break
         # What differed, for the log (CI keeps only the printed output and
         # the *.txt and *.log files).
-        { echo "--- \"$query\" round $round: overlay (group, text), then KRunner's probe"
+        { echo "--- \"$query\" round $round: overlay (group, text, category), then KRunner's probe"
           cat "$h/cmp-overlay-$n.txt"; echo "-- probe"; cat "$h/cmp-probe-$n.$round.txt"; } >>"$h/cmp-mismatch.txt"
     done
     echo "cmp_$query=$set,$order" >>"$r"

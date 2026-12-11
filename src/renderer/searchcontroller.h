@@ -103,7 +103,8 @@ public:
     /// The small hub button at the end of the field (rule 2.49).
     Q_INVOKABLE void restore();
     Q_INVOKABLE void reset();
-    /// For tests: one line per result, "<group>\t<text>\t<subtext>", best first.
+    /// For tests: one line per result, "<group>\t<text>\t<subtext>\t<KRunner's
+    /// category>", best first (the category is empty for rows not from KRunner).
     Q_INVOKABLE QString describe() const;
     /// For tests: KRunner's model behind the results (a KRunner::ResultsModel),
     /// so a test can give it a RunnerManager of its own.
