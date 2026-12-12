@@ -24,6 +24,13 @@ if(TARGET tick-tock-home-settings)
         LINK_LIBRARIES tick-tock-home-settings Qt6::Test)
 endif()
 
+# Apps from KDE's application menu, in an isolated XDG tree.
+if(TARGET tick-tock-home-apps)
+    ecm_add_test(kdemenu_test.cpp
+        TEST_NAME tick-tock-home-search.host.kdemenu
+        LINK_LIBRARIES tick-tock-home-apps Qt6::Test)
+endif()
+
 # The renderer: the search controller on KRunner, offscreen.
 if(TICKTOCK_BUILD_RENDERER)
     find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Quick)

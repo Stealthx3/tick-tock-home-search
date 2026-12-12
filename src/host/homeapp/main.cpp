@@ -24,6 +24,7 @@
 // (tick-tock-pie-engine, open point 10).
 
 #include "homesettings.h"
+#include "kdemenu.h"
 #include "settingsmigration.h"
 #include "shortcutowner.h"
 
@@ -36,6 +37,7 @@
 #include <KIO/OpenUrlJob>
 #include <KPluginMetaData>
 #include <KService>
+#include <KSycoca>
 #include <LayerShellQt/Window>
 #include <sessionmanagement.h>
 
@@ -53,6 +55,7 @@
 #include <QDir>
 #include <QFile>
 #include <QIcon>
+#include <QProcess>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusContext>
@@ -91,15 +94,6 @@ namespace
 // PLACEHOLDER: the favorites a new person starts with, until tick-tock-themes
 // edits Favorites (case study p. 38) and the settings storage is chosen (plan
 // section 10). Only the installed ones are used.
-QString appIdOf(const KService::Ptr &service)
-{
-    QString id = service->storageId();
-    if (id.endsWith(".desktop"_L1)) {
-        id.chop(8);
-    }
-    return id;
-}
-
 /// Recently used app ids, most recent first, from Plasma's activity history
 /// in the current activity, as Kickoff's recent apps read it: KIO records
 /// each launch as the resource "applications:<desktop id>". Empty when this
@@ -335,6 +329,16 @@ public:
     /// first Meta three to four times slower than the ones after it.
     void prewarm()
     {
+        // KService's database rebuilt (kbuildsycoca, after an install, or the
+        // first one of a new session's XDG paths): build the menu again now,
+        // so the next summon is quick and the log says what Apps holds.
+        if (!m_watchingSycoca) {
+            m_watchingSycoca = true;
+            connect(KSycoca::self(), &KSycoca::databaseChanged, this, [this] {
+                qInfo("tick-tock-home: the app database changed; the home menu is built again");
+                prewarm();
+            });
+        }
         QElapsedTimer clock;
         clock.start();
         const std::string json = ticktock::pieengine::writeMenu(currentHomeMenu(), false);
@@ -994,23 +998,21 @@ private:
         for (const QString &entry : HomeSettings::self()->config()->group(u"Layouts"_s).readEntry("home", QStringList())) {
             env.layout.push_back(entry.toStdString());
         }
-        const KService::List apps = KApplicationTrader::query([](const KService::Ptr &s) {
-            return !s->noDisplay();
-        });
-        for (const KService::Ptr &s : apps) {
-            App app;
-            app.id = appIdOf(s).toStdString();
-            app.name = s->name().toStdString();
-            // One that does not resolve is left out, for the generic one.
-            const QString icon = s->icon();
-            const bool resolves = QDir::isAbsolutePath(icon) ? QFile::exists(icon) : !QIcon::fromTheme(icon).isNull();
-            app.icon = resolves ? icon.toStdString() : std::string();
-            app.genericName = s->genericName().toStdString();
-            for (const QString &c : s->categories()) {
-                app.categories.push_back(c.toStdString());
+        // Apps as Plasma's launcher lists them: KDE's menu tree (kdemenu.h).
+        // Reading it checks KService's database first (ensureCacheValid), so
+        // a database built since the last summon is the one read.
+        env.apps = appsFromKdeMenu();
+        bool fromMenu = !env.apps.empty();
+        if (!fromMenu) {
+            // No menu for this session's XDG_MENU_PREFIX, or an empty one:
+            // every app KService knows rather than none.
+            for (const KService::Ptr &s : KApplicationTrader::query([](const KService::Ptr &s) {
+                     return !s->noDisplay();
+                 })) {
+                env.apps.push_back(appOf(s));
             }
-            env.apps.push_back(std::move(app));
         }
+        noteApps(env.apps.size(), fromMenu);
 
         for (const QString &id : favoriteApps()) {
             env.favorites.push_back(id.toStdString());
@@ -1065,6 +1067,35 @@ private:
     QObject *m_input;
     QObject *m_search;
     const bool m_dryRun;
+    bool m_watchingSycoca = false;
+    qsizetype m_appsNoted = -1;
+    bool m_appsFromMenuNoted = false;
+    bool m_sycocaAsked = false;
+
+    /// Logs what Apps holds when it changes. With no app at all, KService's
+    /// database is missing or empty (a first login under new XDG paths):
+    /// ask kbuildsycoca6 for it once, as kded would; databaseChanged then
+    /// builds the menu again.
+    void noteApps(qsizetype count, bool fromMenu)
+    {
+        if (count == m_appsNoted && fromMenu == m_appsFromMenuNoted) {
+            return;
+        }
+        m_appsNoted = count;
+        m_appsFromMenuNoted = fromMenu;
+        const QByteArray prefix = qgetenv("XDG_MENU_PREFIX");
+        if (fromMenu) {
+            qInfo("tick-tock-home: Apps: %lld apps from KDE's menu (%sapplications.menu)", qint64(count), prefix.constData());
+        } else {
+            qWarning("tick-tock-home: Apps: KDE's menu (%sapplications.menu) lists no app; %lld apps from KService instead", prefix.constData(),
+                     qint64(count));
+        }
+        if (count == 0 && !m_sycocaAsked && !m_dryRun) {
+            m_sycocaAsked = true;
+            qWarning("tick-tock-home: no app in KService's database; asking kbuildsycoca6 for it");
+            QProcess::startDetached(u"kbuildsycoca6"_s, {});
+        }
+    }
     WindowInfo m_windowInfo;
     SessionManagement m_session;
     QElapsedTimer m_clock;

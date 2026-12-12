@@ -33,6 +33,12 @@ struct App {
     std::string icon;
     std::string genericName; ///< Shown as the hub's metadata line (rule 1.3).
     std::vector<std::string> categories; ///< freedesktop.org categories, e.g. "Utility".
+    /// The top-level folder of KDE's application menu the app is filed under
+    /// ("Internet", "Multimedia", or a folder the person made in kmenuedit);
+    /// empty for an app at the menu's top or not read from the menu. Its ring
+    /// in Apps follows this folder, so the menu's own filing (and kmenuedit's
+    /// moves) decide it; an unknown folder falls back to `categories`.
+    std::string menuFolder;
 };
 
 /// Which power actions this system allows (KDE's session management).
