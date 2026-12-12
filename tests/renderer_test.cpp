@@ -319,6 +319,49 @@ private Q_SLOTS:
         QMetaObject::invokeMethod(m_search, "reset");
     }
 
+    // Phase 7.1 (HS-04): the target's chip and a result's action buttons have
+    // roles and names too, and an action button can be pressed through them.
+    void accessibleChipAndActions()
+    {
+        QAccessible::setActive(true);
+        Isolated t;
+        QVERIFY(isolated(t));
+        QQuickWindow window;
+        window.resize(1280, 800);
+        auto *rootItem = qobject_cast<QQuickItem *>(t.root.get());
+        QVERIFY(rootItem);
+        rootItem->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto named = [&](QAccessible::Role role) {
+            QStringList out;
+            auto walk = [&](auto &&self, QAccessibleInterface *i) -> void {
+                if (!i || i->state().invisible) {
+                    return;
+                }
+                if (i->role() == role) {
+                    out << i->text(QAccessible::Name);
+                }
+                for (int c = 0; c < i->childCount(); ++c) {
+                    self(self, i->child(c));
+                }
+            };
+            walk(walk, QAccessible::queryAccessibleInterface(t.overlay));
+            return out;
+        };
+
+        QMetaObject::invokeMethod(t.search, "start", Q_ARG(QString, u"qqactions"_s), Q_ARG(QString, u"tide-tables.pdf"_s), Q_ARG(QString, QString()),
+                                  Q_ARG(QStringList, QStringList()));
+        QTRY_COMPARE(t.search->property("bestText").toString(), u"qqtest actions"_s);
+        QTRY_VERIFY2(named(QAccessible::StaticText).contains(u"Searching in tide-tables.pdf"_s), "the chip has no role and name");
+
+        QVERIFY(keyTo(t.search, Qt::Key_Right));
+        QVERIFY(t.search->property("actionsShown").toBool());
+        QTRY_VERIFY2(named(QAccessible::Button).contains(u"Open"_s), "the Open button has no role and name");
+        QTRY_VERIFY2(named(QAccessible::Button).contains(u"Copy"_s), "the action button has no role and name");
+        rootItem->setParentItem(nullptr);
+    }
+
     // HS-03 and LW-26: Up and Down move the selection without building any
     // row again, and only the selected row is lit (the best match until the
     // selection moves).

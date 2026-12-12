@@ -8,6 +8,7 @@
 
 #include <KPluginFactory>
 #include <KRunner/AbstractRunner>
+#include <KRunner/Action>
 #include <KRunner/QueryMatch>
 #include <KRunner/RunnerContext>
 
@@ -32,6 +33,14 @@ public:
             // A match with no title (as KWin's windows runner gives for a
             // window not named yet), and one with a title (LW-64).
             context.addMatches({make(QStringLiteral("untitled"), 0.9, QString()), make(QStringLiteral("named"), 0.5)});
+            return;
+        }
+        if (context.query() == QLatin1String("qqactions")) {
+            // A match with an action of its own, so the overlay shows its
+            // "Open" and "Copy" buttons (rule 2.46; Phase 7.1's roles).
+            KRunner::QueryMatch m = make(QStringLiteral("actions"), 0.9);
+            m.setActions({KRunner::Action(QStringLiteral("copy"), QStringLiteral("edit-copy"), QStringLiteral("Copy"))});
+            context.addMatch(m);
             return;
         }
         if (context.query() != QLatin1String("qqtest")) {

@@ -954,6 +954,12 @@ step 12f
 # order, which can differ between the overlay's model and the probe's. So
 # the order is KRunner's within each category, and between categories unless
 # they tie.
+# KRunner's own answer varies for some runners: a fresh model (the probe) can
+# answer with or without Discover's krunner_appstream rows and the global
+# shortcuts runner's (the Dell after its rebuild of 2026-12-11: "other" gave
+# 8 rows, then 3). So each round asks the probe twice. Rows in both answers
+# must be in the overlay; every overlay row must be in at least one; and the
+# order is checked against an answer that holds all of the overlay's rows.
 results() {
     dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.freedesktop.DBus.Properties.Get \
         string:org.ticktock.Home string:Results 2>/dev/null | sed 's/^ *variant *//; s/^ *//'
@@ -973,34 +979,41 @@ for query in harb tidewatch tide 2+3 iron other; do
         last=""
         for i in $(seq 1 10); do sleep 1; now=$(results); [ -n "$now" ] && [ "$now" = "$last" ] && break; last=$now; done
         results | awk -F '\t' '$1 != "Home pie" && $2 !~ /^Search the web for/ && NF >= 2 { print $1 "\t" $2 "\t" $4 }' >"$h/cmp-overlay-$n.txt"
-        for try in 1 2 3; do
-            QT_FORCE_STDERR_LOGGING=1 "$TT_PROBE" "$query" >"$h/cmp-probe-$n.$round.txt" 2>>"$h/probe-err.log"
-            awk -F '\t' '$1 == "0" { print $7 }' "$h/cmp-probe-$n.$round.txt" >"$h/cmp-krunner-$n.txt"
-            [ -s "$h/cmp-krunner-$n.txt" ] && break
-            sleep 1
+        for ask in a b; do
+            for try in 1 2 3; do
+                QT_FORCE_STDERR_LOGGING=1 "$TT_PROBE" "$query" >"$h/cmp-probe-$n.$round$ask.txt" 2>>"$h/probe-err.log"
+                awk -F '\t' '$1 == "0" { print $7 }' "$h/cmp-probe-$n.$round$ask.txt" | sort -u >"$h/cmp-krunner-$n$ask.txt"
+                [ -s "$h/cmp-krunner-$n$ask.txt" ] && break
+                sleep 1
+            done
         done
         set=no; order=no
         cut -f2 "$h/cmp-overlay-$n.txt" | sort -u >"$h/cmp-a.txt"
-        sort -u "$h/cmp-krunner-$n.txt" >"$h/cmp-b.txt"
-        [ -s "$h/cmp-b.txt" ] && cmp -s "$h/cmp-a.txt" "$h/cmp-b.txt" && set=yes
+        # In both of KRunner's answers (b), in either (u).
+        comm -12 "$h/cmp-krunner-${n}a.txt" "$h/cmp-krunner-${n}b.txt" >"$h/cmp-b.txt"
+        sort -u "$h/cmp-krunner-${n}a.txt" "$h/cmp-krunner-${n}b.txt" >"$h/cmp-u.txt"
+        [ -s "$h/cmp-b.txt" ] && [ -z "$(comm -23 "$h/cmp-b.txt" "$h/cmp-a.txt")" ] && [ -z "$(comm -23 "$h/cmp-a.txt" "$h/cmp-u.txt")" ] && set=yes
         # Each overlay row (group, text, category) is the first unused probe
         # row with its text and category; no earlier row of its group may
         # come after it in KRunner's answer, unless the two are of different
         # categories with the same category relevance.
-        awk -F '\t' 'NR == FNR { if ($1 == "0") { n++; t[n] = $7; c[n] = $2; cr[n] = $3 } next }
-            { for (i = 1; i <= n && (used[i] || t[i] != $2 || c[i] != $3); i++) ;
-              if (i > n) { bad = 1; next }
-              used[i] = 1
-              if ($1 != g) { m = 0; g = $1 }
-              for (k = 1; k <= m; k++) { j = seen[k]; if (j > i && !(c[j] != c[i] && cr[j] == cr[i])) bad = 1 }
-              seen[++m] = i }
-            END { exit bad }' "$h/cmp-probe-$n.$round.txt" "$h/cmp-overlay-$n.txt" && order=yes
+        for ask in a b; do
+            awk -F '\t' 'NR == FNR { if ($1 == "0") { n++; t[n] = $7; c[n] = $2; cr[n] = $3 } next }
+                { for (i = 1; i <= n && (used[i] || t[i] != $2 || c[i] != $3); i++) ;
+                  if (i > n) { bad = 1; next }
+                  used[i] = 1
+                  if ($1 != g) { m = 0; g = $1 }
+                  for (k = 1; k <= m; k++) { j = seen[k]; if (j > i && !(c[j] != c[i] && cr[j] == cr[i])) bad = 1 }
+                  seen[++m] = i }
+                END { exit bad }' "$h/cmp-probe-$n.$round$ask.txt" "$h/cmp-overlay-$n.txt" && order=yes && break
+        done
         echo "$query round $round: $set,$order" >>"$h/cmp-rounds.txt"
         [ "$set,$order" = yes,yes ] && break
         # What differed, for the log (CI keeps only the printed output and
         # the *.txt and *.log files).
         { echo "--- \"$query\" round $round: overlay (group, text, category), then KRunner's probe"
-          cat "$h/cmp-overlay-$n.txt"; echo "-- probe"; cat "$h/cmp-probe-$n.$round.txt"; } >>"$h/cmp-mismatch.txt"
+          cat "$h/cmp-overlay-$n.txt"; echo "-- probe, first answer"; cat "$h/cmp-probe-$n.${round}a.txt"
+          echo "-- probe, second answer"; cat "$h/cmp-probe-$n.${round}b.txt"; } >>"$h/cmp-mismatch.txt"
     done
     echo "cmp_$query=$set,$order" >>"$r"
     call Search "string:" int32:640 int32:300 >/dev/null
@@ -1059,13 +1072,25 @@ echo "u_input=$(prop IsOpen),$(prop ShortcutsBlocked)" >>"$r"
 # /proc entry root's, as for any undumpable process.
 crash() { # PID
     echo "$1 at $(date +%s) logged=$(grep -c "tick-tock-no-core: pid $1 core limit 0, undumpable" "$h/app3.log") proc_owner=$(stat -c %u "/proc/$1/status" 2>/dev/null) me=$(id -u)" >>"$h/crashed.txt"
-    sleep 11; dbus-send --session --print-reply --dest=org.ticktock.Home /Home org.ticktock.Home.CrashForTest >>"$h/crash.log" 2>&1 & }
+    sleep 11; date +%s.%N >"$h/crash-sent"; dbus-send --session --print-reply --dest=org.ticktock.Home /Home org.ticktock.Home.CrashForTest >>"$h/crash.log" 2>&1 & }
+# Seconds since the last crash was sent: how long a restart took to own
+# org.ticktock.Home again (Phase 7.2: back within 5 s).
+since() { awk -v now="$(date +%s.%N)" '{ printf "%.1f", now - $1 }' "$h/crash-sent" 2>/dev/null; }
 echo "note: the next \"Segmentation fault\" line is this test's own CrashForTest, to see KCrash restart the app" >&2
 crash "$app_pid"
 new=""
 for i in $(seq 1 60); do new=$(owner); [ -n "$new" ] && [ "$new" != "$app_pid" ] && break; new=""; sleep 0.25; done
+back="$([ -n "$new" ] && since)"
 sleep 1
 echo "u_restarted=$([ -n "$new" ] && echo yes || echo no),$(prop IsOpen),$(prop ShortcutsBlocked)" >>"$r"
+# One real action on the restarted app (Phase 7.2): Meta opens the home pie at
+# the pointer, and Esc closes it.
+if [ -n "$new" ]; then
+    meta_at 700 300
+    after="$(prop IsOpen),$(prop LastSummon)"
+    "$TT_FAKE" key 1 sleep 600
+    echo "u_after=$after,$(prop IsOpen)" >>"$r"
+fi
 step 15
 # 15. A crash loop stays down (Phase 7.2): KCrash restarts the app, and the
 # restarted run records its start in $XDG_RUNTIME_DIR/tick-tock/*.crashes; at the
@@ -1079,10 +1104,12 @@ for n in 2 3 4; do
     nxt=""
     for i in $(seq 1 80); do nxt=$(owner); [ -n "$nxt" ] && [ "$nxt" != "$cur" ] && break; nxt=""; sleep 0.25; done
     loop="$loop${loop:+,}$([ -n "$nxt" ] && echo up || echo down)"
+    [ -n "$nxt" ] && back="$back,$(since)"
     cur="$nxt"
 done
 sleep 1
 echo "u_loop=$loop,$(grep -c . "$XDG_RUNTIME_DIR/tick-tock/tick-tock-home.crashes" 2>/dev/null)" >>"$r"
+echo "u_back=$back" >>"$r"
 [ -n "$cur" ] && kill -TERM "$cur" 2>/dev/null
 
 # The trap kills what is left by pid (the stand-in outlives the session's bus).
@@ -1326,6 +1353,10 @@ if [ "${TICKTOCK_EXPECT_KCRASH:-0}" = 1 ]; then
     check 'v_crashes=4,' "step 14 did not crash tick-tock-home 4 times (once, then each of 3 restarts)"
     check 'u_restarted=yes,.*false,.*false$' "tick-tock-home was not restarted after a crash with global shortcuts unblocked"
     check 'u_loop=up,up,down,3$' "a crash loop did not stay down after 3 restarts within 60 s (or a restart was missing)"
+    check 'u_after=boolean true,700,300,boolean false$' "the restarted tick-tock-home did not open the home pie on Meta and close it on Esc"
+    u_back=$(sed -n 's/^u_back=//p' "$home/result")
+    echo "$u_back" | awk -F, '{ if (NF != 3) exit 1; for (i = 1; i <= NF; i++) if ($i == "" || $i + 0 > 5) exit 1 }' ||
+        { echo "FAIL: a restart after a crash took more than 5 s or did not come (u_back=$u_back, seconds per restart)"; ok=0; }
 fi
 if [ "${TICKTOCK_EXPECT_RECENT:-0}" = 1 ]; then
     check 'n_recent=app:org.ticktock.Harbormaster$' "Recent does not hold the app launched before"
