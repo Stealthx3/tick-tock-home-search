@@ -84,3 +84,24 @@ Re-checked against main: the rows above now read matches, fixed or decided, exce
 - Home and context swap: the 90 ms fold of slices into the hub (pie engine and context pies).
 
 No live screenshot walk was repeated for this close-out; the fixed rows rest on the unit and end-to-end tests (`morphAndPreAim`, e2e search steps).
+
+## Close-out, second pass (2026-12-11, Phase 7.5 after the audit)
+
+The rows the 2026-12-06 audit (home-search.md, live-walk.md) and its fix pass touched, checked against today's main (`SearchOverlay.qml`, `searchcontroller.cpp`, `search.cpp`) and its tests. The "Search, pp. 59–63" list above was written before that day's overlay work ("the list panel from the plates") landed; its rows are marked here too.
+
+| Row | Result | What |
+|---|---|---|
+| p. 59, typing swaps the pie (the field) | fixed (#76) | A long query keeps its end in sight left of the hub button and the chip keeps its place (HS-05); panel, field and rows on whole pixels (HS-07). `longQueryAndHubButton`, `platesFitTheScreen`. |
+| Look 5, the hub button is a dotted ring | fixed (#76) | Ten round anti-aliased dots on whole pixels (HS-06); was square dashes. |
+| Look 1 to 4, one panel, the replaced pie's dotted outline, "Best match" heading, small spaced capitals, "Home pie" | matches | Built 2026-12-04, unchanged by the fix pass. |
+| Behaviour 7, the web row always there and last | matches, one limit | Offered last even when no runner offers it, but never alone (Enter before anything answered must not open the browser). With no address for the query it keeps the overlay open (HS-12, #76, #87). |
+| Results 9 to 11, row subtitles, "= 94" and "Also", "Open" first with icons | matches | Built 2026-12-04. A result whose icon the theme lacks shows its source's generic icon (HS-20, #76). |
+| Results 12 and Behaviour 8 (context), the chip and the target's group | matches | Chip outlined in the accent colour after the query; the target's group is titled with its name (`targetChip`). The chip has a role and name (HS-04, #69; `accessibleChipAndActions`). |
+| p. 63, row actions and back | matches, fixed (#76) | Holding Backspace stops at an empty field instead of throwing the overlay away (HS-19). Ctrl+V, Ctrl+Backspace and Ctrl+A edit the field (HS-17, #88, decided by the maintainer). |
+| Rows and the pointer | fixed (#76) | The row under the pointer is outlined before a click (HS-09); not on the plates. |
+| Conflict: size (rule 2.44, shell#58) | decided (#89) | HS-08, the maintainer: a fan's or corner's panel is as large as the full pie. |
+| Motion 13 and 14, the morph and the 60 ms pre-aim | matches | `morphAndPreAim`. |
+| Motion: home and context swap, slices fold into the hub (90 ms) | fixed (#82), home's half | F-04: choosing Context closes the home pie with the engine's Swap, so the slices fold into the hub and the disc stays while the context pie opens. The context pie opening in place is tick-tock-context-pies'. |
+| desktop-1, Power actions and category rings without a published icon | still differs | Themes' to draw (tick-tock-themes); the plate's slice order stays with the integration session. |
+
+Nothing here was settled in code against the artbook. No live screenshot walk was repeated: the rows rest on the unit tests named above and the end-to-end test.

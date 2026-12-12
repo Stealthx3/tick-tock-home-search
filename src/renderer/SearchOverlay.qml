@@ -398,6 +398,7 @@ FocusScope {
                 antialiasing: true
                 Accessible.role: Accessible.StaticText
                 Accessible.name: qsTr("Searching in %1").arg(overlay.controller.chip)
+                Accessible.ignored: !visible // no target, no chip
                 visible: overlay.controller.chip.length > 0
                 height: overlay.buttonHeight
                 width: chipText.implicitWidth + 20 * overlay.plateScale
@@ -542,6 +543,7 @@ FocusScope {
                           Text {
                               Accessible.role: Accessible.Heading
                               Accessible.name: text
+                              Accessible.ignored: !visible // only a group's first row has one
                               visible: text.length > 0
                               width: parent.width
                               height: overlay.headerHeight
