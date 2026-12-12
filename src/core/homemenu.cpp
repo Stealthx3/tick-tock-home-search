@@ -331,6 +331,33 @@ void arrange(std::vector<MenuItem> &slices, const HomeEnvironment &env)
 
 AppGroup appGroupOf(const App &app)
 {
+    // Filed in KDE's menu: its top-level folder decides (the folder names of
+    // Plasma's plasma-applications.menu; the rings are the decision log's).
+    if (!app.menuFolder.empty()) {
+        static const std::map<std::string, AppGroup> byFolder = {
+            {"internet", AppGroup::Internet},
+            {"office", AppGroup::Office},
+            {"education", AppGroup::Office},
+            {"science", AppGroup::Office},
+            {"multimedia", AppGroup::Media},
+            {"graphics", AppGroup::Media},
+            {"games", AppGroup::Games},
+            {"settingsmenu", AppGroup::None}, // the Settings slice has them (LW-54)
+            {"settings", AppGroup::None},
+            {"development", AppGroup::Tools},
+            {"system", AppGroup::Tools},
+            {"utilities", AppGroup::Tools},
+            {"help", AppGroup::Tools},
+        };
+        std::string folder;
+        for (const char c : app.menuFolder) {
+            folder += char(std::tolower(static_cast<unsigned char>(c)));
+        }
+        if (auto it = byFolder.find(folder); it != byFolder.end()) {
+            return it->second;
+        }
+        // A folder of the person's own (kmenuedit): by the app's categories.
+    }
     // The desktop entry's main category: the first of the freedesktop.org
     // main categories it lists (Menu specification, appendix A). Additional
     // categories (TextEditor, WebBrowser, ...) do not count.

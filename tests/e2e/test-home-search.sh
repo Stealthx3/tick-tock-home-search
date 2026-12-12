@@ -252,6 +252,8 @@ meta_at 500 400
 # real failure on a slow machine).
 echo "a_retry=$META_RETRIES" >>"$r"
 echo "a_summon=$(prop LastSummon)" >>"$r"
+# Apps comes from KDE's menu, as Plasma's launcher (src/host/homeapp/kdemenu.h).
+echo "a_apps=$(grep -o "Apps: [0-9]* apps from [A-Za-z']*" "$h/app.log" | tail -1)" >>"$r"
 # Where the first pie after start is drawn, not only where it was asked for:
 # a whole pie centred on the pointer (on the Dell, the first one opened in the
 # top-right corner).
@@ -1125,6 +1127,7 @@ cap=780
 session_start=$(date +%s)
 TT_DESCRIPTOR="$(cd "$(dirname "$0")/../.." && pwd)/src/host/homeapp/home.json" TT_GDB="${TICKTOCK_GDB:-}" TT_WAYLAND_DEBUG="${TICKTOCK_WAYLAND_DEBUG:-0}" TT_HOME="$home" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_MATRIX="$MATRIX" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" TT_PROBE="$PROBE" TT_FAKEWINDOWS="$FAKEWINDOWS" TT_NOCORE="$NOCORE" \
 XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache" XDG_RUNTIME_DIR="$home/runtime" \
+XDG_CURRENT_DESKTOP=KDE \
 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 \
     setsid sh -c 'echo $$ >"$0"; exec "$@"' "$group" timeout "$cap" dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
     --exit-with-session "$home/session.sh" >"$home/kwin.log" 2>&1
@@ -1182,6 +1185,7 @@ ok=1
 [ "$session_rc" = 124 ] && { echo "FAIL: the nested session reached its $cap s cap and was stopped; the steps after that did not run"; ok=0; }
 check() { grep -q "^$1" "$home/result" 2>/dev/null || { echo "FAIL: $2"; ok=0; }; }
 check 'a_summon=500,400$' "Meta did not open the home pie at the pointer (500,400)"
+check "a_apps=Apps: [1-9][0-9]* apps from KDE's" "Apps did not come from KDE's application menu (plasma-applications.menu)"
 check 'z_left=0$' "processes of this run outlived it"
 check 'a_retry=0$' "the first Meta did not open the home pie without a retry"
 check 'g3_best=Favorites$' "the search did not find the Favorites ring (LW-57)"
