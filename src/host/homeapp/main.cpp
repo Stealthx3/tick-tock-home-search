@@ -179,6 +179,7 @@ class HomeHost : public QObject, protected QDBusContext
     Q_PROPERTY(QString HubDescription READ hubDescription)
     Q_PROPERTY(int Depth READ depth)
     Q_PROPERTY(QString Control READ control)
+    Q_PROPERTY(QString ReelMore READ reelMore)
     Q_PROPERTY(QString PieShape READ pieShape)
     Q_PROPERTY(QString Zoom READ zoom)
     Q_PROPERTY(QString Shortcuts READ shortcuts)
@@ -263,6 +264,23 @@ public:
     {
         QObject *controls = m_root->property("controls").value<QObject *>();
         return controls ? controls->property("activeType").toString() : QString();
+    }
+    /// Test hook: where the reel's More orbit is, global compositor
+    /// coordinates ("x y"); empty with no reel or no orbit up, "none" when
+    /// the controls have no More orbit.
+    QString reelMore() const
+    {
+        QObject *controls = m_root->property("controls").value<QObject *>();
+        if (!controls || controls->metaObject()->indexOfProperty("moreEnabled") < 0) {
+            return u"none"_s;
+        }
+        QObject *reel = controls->property("reel").value<QObject *>();
+        if (!reel || !reel->property("hasMore").toBool()) {
+            return QString();
+        }
+        const QPointF at = reel->property("moreCenter").toPointF();
+        const QRect screen = m_window->screen() ? m_window->screen()->geometry() : QRect();
+        return u"%1 %2"_s.arg(screen.x() + qRound(at.x())).arg(screen.y() + qRound(at.y()));
     }
     bool isOpen() const
     {

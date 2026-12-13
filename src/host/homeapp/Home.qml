@@ -150,6 +150,26 @@ Window {
     ControlHost {
         id: controls
         pie: pie
+        // The reel's More corner orbit (tick-tock-controls#76; the
+        // maintainer's decision of 2026-12-13): the context pie of the item at
+        // the marker. Set only where the controls have it, so an older build
+        // still loads this window.
+        Component.onCompleted: {
+            if ("moreEnabled" in controls) {
+                controls.moreEnabled = true
+            }
+        }
+    }
+    Connections {
+        target: controls
+        ignoreUnknownSignals: true // controls without the More orbit
+        // The app at the reel's marker, its app-icon pie at the orbit.
+        function onMoreRequested(menuIndex, at) {
+            const aimed = win.aimedApp()
+            if (aimed) {
+                win.appContextRequested(aimed.app, at.x, at.y)
+            }
+        }
     }
     PieView {
         anchors.fill: parent
