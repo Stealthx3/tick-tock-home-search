@@ -70,7 +70,8 @@ public Q_SLOTS:
         if (f.open(QIODevice::Append)) {
             f.write(QStringLiteral("ShowContextAt %1 %2 %3 home=%4\n").arg(x).arg(y).arg(input, home).toUtf8());
         }
-        return true;
+        // Nothing with a context pie at x = 300 and 301 (the Table's turn).
+        return x != 300 && x != 301;
     }
     // Nothing to reopen at x = 300.
     bool ReopenLast(int x, int y)
@@ -88,6 +89,31 @@ public Q_SLOTS:
             f.write(QStringLiteral("ShowAppActions %1 %2 %3\n").arg(app).arg(x).arg(y).toUtf8());
         }
         return true;
+    }
+
+private:
+    QString m_log;
+};
+
+// tick-tock-table's method in plasmashell (table#124): no Table at x = 301.
+class FakeTable : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.ticktock.Table")
+public:
+    explicit FakeTable(QString log)
+        : m_log(std::move(log))
+    {
+    }
+
+public Q_SLOTS:
+    bool ShowTablePieAt(int x, int y)
+    {
+        QFile f(m_log);
+        if (f.open(QIODevice::Append)) {
+            f.write(QStringLiteral("ShowTablePieAt %1 %2\n").arg(x).arg(y).toUtf8());
+        }
+        return x != 301;
     }
 
 private:
@@ -149,6 +175,16 @@ int main(int argc, char **argv)
     // owns org.ticktock.ActivePie (LW-74), until killed.
     if (app.arguments().value(1) == QLatin1String("--active-pie")) {
         return QDBusConnection::sessionBus().registerService(QStringLiteral("org.ticktock.ActivePie")) ? app.exec() : 1;
+    }
+    // `--table <log file>`: only stands in for tick-tock-table's method in
+    // plasmashell (table#124), until killed.
+    if (app.arguments().value(1) == QLatin1String("--table") && app.arguments().size() > 2) {
+        static FakeTable table(app.arguments().at(2));
+        auto bus = QDBusConnection::sessionBus();
+        return bus.registerObject(QStringLiteral("/org/ticktock/Table"), &table, QDBusConnection::ExportAllSlots)
+                && bus.registerService(QStringLiteral("org.kde.plasmashell"))
+            ? app.exec()
+            : 1;
     }
     if (app.arguments().size() < 2) {
         qCritical("usage: ticktock-home-fake-windows <log file>");

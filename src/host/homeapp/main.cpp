@@ -735,6 +735,28 @@ private:
             restartTimepiece();
         });
     }
+    /// Context over what gives no context pie: the pie a right-click at
+    /// `at` (global logical coordinates) gives on the Table, from
+    /// tick-tock-table in plasmashell (table#124): the Table pie on bare
+    /// wallpaper, a widget's pie on a widget. False when no Table is there,
+    /// a window covers the point or the overlay is up; then nothing opens,
+    /// as before, and the log says so.
+    void showTablePieAt(QPoint at)
+    {
+        QDBusMessage call = QDBusMessage::createMethodCall(u"org.kde.plasmashell"_s, u"/org/ticktock/Table"_s, u"org.ticktock.Table"_s, u"ShowTablePieAt"_s);
+        call << at.x() << at.y();
+        auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call, 3000), this);
+        connect(watcher, &QDBusPendingCallWatcher::finished, this, [at](QDBusPendingCallWatcher *w) {
+            const QDBusPendingReply<bool> reply = *w;
+            if (reply.isError() || !reply.value()) {
+                qInfo("tick-tock-home: Context: no Table pie at %d,%d either%s; nothing opens", at.x(), at.y(),
+                      reply.isError() ? qPrintable(u" ("_s + reply.error().message() + u')') : "");
+            } else {
+                qInfo("tick-tock-home: Context: the Table's pie at %d,%d", at.x(), at.y());
+            }
+            w->deleteLater();
+        });
+    }
     void showDesktop()
     {
         QDBusMessage call = QDBusMessage::createMethodCall(u"org.kde.KWin"_s, u"/KWin"_s, u"org.kde.KWin"_s, u"showDesktop"_s);
@@ -865,10 +887,12 @@ private Q_SLOTS:
                                                                u"ShowContextAt"_s);
             call << m_homePoint.x() << m_homePoint.y() << input;
             auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call, 3000), this);
-            connect(watcher, &QDBusPendingCallWatcher::finished, this, [](QDBusPendingCallWatcher *w) {
+            const QPoint at = m_homePoint;
+            connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, at](QDBusPendingCallWatcher *w) {
                 const QDBusPendingReply<bool> reply = *w;
                 if (reply.isError() || !reply.value()) {
                     qInfo("tick-tock-home: Context: no context pie there%s", reply.isError() ? qPrintable(u" ("_s + reply.error().message() + u')') : "");
+                    showTablePieAt(at);
                 }
                 w->deleteLater();
             });

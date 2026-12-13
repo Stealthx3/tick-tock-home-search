@@ -683,6 +683,25 @@ echo "k_action=$(prop LastAction),$(prop IsOpen)" >>"$r"
 sleep 0.5
 echo "k_call=$(grep '^ShowContextAt' "$h/overview.log")" >>"$r"
 echo "k_close=$(prop LastClose)" >>"$r"
+# Over nothing with a context pie (the stand-in has none at x = 300 and 301),
+# Context asks the Table for the pie a right-click there gives (table#124's
+# ShowTablePieAt); with no Table either (x = 301), nothing opens, logged.
+"$TT_FAKEWINDOWS" --table "$h/overview.log" >/dev/null 2>&1 &
+table_pid=$!
+pids="$pids $table_pid"
+for _ in $(seq 1 25); do
+    dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner \
+        string:org.kde.plasmashell 2>/dev/null | grep -q 'boolean true' && break
+    sleep 0.2
+done
+for x in 300 301; do
+    meta_at $x 400
+    click_on "$(slice_point Context)"
+    sleep 0.8
+done
+kill $table_pid 2>/dev/null
+echo "k_table=$(grep -c '^ShowContextAt 30[01] 400' "$h/overview.log"),$(grep '^ShowTablePieAt' "$h/overview.log" | tr '\n' '|')" >>"$r"
+echo "k_table_log=$(grep -c "Context: the Table's pie at 300,400" "$h/app.log"),$(grep -c 'no Table pie at 301,400 either' "$h/app.log")" >>"$r"
 
 aim() { for i in $(seq 1 10); do [ "$(prop AimedLabel)" = "$1" ] && return; "$TT_FAKE" key 106 sleep 250; done; }
 step 12a0
@@ -1235,6 +1254,8 @@ check 'w_back=1,boolean true$' "the home hub did not ask context pies to reopen"
 check 'w_gone=1$' "the hub led back again after ReopenLast refused"
 check 'k_action=home.context at=500,400 input=[a-z]*,boolean false$' "Context did not close the home pie and ask for the context pie at 500,400"
 check 'k_call=ShowContextAt 500 400 [a-z][a-z]* home=' "Context did not call org.ticktock.ContextPies ShowContextAt(500, 400, input)"
+check 'k_table=2,ShowTablePieAt 300 400|ShowTablePieAt 301 400|$' "Context over nothing with a context pie did not ask the Table for its pie there (ShowTablePieAt)"
+check 'k_table_log=1,1$' "Context did not log the Table's pie, or nothing at all, after the context pies had none"
 check 'k_close=swap$' "the home pie did not close with the Swap reason when Context opened (F-04)"
 check 'f_is=boolean true,boolean false$' "IsFavorite did not read the Favorites ring"
 check 'f_add=boolean true,boolean true,FavoriteApps=org.ticktock.Harbormaster,org.ticktock.Tidewatch,org.ticktock.game.Ash$' "SetFavorite did not add the app at the end of the ring in ticktockrc"
