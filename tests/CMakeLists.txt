@@ -31,6 +31,19 @@ if(TARGET tick-tock-home-apps)
         LINK_LIBRARIES tick-tock-home-apps Qt6::Test)
 endif()
 
+# The Favorites ring follows Plasma's launcher favorites, read from a fixture
+# activity database and statsrc (src/host/homeapp/plasmafavorites.h).
+if(TARGET tick-tock-home-favorites)
+    find_package(Qt6 ${QT_MIN_VERSION} QUIET COMPONENTS Sql)
+    ecm_add_test(plasmafavorites_test.cpp
+        TEST_NAME tick-tock-home-search.host.plasmafavorites
+        LINK_LIBRARIES tick-tock-home-favorites Qt6::Test)
+    if(TARGET Qt6::Sql)
+        target_link_libraries(tick-tock-home-search.host.plasmafavorites Qt6::Sql)
+        target_compile_definitions(tick-tock-home-search.host.plasmafavorites PRIVATE TICKTOCK_TEST_HAS_SQL)
+    endif()
+endif()
+
 # The renderer: the search controller on KRunner, offscreen.
 if(TICKTOCK_BUILD_RENDERER)
     find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Quick)

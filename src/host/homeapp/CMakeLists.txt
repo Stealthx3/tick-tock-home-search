@@ -20,6 +20,16 @@ add_library(tick-tock-home-apps STATIC kdemenu.cpp)
 target_include_directories(tick-tock-home-apps PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(tick-tock-home-apps PUBLIC KF6::Service Qt6::Gui TickTock::HomeSearchCore)
 
+# Plasma's launcher favorites (plasmafavorites.h), apart so a test can read
+# them from a fixture activity database and statsrc.
+add_library(tick-tock-home-favorites STATIC plasmafavorites.cpp)
+target_include_directories(tick-tock-home-favorites PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(tick-tock-home-favorites PUBLIC KF6::ConfigCore KF6::Service Qt6::DBus PRIVATE tick-tock-home-apps)
+if(TARGET Plasma::ActivitiesStats)
+    target_link_libraries(tick-tock-home-favorites PRIVATE Plasma::ActivitiesStats)
+    target_compile_definitions(tick-tock-home-favorites PRIVATE TICKTOCK_HOME_HAS_ACTIVITIES_STATS)
+endif()
+
 add_executable(tick-tock-home main.cpp shortcutowner.cpp)
 qt_add_resources(tick-tock-home home_qml
     PREFIX "/qt/qml/org/ticktock/homeapp"
@@ -28,7 +38,7 @@ target_link_libraries(tick-tock-home PRIVATE
     Qt6::Widgets Qt6::Quick Qt6::Qml Qt6::DBus
     KF6::ConfigCore KF6::Service KF6::KIOGui
     PW::KWorkspace LayerShellQt::Interface
-    TickTock::HomeSearchCore TickTock::CrashGuard tick-tock-home-settings tick-tock-home-apps)
+    TickTock::HomeSearchCore TickTock::CrashGuard tick-tock-home-settings tick-tock-home-apps tick-tock-home-favorites)
 if(TARGET KF6::Crash)
     target_link_libraries(tick-tock-home PRIVATE KF6::Crash)
     target_compile_definitions(tick-tock-home PRIVATE TICKTOCK_HOME_HAS_KCRASH)

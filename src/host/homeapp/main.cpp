@@ -25,6 +25,7 @@
 
 #include "homesettings.h"
 #include "kdemenu.h"
+#include "plasmafavorites.h"
 #include "settingsmigration.h"
 #include "shortcutowner.h"
 
@@ -37,6 +38,7 @@
 #include <KIO/OpenUrlJob>
 #include <KPluginMetaData>
 #include <KService>
+#include <KSharedConfig>
 #include <KSycoca>
 #include <LayerShellQt/Window>
 #include <sessionmanagement.h>
@@ -207,6 +209,13 @@ public:
         // the KWin script's Meta too: Meta then comes to this window as a
         // plain key, and is seen here (HS-18).
         m_window->installEventFilter(this);
+        // Plasma's launcher favorites changed (Kickoff's Add to Favorites, or
+        // SetFavorite here): FavoritesChanged when the ring's apps did.
+        for (const char *signal : {"ResourceLinkedToActivity", "ResourceUnlinkedFromActivity"}) {
+            QDBusConnection::sessionBus().connect(u"org.kde.ActivityManager"_s, u"/ActivityManager/Resources/Linking"_s,
+                                                  u"org.kde.ActivityManager.ResourcesLinking"_s, QString::fromLatin1(signal), this,
+                                                  SLOT(onFavoriteLinked(QString, QString, QString)));
+        }
     }
 
     bool eventFilter(QObject *watched, QEvent *event) override
@@ -454,11 +463,15 @@ public Q_SLOTS:
         return favoriteApps().contains(desktopId(app));
     }
 
-    /// Adds `app` at the end of the Favorites ring (`on`), or removes it;
-    /// stored in ticktockrc [Home] FavoriteApps, so the next home pie shows
-    /// it. Returns whether it is a favorite now. An empty id, or adding an
-    /// app that is not installed, is an error reply (InvalidArgs).
-    /// FavoritesChanged follows any change.
+    /// Adds `app` at the end of the Favorites ring (`on`), or removes it,
+    /// where the ring's apps come from (favorites()): Plasma's launcher
+    /// favorites, so Kickoff and the ring stay one list, or ticktockrc
+    /// [Home] FavoriteApps once the person has set Tick-Tock's own. Editing
+    /// the placeholder ring stores what it showed, edited, as Plasma's
+    /// favorites. Without kactivitymanagerd it goes to ticktockrc. Returns
+    /// whether it is a favorite now. An empty id, or adding an app that is
+    /// not installed, is an error reply (InvalidArgs). FavoritesChanged
+    /// follows any change.
     bool SetFavorite(const QString &app, bool on)
     {
         const QString id = desktopId(app);
@@ -466,23 +479,30 @@ public Q_SLOTS:
             sendErrorReply(QDBusError::InvalidArgs, u"no app id"_s);
             return false;
         }
-        QStringList apps = favoriteApps();
-        if (on == apps.contains(id)) {
+        const Favorites now = favorites();
+        if (on == now.apps.contains(id)) {
             return on;
         }
+        if (on && !KService::serviceByStorageId(id)) {
+            sendErrorReply(QDBusError::InvalidArgs, u"no app \"%1\""_s.arg(id));
+            return false;
+        }
+        QStringList apps = now.apps;
         if (on) {
-            if (!KService::serviceByStorageId(id)) {
-                sendErrorReply(QDBusError::InvalidArgs, u"no app \"%1\""_s.arg(id));
-                return false;
-            }
             apps.append(id);
         } else {
             apps.removeAll(id);
         }
-        HomeSettings *settings = HomeSettings::self();
-        settings->setFavoriteApps(apps);
-        settings->save();
-        qInfo("tick-tock-home: %s %s Favorites", qPrintable(id), on ? "added to" : "removed from");
+        const char *where = "ticktockrc";
+        if (now.source != Favorites::TickTock && plasmaFavoritesReadable() && setPlasmaFavorite(now, id, on, apps)) {
+            where = "Plasma's favorites";
+        } else {
+            HomeSettings *settings = HomeSettings::self();
+            settings->setFavoriteApps(apps);
+            settings->save();
+        }
+        qInfo("tick-tock-home: %s %s Favorites (%s)", qPrintable(id), on ? "added to" : "removed from", where);
+        m_favoritesNoted = apps;
         Q_EMIT FavoritesChanged(apps);
         return on;
     }
@@ -703,6 +723,23 @@ private:
     }
 
 private Q_SLOTS:
+    /// kactivitymanagerd linked or unlinked a resource: for the favorites
+    /// agent, FavoritesChanged when the ring's apps changed.
+    void onFavoriteLinked(const QString &agent, const QString &resource, const QString &activity)
+    {
+        Q_UNUSED(resource)
+        Q_UNUSED(activity)
+        if (agent != plasmaFavoritesAgent()) {
+            return;
+        }
+        const QStringList apps = favoriteApps();
+        if (apps != m_favoritesNoted) {
+            m_favoritesNoted = apps;
+            qInfo("tick-tock-home: Plasma's favorites changed: %lld in the Favorites ring", qlonglong(apps.size()));
+            Q_EMIT FavoritesChanged(apps);
+        }
+    }
+
     void onSummonRequested(const QString &kind, qreal x, qreal y, bool held, int mode)
     {
         if (kind != "home"_L1) {
@@ -952,21 +989,100 @@ private:
         return app;
     }
 
-    /// The Favorites ring's apps: ticktockrc [Home] FavoriteApps
-    /// (homesettings.kcfg), or while it is unset the placeholder list,
-    /// without the apps that are not installed.
-    QStringList favoriteApps() const
+    /// The Favorites ring's apps and where they come from.
+    struct Favorites {
+        enum Source { TickTock, Plasma, Placeholder };
+        QStringList apps; ///< Desktop ids, in the ring's order.
+        Source source = Placeholder;
+        QStringList resources; ///< Plasma's favorites as stored, in order (Plasma).
+        QString client; ///< The launcher whose saved order was used (Plasma).
+        QString activity; ///< kactivitymanagerd's current activity.
+    };
+
+    /// The Favorites ring's apps, read live: ticktockrc [Home] FavoriteApps
+    /// once the person has set it (homesettings.kcfg); otherwise Plasma's
+    /// launcher favorites, in the launcher's order (plasmafavorites.h);
+    /// with none of those installed, the placeholder list's installed apps.
+    Favorites favorites() const
     {
+        Favorites out;
         HomeSettings *settings = HomeSettings::self();
         settings->load();
-        const bool chosen = !settings->findItem(u"FavoriteApps"_s)->isDefault();
-        QStringList out;
+        if (!settings->findItem(u"FavoriteApps"_s)->isDefault()) {
+            out.source = Favorites::TickTock;
+            out.apps = settings->favoriteApps();
+            return out;
+        }
+        if (plasmaFavoritesReadable()) {
+            out.activity = currentActivity();
+            const QStringList linked = linkedFavoriteResources(out.activity);
+            if (!linked.isEmpty()) {
+                const KSharedConfigPtr statsrc = KSharedConfig::openConfig(u"kactivitymanagerd-statsrc"_s);
+                statsrc->reparseConfiguration();
+                out.resources = orderFavorites(linked, favoritesOrderings(*statsrc, out.activity), &out.client);
+                out.apps = favoriteAppIds(out.resources);
+                if (!out.apps.isEmpty()) {
+                    out.source = Favorites::Plasma;
+                    return out;
+                }
+            }
+        }
+        out.source = Favorites::Placeholder;
         for (const QString &id : settings->favoriteApps()) {
-            if (chosen || KService::serviceByStorageId(id)) {
-                out << id;
+            if (KService::serviceByStorageId(id)) {
+                out.apps << id;
             }
         }
         return out;
+    }
+
+    QStringList favoriteApps() const
+    {
+        return favorites().apps;
+    }
+
+    /// SetFavorite into Plasma's favorites: links or unlinks through
+    /// kactivitymanagerd and saves the order as the launchers do. The
+    /// placeholder ring becomes Plasma's favorites as `apps` lists them.
+    /// False (nothing changed) when kactivitymanagerd does not answer.
+    bool setPlasmaFavorite(const Favorites &now, const QString &id, bool on, const QStringList &apps)
+    {
+        QStringList resources = now.resources;
+        if (now.source == Favorites::Placeholder) {
+            resources.clear();
+            for (const QString &a : apps) {
+                if (!linkFavorite(favoriteResourceOf(a), true)) {
+                    if (resources.isEmpty()) {
+                        qWarning("tick-tock-home: kactivitymanagerd did not answer; Favorites go to ticktockrc");
+                        return false;
+                    }
+                    continue;
+                }
+                resources << favoriteResourceOf(a);
+            }
+        } else if (on) {
+            if (!linkFavorite(favoriteResourceOf(id), true)) {
+                qWarning("tick-tock-home: kactivitymanagerd did not answer; Favorites go to ticktockrc");
+                return false;
+            }
+            resources << favoriteResourceOf(id);
+        } else {
+            // Every stored favorite that is this app: "preferred://browser"
+            // too, when the app is the default browser.
+            for (const QString &r : now.resources) {
+                if (favoriteAppIds({r}).contains(id)) {
+                    if (!linkFavorite(r, false)) {
+                        qWarning("tick-tock-home: kactivitymanagerd did not answer; Favorites go to ticktockrc");
+                        return false;
+                    }
+                    resources.removeAll(r);
+                }
+            }
+        }
+        const KSharedConfigPtr statsrc = KSharedConfig::openConfig(u"kactivitymanagerd-statsrc"_s);
+        statsrc->reparseConfiguration();
+        saveFavoritesOrder(*statsrc, resources, now.activity, now.client);
+        return true;
     }
 
     /// Puts the hidden window on `screen` (none: where it is).
@@ -1014,9 +1130,11 @@ private:
         }
         noteApps(env.apps.size(), fromMenu);
 
-        for (const QString &id : favoriteApps()) {
+        const Favorites favs = favorites();
+        for (const QString &id : favs.apps) {
             env.favorites.push_back(id.toStdString());
         }
+        noteFavorites(favs);
 
         env.recentApps = recentApps(env.recentKnown);
         env.windowOverview = QDBusConnection::sessionBus().interface()
@@ -1071,6 +1189,22 @@ private:
     qsizetype m_appsNoted = -1;
     bool m_appsFromMenuNoted = false;
     bool m_sycocaAsked = false;
+    QStringList m_favoritesNoted; ///< The Favorites ring's apps last told (FavoritesChanged).
+    int m_favoritesSourceNoted = -1;
+
+    /// Logs where the Favorites ring's apps come from when that changes.
+    void noteFavorites(const Favorites &favs)
+    {
+        m_favoritesNoted = favs.apps;
+        if (favs.source == m_favoritesSourceNoted) {
+            return;
+        }
+        m_favoritesSourceNoted = favs.source;
+        const char *from = favs.source == Favorites::TickTock ? "ticktockrc [Home] FavoriteApps"
+            : favs.source == Favorites::Plasma                ? "Plasma's launcher favorites"
+                                                              : "the placeholder list (no Plasma favorites)";
+        qInfo("tick-tock-home: Favorites: %lld apps from %s", qlonglong(favs.apps.size()), from);
+    }
 
     /// Logs what Apps holds when it changes. With no app at all, KService's
     /// database is missing or empty (a first login under new XDG paths):

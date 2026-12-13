@@ -16,9 +16,10 @@ config, since its subgroups are named by the actions it took.
   <kcfgfile name="ticktockrc"/>
   <group name="Home">
     <entry name="FavoriteApps" type="StringList">
-      <label>The Favorites ring's apps, by desktop entry id, clockwise from the top.</label>
-      <!-- PLACEHOLDER: a new person's favorites, those of them installed
-           (docs/status.md, open point 6). -->
+      <label>The Favorites ring's apps, by desktop entry id, clockwise from the top. While unset, the ring follows Plasma's launcher favorites (Kickoff's).</label>
+      <!-- PLACEHOLDER: the favorites shown while this is unset and Plasma's
+           launcher has none, those of them installed (docs/status.md, open
+           point 6). -->
       <default>org.kde.dolphin,org.kde.konsole,firefox,org.kde.kate,systemsettings</default>
     </entry>
     <entry name="TypeToSearch" type="Bool">
