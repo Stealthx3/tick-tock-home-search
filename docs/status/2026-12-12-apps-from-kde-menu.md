@@ -10,11 +10,9 @@ Release 1 blocker from the maintainer's first Tick-Tock login with the .deb (pin
 
 ## On the cause at the maintainer's login
 
-- KService's database file is named from the data directories (`XDG_DATA_HOME`, `XDG_DATA_DIRS`) and the locale, not `XDG_CONFIG_DIRS`. A new `ksycoca6_en_…` in the Tick-Tock session means its data directories differ from Plasma's (Plasma's had the flatpak and snap exports).
+- KService's database file is named from the data directories (`XDG_DATA_HOME`, `XDG_DATA_DIRS`) and the locale, not `XDG_CONFIG_DIRS`. A new `ksycoca6_en_…` in the Tick-Tock session would mean its data directories differ from Plasma's. *Corrected later (branch `readme-rc`):* they do not. Both sessions start through SDDM's login shell, which reads `/etc/profile.d`, so the flatpak and snap exports reach both alike (tick-tock-shell; the Dell has no flatpak).
 - A 29 ms first build means no database was built in-process then: a file with that name existed and listed (almost) no app. Every query rechecks the file, so the one kbuildsycoca wrote at 12:42 should show at the next summon after it. The new log line says so either way.
-- Without the flatpak and snap exports in the session's `XDG_DATA_DIRS`, those apps are missing from Apps and from KRunner, and each first Tick-Tock login builds a database of its own. That is tick-tock-shell's session script.
 
 ## Open points
 
-- tick-tock-shell: the Tick-Tock session's `XDG_DATA_DIRS` should carry what Plasma's has (flatpak and snap exports).
 - Hand check: the first Tick-Tock login after an install. Apps holds what Kickoff holds; `journalctl --user -b | grep "tick-tock-home: Apps"` shows the count.
