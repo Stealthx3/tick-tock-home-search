@@ -132,6 +132,12 @@ if(TICKTOCK_HOME_HAS_HOST AND KWIN_WAYLAND_EXECUTABLE AND TICKTOCK_INPUT_MATRIX
     if(TARGET KF6::Crash)
         set_property(TEST tick-tock-home-search.e2e.home-search APPEND PROPERTY ENVIRONMENT TICKTOCK_EXPECT_KCRASH=1)
     endif()
+    # The pie on two outputs of different scale (1.0 and 1.25): on the
+    # output under the point, at its scale (tests/e2e/test-outputs.sh).
+    add_test(NAME tick-tock-home-search.e2e.outputs
+        COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/e2e/test-outputs.sh"
+            $<TARGET_FILE:tick-tock-home> "${_qml_path}" "${TICKTOCK_INPUT_MATRIX}" $<TARGET_FILE:ticktock-home-no-core>)
+    set_tests_properties(tick-tock-home-search.e2e.outputs PROPERTIES LABELS e2e TIMEOUT 240 SKIP_RETURN_CODE 77)
 else()
     message(STATUS "tick-tock-home-search: the end-to-end test needs the host layer, kwin_wayland, the org.ticktock.pieengine and org.ticktock.input QML modules and the input matrix; skipped")
 endif()

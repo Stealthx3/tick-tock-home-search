@@ -185,6 +185,7 @@ class HomeHost : public QObject, protected QDBusContext
     Q_PROPERTY(bool ShortcutsBlocked READ shortcutsBlocked)
     Q_PROPERTY(QString PieInput READ pieInput)
     Q_PROPERTY(QString LastClose READ lastClose)
+    Q_PROPERTY(QString Surface READ surface)
 
 public:
     HomeHost(QQuickWindow *window, QObject *root)
@@ -220,6 +221,13 @@ public:
 
     bool eventFilter(QObject *watched, QEvent *event) override
     {
+        if (watched == m_window && event->type() == QEvent::DevicePixelRatioChange) {
+            // The compositor's scale for the output the surface is on
+            // (wp_fractional_scale_v1's preferred scale) arrives after the
+            // surface is shown.
+            qInfo("tick-tock-home: the pie's surface is on %s, device pixel ratio %s", qPrintable(screenName()),
+                  qPrintable(QString::number(m_window->devicePixelRatio())));
+        }
         if (watched == m_window && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
             const auto *key = static_cast<QKeyEvent *>(event);
             const bool meta = key->key() == Qt::Key_Meta || key->key() == Qt::Key_Super_L || key->key() == Qt::Key_Super_R;
@@ -319,6 +327,16 @@ public:
     }
     /// Test hook: why the home pie last closed ("chosen", "cancelled",
     /// "dismissed", "swap").
+    /// Test hook: the output the pie's surface is on and its device pixel
+    /// ratio ("DP-2 1.25").
+    QString surface() const
+    {
+        return u"%1 %2"_s.arg(screenName()).arg(m_window->devicePixelRatio());
+    }
+    QString screenName() const
+    {
+        return m_window->screen() ? m_window->screen()->name() : u"none"_s;
+    }
     QString lastClose() const
     {
         return m_root->property("lastClose").toString();
@@ -754,7 +772,8 @@ private Q_SLOTS:
             m_window->hide();
             return;
         }
-        qInfo("tick-tock-home: home pie at %d,%d, %lld ms after Meta", qRound(x), qRound(y), m_clock.isValid() ? m_clock.elapsed() : -1);
+        qInfo("tick-tock-home: home pie at %d,%d, %lld ms after Meta, on %s (device pixel ratio %s)", qRound(x), qRound(y),
+              m_clock.isValid() ? m_clock.elapsed() : -1, qPrintable(screenName()), qPrintable(QString::number(m_window->devicePixelRatio())));
     }
 
     void run(const QStringList &path, const QString &type, const QVariantMap &args)
@@ -1085,12 +1104,24 @@ private:
         return true;
     }
 
-    /// Puts the hidden window on `screen` (none: where it is).
+    /// Puts the hidden window on `screen` (none: where it is), on a new
+    /// Wayland surface: a surface shown again on another output keeps the
+    /// scale it had (KWin sends no new fractional scale for it), so a pie
+    /// moved from a 1.25 output to a 1.0 one was drawn at 1.25 and scaled
+    /// down there, unevenly. The layer-shell settings stay on the QWindow.
+    /// The new surface takes its output from the window's geometry when it
+    /// is created (Qt picks the screen under it), so the geometry moves too,
+    /// and LayerShellQt is told the output where it can be (6.6 and later).
     void moveTo(QScreen *screen)
     {
         if (screen && m_window->screen() != screen) {
             m_window->hide();
+            m_window->destroy();
             m_window->setScreen(screen);
+            m_window->setGeometry(screen->geometry());
+#ifdef TICKTOCK_HOME_LAYERSHELL_SCREEN
+            LayerShellQt::Window::get(m_window)->setScreen(screen);
+#endif
         }
     }
 
