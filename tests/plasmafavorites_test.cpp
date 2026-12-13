@@ -11,6 +11,7 @@
 
 #include <KConfig>
 #include <KConfigGroup>
+#include <KService>
 #include <KSycoca>
 
 #include <QDir>
@@ -45,6 +46,13 @@ QByteArray app(const char *name, const char *extra = "")
     return QByteArray("[Desktop Entry]\nType=Application\nName=") + name + "\nExec=true\n" + extra;
 }
 
+// The default browser, the fixture's own: the test does not depend on
+// mimeapps.list or on which browser the machine has.
+KService::Ptr fixtureBrowser()
+{
+    return KService::serviceByStorageId(u"tt-browser.desktop"_s);
+}
+
 const QString Instance3 = u"org.kde.plasma.kickoff.favorites.instance-3"_s;
 const QString Instance7 = u"org.kde.plasma.kicker.favorites.instance-7"_s;
 const QString Activity = u"a1b2c3d4-0000-4000-8000-000000000001"_s;
@@ -67,6 +75,9 @@ public:
         qputenv("XDG_CONFIG_DIRS", (root + u"/xdg").toLocal8Bit());
         qputenv("XDG_CACHE_HOME", (root + u"/cache").toLocal8Bit());
         qputenv("XDG_CURRENT_DESKTOP", "KDE");
+        // The test's own applications.menu, whatever the environment selects
+        // (a Plasma session's plasma- prefix).
+        qunsetenv("XDG_MENU_PREFIX");
         qputenv("QT_QPA_PLATFORM", "offscreen");
     }
 
@@ -78,8 +89,13 @@ private Q_SLOTS:
         write(apps + u"tt-editor.desktop"_s, app("Editor"));
         write(apps + u"tt-browser.desktop"_s, app("Browser", "MimeType=x-scheme-handler/http;x-scheme-handler/https;\n"));
         write(apps + u"tt-files.desktop"_s, app("Files"));
-        write(dirs->path() + u"/config/mimeapps.list"_s, "[Default Applications]\nx-scheme-handler/http=tt-browser.desktop\n");
+        // A menu that holds every app: KService 6.24 (Ubuntu 26.04's, for
+        // Plasma 6.6 LTS) builds its app list through the XDG menu and,
+        // without one, found none of these (pins round 27).
+        write(dirs->path() + u"/xdg/menus/applications.menu"_s,
+              "<Menu>\n <Name>Applications</Name>\n <DefaultAppDirs/>\n <DefaultDirectoryDirs/>\n <Include><All/></Include>\n</Menu>\n");
         KSycoca::self()->ensureCacheValid();
+        QVERIFY2(KService::serviceByStorageId(u"tt-term.desktop"_s), "the fixture's apps are not in KService's database");
     }
 
     void cleanupTestCase()
@@ -160,8 +176,14 @@ private Q_SLOTS:
         // An action is its app; preferred://browser is the default http
         // handler; an app not installed and a document are left out; once each.
         QCOMPARE(favoriteAppIds({u"applications:tt-term.desktop?action=new"_s, u"preferred://browser"_s, u"applications:tt-gone.desktop"_s,
-                                 u"file:///tmp/notes.txt"_s, u"tt-editor.desktop"_s, u"applications:tt-term.desktop"_s}),
+                                 u"file:///tmp/notes.txt"_s, u"tt-editor.desktop"_s, u"applications:tt-term.desktop"_s},
+                                fixtureBrowser),
                  (QStringList{u"tt-term"_s, u"tt-browser"_s, u"tt-editor"_s}));
+        // No default browser: preferred://browser is left out.
+        QCOMPARE(favoriteAppIds({u"preferred://browser"_s, u"applications:tt-editor.desktop"_s}, [] {
+                     return KService::Ptr();
+                 }),
+                 QStringList{u"tt-editor"_s});
     }
 
     void savesTheOrderAsTheLaunchersDo()
@@ -245,7 +267,7 @@ private Q_SLOTS:
         KConfig statsrc(dirs->path() + u"/ring-rc"_s, KConfig::SimpleConfig);
         statsrc.group(u"Favorites-"_s + Instance3 + u"-global"_s)
             .writeEntry("ordering", QStringList{u"preferred://browser"_s, u"applications:tt-editor.desktop"_s, u"applications:tt-term.desktop"_s});
-        QCOMPARE(favoriteAppIds(orderFavorites(linkedFavoriteResources(Activity), favoritesOrderings(statsrc, Activity))),
+        QCOMPARE(favoriteAppIds(orderFavorites(linkedFavoriteResources(Activity), favoritesOrderings(statsrc, Activity)), fixtureBrowser),
                  (QStringList{u"tt-browser"_s, u"tt-editor"_s, u"tt-term"_s}));
 #endif
     }
