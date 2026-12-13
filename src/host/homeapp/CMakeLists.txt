@@ -39,6 +39,11 @@ target_link_libraries(tick-tock-home PRIVATE
     KF6::ConfigCore KF6::Service KF6::KIOGui
     PW::KWorkspace LayerShellQt::Interface
     TickTock::HomeSearchCore TickTock::CrashGuard tick-tock-home-settings tick-tock-home-apps tick-tock-home-favorites)
+# LayerShellQt 6.6 and later take the layer surface's output directly
+# (moveTo in main.cpp); before, it follows the window's screen.
+if(LayerShellQt_VERSION VERSION_GREATER_EQUAL 6.6)
+    target_compile_definitions(tick-tock-home PRIVATE TICKTOCK_HOME_LAYERSHELL_SCREEN)
+endif()
 if(TARGET KF6::Crash)
     target_link_libraries(tick-tock-home PRIVATE KF6::Crash)
     target_compile_definitions(tick-tock-home PRIVATE TICKTOCK_HOME_HAS_KCRASH)
