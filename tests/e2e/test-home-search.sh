@@ -801,6 +801,8 @@ meta_at 500 400
 aim Apps; "$TT_FAKE" key 28 sleep 600
 aim Games; "$TT_FAKE" key 28 sleep 800
 echo "y_before=$(prop Control),$(prop Depth)" >>"$r"
+# The controls know the input in use (controls#78's per-input momentum).
+echo "y_input=$(prop ControlInput)" >>"$r"
 "$TT_FAKE" keydown 42 sleep 100 key 68 sleep 100 keyup 42 sleep 800
 echo "y_reel=$(prop Control),$(grep -c '^ShowAppActions org.ticktock.game.Ash' "$h/overview.log")" >>"$r"
 # The reel's More corner orbit (controls#76): a click on it asks for the
@@ -1269,6 +1271,7 @@ check 'w_call=ShowAppActions org.ticktock.game.Ironwood 500 400$' "Shift+F10 on 
 check 'w_return=boolean true,boolean true,ironw,boolean false$' "ReturnToSearch did not bring back the search for the app pie's row once (LW-56)"
 check 'y_fav=org.ticktock.Harbormaster [0-9]* [0-9]*,app.actions app=org.ticktock.Harbormaster,' "a right-click on Favorites' Harbormaster did not ask for its app-icon pie"
 check 'y_reel=reel,1$' "Shift+F10 on the Games reel did not ask for the app-icon pie of the item at its marker"
+grep -q '^y_input=none$' "$home/result" || check 'y_input=keyboard$' "the controls were not told the input in use (the keyboard, for the reel opened from it)"
 # The orbit's point, one call, for a game at that point; "none" only with controls older than #76.
 if grep -q '^y_more=none$' "$home/result"; then
     echo "note: these controls have no reel More orbit (tick-tock-controls#76); not checked"

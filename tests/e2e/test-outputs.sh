@@ -9,14 +9,21 @@
 # on the output under the point, at that output's scale: device pixel ratio 1
 # on the first, 1.25 (wp_fractional_scale_v1's 150) on the second, and 1 again
 # back on the first (a surface reused across outputs kept 1.25 there and was
-# scaled down, unevenly).
+# scaled down, unevenly). The first pie after start, on the 1.25 output, opens
+# at 1.25 (it no longer draws at the whole-number scale 2 first), and after the
+# output's scale changes to 1.5 the pie there is at 1.5.
 #
-# Usage: test-outputs.sh <tick-tock-home> <qml import path> <matrix> <no-core library>
+# Context on the 1.25 output sends the global logical point: to the context
+# pies, and, where they have nothing, to the Table (ShowTablePieAt), both
+# stood in for by ticktock-home-fake-windows. The layout is the maintainer's
+# workstation's: the 1.0 output at 0,72, the 1.25 one at 1920,0.
+#
+# Usage: test-outputs.sh <tick-tock-home> <qml import path> <matrix> <no-core library> <fake windows>
 # TICKTOCK_TEST_KEEP=<dir> keeps the logs there. Exit 77 (skipped) when
 # kscreen-doctor is missing or cannot set the scales.
 set -u
 export LANG=C.UTF-8 LC_ALL=C.UTF-8 XDG_MENU_PREFIX=plasma-
-APP="$1"; QMLPATH="$2"; MATRIX="$3"; NOCORE="$4"
+APP="$1"; QMLPATH="$2"; MATRIX="$3"; NOCORE="$4"; FAKEWINDOWS="$5"
 command -v kscreen-doctor >/dev/null 2>&1 || { echo "SKIP: kscreen-doctor is not installed"; exit 77; }
 if [ -n "${TICKTOCK_TEST_KEEP:-}" ]; then
     home="$TICKTOCK_TEST_KEEP"; rm -rf "$home"; mkdir -p "$home"
@@ -40,7 +47,7 @@ trap 'kill $pids 2>/dev/null' EXIT
 export QT_QPA_PLATFORM=wayland
 dbus-update-activation-environment WAYLAND_DISPLAY QT_QPA_PLATFORM XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME 2>/dev/null
 h="$TT_HOME"; r="$h/result"
-kscreen-doctor output.Virtual-0.scale.1 output.Virtual-0.position.0,72 output.Virtual-1.scale.1.25 output.Virtual-1.position.1600,0 >"$h/kscreen.log" 2>&1
+kscreen-doctor output.Virtual-0.scale.1 output.Virtual-0.position.0,72 output.Virtual-1.scale.1.25 output.Virtual-1.position.1920,0 >"$h/kscreen.log" 2>&1
 sleep 2
 kscreen-doctor -o 2>&1 | sed 's/\x1b\[[0-9;]*m//g' >"$h/outputs.txt"
 grep -q "Scale: 1.25" "$h/outputs.txt" && echo "scales=set" >>"$r" || { echo "scales=not-set" >>"$r"; exit 0; }
@@ -49,6 +56,12 @@ prop() {
         string:org.ticktock.Home "string:$1" 2>/dev/null | sed 's/^ *variant *//; s/^ *//; s/ *$//'
 }
 summon() { dbus-send --session --print-reply --dest=org.ticktock.Home /Home org.ticktock.Home.SummonAt int32:$1 int32:$2 >/dev/null 2>&1; }
+activate() { dbus-send --session --print-reply --dest=org.ticktock.Home /Home org.ticktock.Home.Activate "string:$1" >/dev/null 2>&1; }
+# The context pies (nothing at x = 2401) and the Table, stood in for.
+TT_FAKE_NO_CONTEXT_X=2401 "$TT_FAKEWINDOWS" "$h/calls.log" >"$h/fakewindows.log" 2>&1 &
+pids="$pids $!"
+"$TT_FAKEWINDOWS" --table "$h/calls.log" >/dev/null 2>&1 &
+pids="$pids $!"
 LD_PRELOAD="$TT_NOCORE" QML_IMPORT_PATH="$TT_QMLPATH" TICKTOCK_INPUT_MATRIX="$TT_MATRIX" TICKTOCK_HOME_DRY_RUN=1 QT_FORCE_STDERR_LOGGING=1 \
     "$TT_APP" >"$h/app.log" 2>&1 &
 pids="$pids $!"
@@ -59,7 +72,7 @@ for _ in $(seq 1 50); do
 done
 sleep 1
 # On each output from a closed pie: the surface's output and scale, once the
-# compositor's scale has arrived (up to 4 s), then closed again (Meta while
+# compositor's scale has arrived (up to 4 s; it should be there at once), then closed again (Meta while
 # open closes it) and its close motion over.
 step() {
     summon "$2" "$3"
@@ -69,19 +82,43 @@ step() {
     for _ in $(seq 1 12); do [ "$(prop IsOpen)" = "boolean false" ] && break; sleep 0.25; done
     sleep 1
 }
+# The first summon after start, on the 1.25 output: at its scale at once, not
+# polled (the first frame waits for the compositor's scale, showWindow()).
+summon 2400 500
+echo "start_second=$(prop Surface),$(prop IsOpen)" >>"$r"
+summon 2400 500
+for _ in $(seq 1 12); do [ "$(prop IsOpen)" = "boolean false" ] && break; sleep 0.25; done
+sleep 1
 step first 700 500 "Virtual-0 1"
-step second 2200 500 "Virtual-1 1.25"
-step second_again 2200 500 "Virtual-1 1.25"
+step second 2400 500 "Virtual-1 1.25"
+step second_again 2400 500 "Virtual-1 1.25"
 step first_again 700 500 "Virtual-0 1"
-step second_last 2200 500 "Virtual-1 1.25"
+step second_last 2400 500 "Virtual-1 1.25"
+# Context from the home pie on the 1.25 output: over a window (the stand-in has
+# one at 2400) and over nothing (2401), the global logical point both times.
+for x in 2400 2401; do
+    summon $x 500
+    for _ in $(seq 1 16); do [ "$(prop IsOpen)" = "boolean true" ] && break; sleep 0.25; done
+    activate context
+    sleep 1.5
+    for _ in $(seq 1 12); do [ "$(prop IsOpen)" = "boolean false" ] && break; sleep 0.25; done
+    sleep 0.5
+done
+echo "ctx_window=$(grep -c '^ShowContextAt 2400 500 ' "$h/calls.log"),$(grep -c '^ShowTablePieAt 2400 ' "$h/calls.log")" >>"$r"
+echo "ctx_nothing=$(grep -c '^ShowContextAt 2401 500 ' "$h/calls.log"),$(grep -c '^ShowTablePieAt 2401 500$' "$h/calls.log")" >>"$r"
+# The 1.25 output becomes 1.5 while the app runs: the next pie there is at 1.5
+# (a surface made for the old scale would keep it).
+kscreen-doctor output.Virtual-1.scale.1.5 >>"$h/kscreen.log" 2>&1
+sleep 2
+step rescaled 2400 500 "Virtual-1 1.5"
 SESSION
 chmod +x "$home/session.sh"
 
-TT_HOME="$home" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_MATRIX="$MATRIX" TT_NOCORE="$NOCORE" \
+TT_HOME="$home" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_MATRIX="$MATRIX" TT_NOCORE="$NOCORE" TT_FAKEWINDOWS="$FAKEWINDOWS" \
 XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache" XDG_RUNTIME_DIR="$home/runtime" \
 XDG_CURRENT_DESKTOP=KDE KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 \
     setsid sh -c 'echo $$ >"$0"; exec "$@"' "$group" timeout 180 dbus-run-session -- kwin_wayland --virtual --output-count 2 \
-    --width 1600 --height 1200 --no-lockscreen --exit-with-session "$home/session.sh" >"$home/kwin.log" 2>&1
+    --width 1920 --height 1080 --no-lockscreen --exit-with-session "$home/session.sh" >"$home/kwin.log" 2>&1
 
 r="$home/result"
 cat "$r" 2>/dev/null
@@ -93,5 +130,12 @@ check 'second=boolean true,Virtual-1 1.25' "the pie on the 1.25 output is not th
 check 'second_again=boolean true,Virtual-1 1.25' "the pie summoned again on the 1.25 output is not there at 1.25"
 check 'first_again=boolean true,Virtual-0 1' "back on the 1.0 output the pie is not at device pixel ratio 1 (a surface kept the other output's scale)"
 check 'second_last=boolean true,Virtual-1 1.25' "the pie back on the 1.25 output is not there at 1.25"
-grep 'surface is on\|home pie at' "$home/app.log" 2>/dev/null | sed 's/^/app: /'
+check 'start_second=Virtual-1 1.25,boolean true' "the first pie after start, on the 1.25 output, was not at 1.25 when it opened"
+check 'ctx_window=1,0' "Context on the 1.25 output did not ask the context pies at the global point 2400,500 (or asked the Table over a window)"
+check 'ctx_nothing=1,1' "Context over nothing on the 1.25 output did not ask the context pies, then the Table, at the global point 2401,500"
+check 'rescaled=boolean true,Virtual-1 1.5' "after the output's scale changed to 1.5, the pie there was not at 1.5"
+# No pie opened before its output's scale was there (the summon's own line).
+grep 'home pie at' "$home/app.log" 2>/dev/null | grep -q 'on Virtual-1 (device pixel ratio 2)' && { echo "FAIL: a pie on the 1.25 output opened at the whole-number scale 2"; failed=1; }
+cat "$home/calls.log" 2>/dev/null | sed 's/^/call: /'
+grep 'surface is on\|home pie at\|Context:\|a new surface' "$home/app.log" 2>/dev/null | sed 's/^/app: /'
 [ "$failed" = 0 ] && echo "PASS" || { tail -20 "$home/app.log" 2>/dev/null; exit 1; }

@@ -36,6 +36,8 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSignalSpy>
+#include <QFont>
+#include <QFontMetricsF>
 #include <QTest>
 
 using namespace ticktock::homesearch;
@@ -904,6 +906,37 @@ private Q_SLOTS:
         }
         QCOMPARE(dots, 10);
         QMetaObject::invokeMethod(m_search, "reset");
+    }
+
+    // The caret sits on the end of the query, no gap after the last letter
+    // (the maintainer, on a 1.25 output): within 1 logical pixel of the
+    // text's advance, measured apart with the field's own font, for
+    // proportional text. Run again at QT_SCALE_FACTOR=1.25 (tests/CMakeLists.txt).
+    void caretAtTheEndOfTheText()
+    {
+        auto *overlay = m_root->property("overlay").value<QQuickItem *>();
+        for (const QString &query : {u"kon"_s, u"WWW"_s, u"iii"_s}) {
+            QMetaObject::invokeMethod(m_search, "start", Q_ARG(QString, query.left(1)), Q_ARG(QString, QString()), Q_ARG(QString, QString()));
+            for (const QChar c : query.mid(1)) {
+                key(Qt::Key(Qt::Key_A + (c.toLower().unicode() - u'a')), QString(c));
+            }
+            QCOMPARE(m_search->property("query").toString(), query);
+            QTRY_COMPARE(overlay->property("morph").toReal(), 1.0);
+            auto *field = overlay->findChild<QQuickItem *>(u"field"_s);
+            auto *shown = overlay->findChild<QQuickItem *>(u"queryText"_s);
+            auto *caret = overlay->findChild<QQuickItem *>(u"caret"_s);
+            QVERIFY(field && shown && caret);
+            QTRY_COMPARE(shown->property("text").toString(), query);
+            const qreal advance = QFontMetricsF(shown->property("font").value<QFont>()).horizontalAdvance(query);
+            const qreal textEnd = shown->mapToItem(field, QPointF(advance, 0)).x();
+            const qreal caretAt = caret->mapToItem(field, QPointF(0, 0)).x();
+            QVERIFY2(std::abs(caretAt - textEnd) <= 1.0,
+                     qPrintable(u"\"%1\": the caret at %2, the text ends at %3 (device pixel ratio %4)"_s.arg(query)
+                                    .arg(caretAt)
+                                    .arg(textEnd)
+                                    .arg(overlay->window() ? overlay->window()->devicePixelRatio() : 0.0)));
+            QMetaObject::invokeMethod(m_search, "reset");
+        }
     }
 
     // HS-10: an input method's text (a dead key, Compose, an IME) types

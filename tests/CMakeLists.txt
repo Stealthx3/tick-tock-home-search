@@ -58,6 +58,11 @@ if(TICKTOCK_BUILD_RENDERER)
     endif()
     set_tests_properties(tick-tock-home-search.renderer.overlay PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     add_dependencies(tick-tock-home-search.renderer.overlay TickTockHomeSearchQml)
+    # The caret on the text's end on a 1.25 output too (the maintainer's DP-2).
+    add_test(NAME tick-tock-home-search.renderer.caret-1.25
+        COMMAND tick-tock-home-search.renderer.overlay caretAtTheEndOfTheText)
+    set_tests_properties(tick-tock-home-search.renderer.caret-1.25 PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1.25")
     # A runner that answers in two bursts (HS-02), loaded by its file, never installed.
     add_library(ticktock_fakerunner MODULE fakerunner/fakerunner.cpp)
     target_link_libraries(ticktock_fakerunner PRIVATE KF6::Runner)
@@ -136,7 +141,8 @@ if(TICKTOCK_HOME_HAS_HOST AND KWIN_WAYLAND_EXECUTABLE AND TICKTOCK_INPUT_MATRIX
     # output under the point, at its scale (tests/e2e/test-outputs.sh).
     add_test(NAME tick-tock-home-search.e2e.outputs
         COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/e2e/test-outputs.sh"
-            $<TARGET_FILE:tick-tock-home> "${_qml_path}" "${TICKTOCK_INPUT_MATRIX}" $<TARGET_FILE:ticktock-home-no-core>)
+            $<TARGET_FILE:tick-tock-home> "${_qml_path}" "${TICKTOCK_INPUT_MATRIX}" $<TARGET_FILE:ticktock-home-no-core>
+            $<TARGET_FILE:ticktock-home-fake-windows>)
     set_tests_properties(tick-tock-home-search.e2e.outputs PROPERTIES LABELS e2e TIMEOUT 240 SKIP_RETURN_CODE 77)
 else()
     message(STATUS "tick-tock-home-search: the end-to-end test needs the host layer, kwin_wayland, the org.ticktock.pieengine and org.ticktock.input QML modules and the input matrix; skipped")
