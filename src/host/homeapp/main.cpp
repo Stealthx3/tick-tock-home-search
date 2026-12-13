@@ -69,6 +69,7 @@
 #include <QDBusServiceWatcher>
 #include <QDBusVariant>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <optional>
 #include <QKeyEvent>
 #include <QApplication>
@@ -180,6 +181,7 @@ class HomeHost : public QObject, protected QDBusContext
     Q_PROPERTY(int Depth READ depth)
     Q_PROPERTY(QString Control READ control)
     Q_PROPERTY(QString ReelMore READ reelMore)
+    Q_PROPERTY(QString ControlInput READ controlInput)
     Q_PROPERTY(QString PieShape READ pieShape)
     Q_PROPERTY(QString Zoom READ zoom)
     Q_PROPERTY(QString Shortcuts READ shortcuts)
@@ -228,6 +230,9 @@ public:
             // surface is shown.
             qInfo("tick-tock-home: the pie's surface is on %s, device pixel ratio %s", qPrintable(screenName()),
                   qPrintable(QString::number(m_window->devicePixelRatio())));
+            if (m_scaleQuiet) {
+                m_scaleQuiet->start(); // showWindow() waits for the burst to end
+            }
         }
         if (watched == m_window && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
             const auto *key = static_cast<QKeyEvent *>(event);
@@ -264,6 +269,16 @@ public:
     {
         QObject *controls = m_root->property("controls").value<QObject *>();
         return controls ? controls->property("activeType").toString() : QString();
+    }
+    /// Test hook: the input the controls were told is in use; "none" when
+    /// the controls have no such property.
+    QString controlInput() const
+    {
+        QObject *controls = m_root->property("controls").value<QObject *>();
+        if (!controls || controls->metaObject()->indexOfProperty("input") < 0) {
+            return u"none"_s;
+        }
+        return controls->property("input").toString();
     }
     /// Test hook: where the reel's More orbit is, global compositor
     /// coordinates ("x y"); empty with no reel or no orbit up, "none" when
@@ -676,7 +691,7 @@ private:
         }
         m_clock.start();
         moveTo(QGuiApplication::screenAt(QPoint(x, y)));
-        m_window->show();
+        showWindow();
         m_window->requestActivate();
         const QRect screen = m_window->screen() ? m_window->screen()->geometry() : QRect();
         const qreal lx = x - screen.x();
@@ -745,6 +760,7 @@ private:
     {
         QDBusMessage call = QDBusMessage::createMethodCall(u"org.kde.plasmashell"_s, u"/org/ticktock/Table"_s, u"org.ticktock.Table"_s, u"ShowTablePieAt"_s);
         call << at.x() << at.y();
+        qInfo("tick-tock-home: Context: asking the Table for its pie at %d,%d (global logical)", at.x(), at.y());
         auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call, 3000), this);
         connect(watcher, &QDBusPendingCallWatcher::finished, this, [at](QDBusPendingCallWatcher *w) {
             const QDBusPendingReply<bool> reply = *w;
@@ -812,8 +828,10 @@ private Q_SLOTS:
             m_window->hide();
             return;
         }
-        qInfo("tick-tock-home: home pie at %d,%d, %lld ms after Meta, on %s (device pixel ratio %s)", qRound(x), qRound(y),
-              m_clock.isValid() ? m_clock.elapsed() : -1, qPrintable(screenName()), qPrintable(QString::number(m_window->devicePixelRatio())));
+        // x, y are on the pie's output; the global point is the summon's.
+        qInfo("tick-tock-home: home pie at %d,%d, %lld ms after Meta, on %s (device pixel ratio %s; global %d,%d)", qRound(x), qRound(y),
+              m_clock.isValid() ? m_clock.elapsed() : -1, qPrintable(screenName()), qPrintable(QString::number(m_window->devicePixelRatio())),
+              m_homePoint.x(), m_homePoint.y());
     }
 
     void run(const QStringList &path, const QString &type, const QVariantMap &args)
@@ -886,6 +904,8 @@ private Q_SLOTS:
             QDBusMessage call = QDBusMessage::createMethodCall(u"org.ticktock.ContextPies"_s, u"/ContextPies"_s, u"org.ticktock.ContextPies"_s,
                                                                u"ShowContextAt"_s);
             call << m_homePoint.x() << m_homePoint.y() << input;
+            qInfo("tick-tock-home: Context: asking for the context pie at %d,%d (global logical, %s)", m_homePoint.x(), m_homePoint.y(),
+                  qPrintable(screenName()));
             auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call, 3000), this);
             const QPoint at = m_homePoint;
             connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, at](QDBusPendingCallWatcher *w) {
@@ -1020,7 +1040,7 @@ private:
         }
         m_clock.start();
         moveTo(target);
-        m_window->show();
+        showWindow();
         m_window->requestActivate();
         const QRect geometry = m_window->screen() ? m_window->screen()->geometry() : QRect();
         const qreal lx = x - geometry.x();
@@ -1154,9 +1174,12 @@ private:
     /// The new surface takes its output from the window's geometry when it
     /// is created (Qt picks the screen under it), so the geometry moves too,
     /// and LayerShellQt is told the output where it can be (6.6 and later).
+    /// A surface is also made anew on the same screen when that output's
+    /// geometry changed since (a new scale changes its logical size, and the
+    /// old surface would keep the old scale).
     void moveTo(QScreen *screen)
     {
-        if (screen && m_window->screen() != screen) {
+        if (screen && (m_window->screen() != screen || (m_window->handle() && screen->geometry() != m_surfaceGeometry))) {
             m_window->hide();
             m_window->destroy();
             m_window->setScreen(screen);
@@ -1165,6 +1188,43 @@ private:
             LayerShellQt::Window::get(m_window)->setScreen(screen);
 #endif
         }
+    }
+
+    /// Shows the window. A new surface on an output scaled above 1 is first
+    /// drawn at the output's whole-number scale (2 on a 1.25 output) until
+    /// the compositor's fractional scale arrives, about 100 ms later; the
+    /// first pie after start or after a move was drawn so and scaled down,
+    /// unevenly. So for a new surface there the pie waits for that scale:
+    /// until the device pixel ratio has stopped changing for 30 ms (KWin
+    /// sends 150, 120, 150 in a few ms), at most 250 ms. A surface already
+    /// shown there has its scale, and does not wait.
+    void showWindow()
+    {
+        const bool fresh = !m_window->handle();
+        m_window->show();
+        QScreen *screen = m_window->screen();
+        if (screen) {
+            m_surfaceGeometry = screen->geometry();
+        }
+        if (!fresh || !screen || screen->devicePixelRatio() <= 1.0) {
+            return;
+        }
+        QElapsedTimer waited;
+        waited.start();
+        QEventLoop loop;
+        QTimer quiet;
+        quiet.setSingleShot(true);
+        quiet.setInterval(30);
+        connect(&quiet, &QTimer::timeout, &loop, &QEventLoop::quit);
+        QTimer cap;
+        cap.setSingleShot(true);
+        connect(&cap, &QTimer::timeout, &loop, &QEventLoop::quit);
+        cap.start(250);
+        m_scaleQuiet = &quiet;
+        loop.exec(QEventLoop::ExcludeUserInputEvents);
+        m_scaleQuiet = nullptr;
+        qInfo("tick-tock-home: a new surface on %s: waited %lld ms for the output's scale, device pixel ratio %s", qPrintable(screenName()),
+              waited.elapsed(), qPrintable(QString::number(m_window->devicePixelRatio())));
     }
 
     // The home menu as every way in shows it: arranged by the person's full
@@ -1262,6 +1322,8 @@ private:
     qsizetype m_appsNoted = -1;
     bool m_appsFromMenuNoted = false;
     bool m_sycocaAsked = false;
+    QRect m_surfaceGeometry; ///< The output's geometry when the pie's surface was last shown (moveTo).
+    QTimer *m_scaleQuiet = nullptr; ///< While showWindow() waits for the output's scale.
     QStringList m_favoritesNoted; ///< The Favorites ring's apps last told (FavoritesChanged).
     int m_favoritesSourceNoted = -1;
 

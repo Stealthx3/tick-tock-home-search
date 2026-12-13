@@ -352,44 +352,54 @@ FocusScope {
                     }
                 }
             }
-            Text {
-                id: queryText
-                objectName: "queryText"
-                // A long query keeps its end in sight, left of the hub button,
-                // and the chip keeps its place (HS-05).
-                readonly property real room: field.width - queryRow.anchors.leftMargin - glyph.width - caret.width
-                    - (chip.visible ? chip.width + queryRow.spacing : 0) - 2 * queryRow.spacing
-                    - hubButton.width - hubButton.anchors.rightMargin - overlay.margin
-                width: Math.min(implicitWidth, Math.max(0, room))
-                elide: Text.ElideLeft
-                // What an input method is composing shows after the query.
-                text: overlay.controller.query + imeSink.preeditText
-                color: themePalette.text
-                font.pixelSize: overlay.queryTextSize
-                anchors.verticalCenter: parent.verticalCenter
-                // Ctrl+A selected the whole query (HS-17): the next key replaces it.
-                Rectangle {
-                    objectName: "querySelection"
-                    z: -1
-                    anchors.fill: parent
-                    antialiasing: true
-                    radius: 3
-                    visible: overlay.controller.allSelected
-                    color: Qt.alpha(themePalette.highlight, 0.4)
+            // The query and its caret, the caret on the text's end.
+            Item {
+                id: queryBox
+                width: queryText.width + caret.width
+                height: parent.height
+                Text {
+                    id: queryText
+                    objectName: "queryText"
+                    // A long query keeps its end in sight, left of the hub button,
+                    // and the chip keeps its place (HS-05).
+                    readonly property real room: field.width - queryRow.anchors.leftMargin - glyph.width - caret.width
+                        - (chip.visible ? chip.width + queryRow.spacing : 0) - queryRow.spacing
+                        - hubButton.width - hubButton.anchors.rightMargin - overlay.margin
+                    width: Math.min(implicitWidth, Math.max(0, room))
+                    elide: Text.ElideLeft
+                    // What an input method is composing shows after the query.
+                    text: overlay.controller.query + imeSink.preeditText
+                    color: themePalette.text
+                    font.pixelSize: overlay.queryTextSize
+                    anchors.verticalCenter: parent.verticalCenter
+                    // Ctrl+A selected the whole query (HS-17): the next key replaces it.
+                    Rectangle {
+                        objectName: "querySelection"
+                        z: -1
+                        anchors.fill: parent
+                        antialiasing: true
+                        radius: 3
+                        visible: overlay.controller.allSelected
+                        color: Qt.alpha(themePalette.highlight, 0.4)
+                    }
                 }
-            }
-            Rectangle { // the caret
-                id: caret
-                objectName: "caret"
-                antialiasing: true
-                width: 2; height: overlay.queryTextSize * 1.2
-                color: themePalette.text
-                anchors.verticalCenter: parent.verticalCenter
-                SequentialAnimation on opacity {
-                    loops: Animation.Infinite
-                    running: overlay.controller.active && overlay.motionScale > 0
-                    NumberAnimation { to: 0; duration: 500 }
-                    NumberAnimation { to: 1; duration: 500 }
+                Rectangle { // the caret
+                    id: caret
+                    objectName: "caret"
+                    antialiasing: true
+                    width: 2; height: overlay.queryTextSize * 1.2
+                    color: themePalette.text
+                    anchors.verticalCenter: parent.verticalCenter
+                    // Right at the end of the drawn text (an elided query fills
+                    // the width), with no gap: it was the next item in the row,
+                    // the row's spacing after the last letter.
+                    x: Math.min(queryText.contentWidth, queryText.width)
+                    SequentialAnimation on opacity {
+                        loops: Animation.Infinite
+                        running: overlay.controller.active && overlay.motionScale > 0
+                        NumberAnimation { to: 0; duration: 500 }
+                        NumberAnimation { to: 1; duration: 500 }
+                    }
                 }
             }
             Rectangle { // the target's chip (rule 2.48); its size is not on the plates (PLACEHOLDER)

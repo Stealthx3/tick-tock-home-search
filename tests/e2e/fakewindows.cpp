@@ -70,8 +70,10 @@ public Q_SLOTS:
         if (f.open(QIODevice::Append)) {
             f.write(QStringLiteral("ShowContextAt %1 %2 %3 home=%4\n").arg(x).arg(y).arg(input, home).toUtf8());
         }
-        // Nothing with a context pie at x = 300 and 301 (the Table's turn).
-        return x != 300 && x != 301;
+        // Nothing with a context pie at x = 300 and 301 (the Table's turn),
+        // nor at the x values in TT_FAKE_NO_CONTEXT_X (comma-separated).
+        const QStringList none = qEnvironmentVariable("TT_FAKE_NO_CONTEXT_X").split(u',', Qt::SkipEmptyParts);
+        return x != 300 && x != 301 && !none.contains(QString::number(x));
     }
     // Nothing to reopen at x = 300.
     bool ReopenLast(int x, int y)

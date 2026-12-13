@@ -160,6 +160,15 @@ Window {
             }
         }
     }
+    // The input in use, for the controls' per-input behaviour (the reel's
+    // momentum threshold: mouse or touchpad 14 items/s, touch or pen 8;
+    // tick-tock-controls#78). Bound only where the controls have it.
+    Binding {
+        target: controls
+        property: "input"
+        value: pieInput.input
+        when: "input" in controls
+    }
     Connections {
         target: controls
         ignoreUnknownSignals: true // controls without the More orbit
