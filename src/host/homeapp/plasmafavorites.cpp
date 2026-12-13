@@ -184,14 +184,19 @@ QStringList orderFavorites(const QStringList &linked, const QList<FavoritesOrder
     return out;
 }
 
-QStringList favoriteAppIds(const QStringList &resources)
+KService::Ptr defaultBrowser()
+{
+    return KApplicationTrader::preferredService(u"x-scheme-handler/http"_s);
+}
+
+QStringList favoriteAppIds(const QStringList &resources, const std::function<KService::Ptr()> &browser)
 {
     QStringList out;
     for (const QString &resource : resources) {
         const QString r = normalizedFavorite(resource);
         KService::Ptr service;
         if (r.startsWith("preferred:"_L1)) {
-            service = KApplicationTrader::preferredService(u"x-scheme-handler/http"_s);
+            service = browser ? browser() : KService::Ptr();
         } else if (r.startsWith("applications:"_L1)) {
             QString id = r.mid(13);
             id = id.left(id.indexOf(u'?') >= 0 ? id.indexOf(u'?') : id.size());

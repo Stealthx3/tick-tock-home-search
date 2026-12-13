@@ -20,10 +20,13 @@
 #pragma once
 
 #include <KConfig>
+#include <KService>
 
 #include <QList>
 #include <QString>
 #include <QStringList>
+
+#include <functional>
 
 namespace ticktock::homesearch
 {
@@ -69,10 +72,15 @@ QList<FavoritesOrdering> favoritesOrderings(const KConfig &statsrc, const QStrin
 /// order's client (empty when none held any).
 QStringList orderFavorites(const QStringList &linked, const QList<FavoritesOrdering> &orderings, QString *client = nullptr);
 
+/// The default web browser, as Kickoff resolves "preferred://browser": the
+/// preferred handler of x-scheme-handler/http.
+KService::Ptr defaultBrowser();
+
 /// The installed apps' ids for `resources`, once each, in order:
 /// "applications:x.desktop" (an action's "?action=..." is its app), and
-/// "preferred://browser" as the default http handler, as Kickoff resolves it.
-QStringList favoriteAppIds(const QStringList &resources);
+/// "preferred://..." as `browser` gives it (defaultBrowser() unless a test
+/// passes its own).
+QStringList favoriteAppIds(const QStringList &resources, const std::function<KService::Ptr()> &browser = defaultBrowser);
 
 /// Saves `resources` as the order of `client` (when it is a launcher's) and of
 /// Tick-Tock's own, for `activity` and global, as Kickoff saves its order.
