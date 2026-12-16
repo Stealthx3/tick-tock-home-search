@@ -5,10 +5,11 @@
 # The first search after a login. tick-tock-home loads KRunner's plugins
 # shortly after its start, while nobody waits, all but KDE's unit converter:
 # that one asks the internet for currency rates when it loads, so it comes
-# with the first search that has a digit in it (SearchController::prepare()).
+# with the first search that has something to convert, a number and a unit's
+# first letter (SearchController::prepare()).
 # In a headless nested KWin, each time with a fresh app:
 #   - the plugins are there before any search, the converter is not;
-#   - a search without a digit finds its app and leaves the converter out;
+#   - a search for an app, and a sum, find it and leave the converter out;
 #   - "3 km in miles" and "5 usd in eur", typed as the very first search, and
 #     the latter handed over whole (Search on D-Bus), give their answers.
 # The saved currency rates are the test's own and new, so nothing here needs
@@ -93,7 +94,7 @@ echo "letters_converter=$(has unitconverter)" >>"$r"
 open
 "$TT_FAKE" type 5+6 sleep 300
 answer sum 11
-echo "digits_converter=$(has unitconverter)" >>"$r"
+echo "sum_converter=$(has unitconverter)" >>"$r"
 stop
 
 # As typed: 57 is the space bar.
@@ -101,6 +102,7 @@ start length
 open
 "$TT_FAKE" type 3 key 57 type km key 57 type in key 57 type miles sleep 300
 answer length '1\.86'
+echo "units_converter=$(has unitconverter)" >>"$r"
 stop
 start money
 open
@@ -128,14 +130,15 @@ check() { grep -qx "$1" "$r" 2>/dev/null || { echo "FAIL: $2"; failed=1; }; }
 check 'ended=1' "the session did not come to its end"
 check 'ready=1,yes,no' "before any search KRunner's plugins are not loaded, or the unit converter is"
 check 'letters=yes' "the first search did not find the app"
-check 'letters_converter=no' "a search without a digit loaded the unit converter"
-check 'sum=yes' "the first search with a digit did not find the sum"
-if grep -qx 'digits_converter=yes' "$r"; then
+check 'letters_converter=no' "a search for an app loaded the unit converter"
+check 'sum=yes' "5+6 did not give the sum"
+check 'sum_converter=no' "a sum loaded the unit converter"
+if grep -qx 'units_converter=yes' "$r"; then
     check 'length=yes' "\"3 km in miles\" as the first search gave no answer"
     check 'money=yes' "\"5 usd in eur\" as the first search gave no answer"
     check 'whole=yes' "\"5 usd in eur\" handed over whole gave no answer"
 elif find /usr -name unitconverter.so -path '*krunner*' 2>/dev/null | grep -q .; then
-    echo "FAIL: a search with a digit did not load the unit converter"; failed=1
+    echo "FAIL: \"3 km in miles\" did not load the unit converter"; failed=1
 else
     echo "note: KDE's unit converter is not installed here; its answers were not looked for"
 fi

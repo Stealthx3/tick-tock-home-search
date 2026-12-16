@@ -53,6 +53,19 @@ std::string s(const QString &q)
 {
     return q.toStdString();
 }
+/// Whether there could be something to convert: a number, and more than a
+/// sum, "5 k" but not "5" or "5+6". Wide on purpose: what it lets through
+/// only loads the converter, which then decides.
+bool couldConvert(const QString &query)
+{
+    static const QString ofSums = u" .,+-*/()=^%"_s;
+    bool number = false, more = false;
+    for (const QChar c : query) {
+        number = number || c.isNumber();
+        more = more || !(c.isNumber() || ofSums.contains(c));
+    }
+    return number && more;
+}
 constexpr Qt::KeyboardModifiers quickSelectModifiers = Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier;
 
 /// The apps that open every one of `urls`, in the system's preference order
@@ -295,9 +308,7 @@ void SearchController::runQuery()
 {
     ensureModel();
     const QString query = q(m_session.query());
-    if (std::any_of(query.cbegin(), query.cend(), [](QChar c) {
-            return c.isNumber();
-        })) {
+    if (couldConvert(query)) {
         allowConverter();
     }
     m_model->setQueryString(query);

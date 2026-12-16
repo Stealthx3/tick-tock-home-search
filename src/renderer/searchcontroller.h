@@ -108,8 +108,8 @@ public:
     /// wait for them (115 ms on the Dell, 6 ms after this). For the host, at
     /// a moment when nobody waits. All but the unit converter: it asks the
     /// internet for currency rates when it loads, so it comes with the first
-    /// search that has a digit in it, without which there is nothing to
-    /// convert. Does nothing the second time.
+    /// search that has a number and a unit's first letter, without which there
+    /// is nothing to convert. Does nothing the second time.
     Q_INVOKABLE void prepare();
     /// For tests: one line per result, "<group>\t<text>\t<subtext>\t<KRunner's
     /// category>", best first (the category is empty for rows not from KRunner).
