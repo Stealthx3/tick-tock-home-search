@@ -27,8 +27,13 @@
 #include <QColor>
 #include <QGuiApplication>
 #include <QInputMethodEvent>
+#include <QJSValue>
 #include <QAbstractItemModel>
+#include <QMap>
+#include <QSet>
+#include <QHash>
 #include <QPointer>
+#include <QScopeGuard>
 #include <QTimer>
 
 #include <KPluginMetaData>
@@ -712,6 +717,203 @@ private Q_SLOTS:
         QTRY_COMPARE(overlay->property("morph").toReal(), 0.0);
         // Kept, so that the rows fly back on Backspace; a new session starts clean.
         QVERIFY(overlay->property("flyTargets").toMap().contains(QStringLiteral("table")));
+    }
+
+    // The copies of the pie's slices that fly to the search: kept from one
+    // ring to the next and told what to show, not made anew with each step of
+    // the pie's aim; all there when a search starts; none for a reel, whose
+    // level has every app (its 233 copies made it open 0.4 s late).
+    void flyingCopiesAreKept()
+    {
+        auto *overlay = m_root->property("overlay").value<QQuickItem *>();
+        QMetaObject::invokeMethod(m_search, "reset");
+        // In a window, as an item in none is never visible.
+        QQuickWindow window;
+        auto *rootItem = qobject_cast<QQuickItem *>(m_root.get());
+        QVERIFY(rootItem);
+        rootItem->setParentItem(window.contentItem());
+        // With the motion on, and slow enough (4 s) to look into however long
+        // KRunner's start holds this thread; as it was after.
+        const QVariant speed = overlay->property("motionScale");
+        overlay->setProperty("motionScale", 25.0);
+        const auto restore = qScopeGuard([this, overlay, speed, rootItem] {
+            rootItem->setParentItem(nullptr);
+            QMetaObject::invokeMethod(m_search, "reset");
+            overlay->setProperty("pieLevel", QVariant());
+            overlay->setProperty("motionScale", speed);
+        });
+        const auto copies = [overlay] {
+            QList<QQuickItem *> out;
+            for (QQuickItem *item : overlay->childItems()) {
+                if (item->objectName() == u"flyingSlice"_s) {
+                    out << item;
+                }
+            }
+            return out;
+        };
+        // What each copy shows, in order; "-" for one that would not be seen.
+        const auto shown = [&copies, overlay] {
+            QStringList out;
+            const qsizetype wanted = overlay->property("flySlices").value<QJSValue>().toVariant().toList().size();
+            for (QQuickItem *copy : copies()) {
+                QVariant slice = copy->property("modelData");
+                if (slice.canConvert<QJSValue>()) {
+                    slice = slice.value<QJSValue>().toVariant();
+                }
+                out << (copy->property("index").toInt() < wanted ? slice.toMap().value(u"id"_s).toString() : u"-"_s);
+            }
+            return out;
+        };
+        const auto level = [](int form, int slices, const QString &name, int aimed = -1) {
+            QVariantList list;
+            for (int i = 0; i < slices; ++i) {
+                list << QVariantMap{{u"id"_s, QString(name + QString::number(i))}, {u"label"_s, u"Slice %1"_s.arg(i)}, {u"icon"_s, u"view-grid"_s}, {u"iconX"_s, 500},
+                                    {u"iconY"_s, 300}, {u"iconSize"_s, 40}, {u"aimed"_s, i == aimed}};
+            }
+            return QVariantMap{{u"radius"_s, 200.0}, {u"spanStart"_s, 0.0}, {u"span"_s, 360.0}, {u"form"_s, form}, {u"slices"_s, list}};
+        };
+        const auto start = [this] {
+            QMetaObject::invokeMethod(m_search, "start", Q_ARG(QString, u"t"_s), Q_ARG(QString, QString()), Q_ARG(QString, QString()));
+        };
+        QTRY_COMPARE(overlay->property("morph").toReal(), 0.0);
+
+        // A ring opens: nothing is made then, and all of it soon after.
+        const qsizetype before = copies().size();
+        overlay->setProperty("pieLevel", level(0, 8, u"a"_s));
+        QCOMPARE(copies().size(), before);
+        QTRY_COMPARE(shown(), (QStringList{u"a0"_s, u"a1"_s, u"a2"_s, u"a3"_s, u"a4"_s, u"a5"_s, u"a6"_s, u"a7"_s}));
+        const QList<QQuickItem *> made = copies();
+        // The aim moves: the same copies.
+        for (int aimed = 0; aimed < 8; ++aimed) {
+            overlay->setProperty("pieLevel", level(0, 8, u"a"_s, aimed));
+        }
+        QCOMPARE(copies(), made);
+        // Another ring, and a letter at once: its slices, on the same copies,
+        // before the morph's first frame.
+        overlay->setProperty("pieLevel", level(0, 3, u"b"_s));
+        start();
+        QCOMPARE(overlay->property("morph").toReal(), 0.0);
+        QCOMPARE(shown(), (QStringList{u"b0"_s, u"b1"_s, u"b2"_s, u"-"_s, u"-"_s, u"-"_s, u"-"_s, u"-"_s}));
+        QCOMPARE(copies(), made);
+        QTRY_VERIFY(made.at(0)->isVisible());
+        QVERIFY(!made.at(3)->isVisible());
+        QMetaObject::invokeMethod(m_search, "reset"); // back, mid-flight
+        QCOMPARE(copies(), made);
+        QVERIFY(made.at(0)->isVisible());
+        QTRY_COMPARE_WITH_TIMEOUT(overlay->property("morph").toReal(), 0.0, 10000);
+        QVERIFY(!made.at(0)->isVisible());
+        overlay->setProperty("motionScale", 0.0); // the rest cuts
+        // A list, a reel and a control (PieController's forms): the pie draws
+        // no slices for them, so no copies, at rest or for a search.
+        for (const int form : {3, 4, 5}) {
+            overlay->setProperty("pieLevel", level(form, 40, u"r"_s));
+            QTest::qWait(350); // past the rest the copies are made after
+            QCOMPARE(copies(), made);
+            start();
+            QCOMPARE(copies(), made);
+            QTRY_COMPARE(overlay->property("morph").toReal(), 1.0);
+            QVERIFY(!shown().contains(u"r0"_s));
+            QMetaObject::invokeMethod(m_search, "reset");
+            QTRY_COMPARE(overlay->property("morph").toReal(), 0.0);
+        }
+        // A host that knows the ring before it opens.
+        QMetaObject::invokeMethod(overlay, "prepare", Q_ARG(QVariant, level(0, 9, u"c"_s)));
+        QCOMPARE(shown().size(), 9);
+        QCOMPARE(shown().last(), u"c8"_s);
+    }
+
+    // A result that stays from one key to the next keeps its row and the
+    // icon in it; only a new one gets a row of its own. (Each key made every
+    // row anew, and every icon went blank for 60 to 100 ms.)
+    void resultsKeepTheirRows()
+    {
+        auto *overlay = m_root->property("overlay").value<QQuickItem *>();
+        QMetaObject::invokeMethod(m_search, "reset");
+        // In a window that is drawn: only then are the rows laid out.
+        QQuickWindow window;
+        window.resize(1280, 800);
+        auto *rootItem = qobject_cast<QQuickItem *>(m_root.get());
+        QVERIFY(rootItem);
+        rootItem->setParentItem(window.contentItem());
+        const auto out = qScopeGuard([this, rootItem] {
+            QMetaObject::invokeMethod(m_search, "reset");
+            rootItem->setParentItem(nullptr);
+        });
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const auto rows = [overlay] {
+            QMap<QString, QQuickItem *> out;
+            QList<QQuickItem *> todo{overlay->findChild<QQuickItem *>(u"results"_s)};
+            while (!todo.isEmpty()) {
+                QQuickItem *item = todo.takeFirst();
+                if (item->objectName() == u"resultRow"_s) {
+                    QVariant data = item->property("modelData");
+                    if (data.canConvert<QJSValue>()) {
+                        data = data.value<QJSValue>().toVariant();
+                    }
+                    out.insert(data.toMap().value(u"key"_s).toString(), item);
+                }
+                todo << item->childItems();
+            }
+            return out;
+        };
+        const auto keys = [this] {
+            QStringList out;
+            for (const QVariant &g : m_search->property("groups").toList()) {
+                for (const QVariant &r : g.toMap().value(u"rows"_s).toList()) {
+                    out << r.toMap().value(u"key"_s).toString();
+                }
+            }
+            return out;
+        };
+        // "s" finds several of the home menu's slices, "se" fewer of them.
+        QMetaObject::invokeMethod(m_search, "start", Q_ARG(QString, u"s"_s), Q_ARG(QString, QString()), Q_ARG(QString, QString()));
+        QTest::qWait(400); // the icons are there
+        const QMap<QString, QQuickItem *> before = rows();
+        const QStringList first = keys();
+        QVERIFY2(first.size() >= 3, qPrintable(first.join(u", ")));
+        QCOMPARE(QSet<QString>(first.cbegin(), first.cend()).size(), first.size()); // one key each
+        QCOMPARE(before.size(), first.size());
+        QHash<QQuickItem *, QPointer<QQuickItem>> icons;
+        for (QQuickItem *row : before) {
+            auto *icon = row->findChild<QQuickItem *>(u"resultIcon"_s);
+            QVERIFY(icon);
+            icons.insert(row, icon);
+        }
+        key(Qt::Key_E, u"e"_s);
+        const QStringList second = keys();
+        const QMap<QString, QQuickItem *> after = rows();
+        QCOMPARE(after.size(), second.size());
+        int stayed = 0;
+        for (const QString &k : second) {
+            QVERIFY(after.contains(k));
+            if (before.contains(k)) {
+                ++stayed;
+                QCOMPARE(after.value(k), before.value(k));
+                // Its icon too, at once: not made again a few frames later.
+                QCOMPARE(after.value(k)->findChild<QQuickItem *>(u"resultIcon"_s), icons.value(after.value(k)).data());
+            }
+        }
+        QVERIFY(stayed > 0);
+        // In the list's order on screen.
+        const auto inOrder = [&] {
+            qreal last = -1;
+            for (const QString &k : second) {
+                const qreal y = after.value(k)->mapToItem(overlay, QPointF(0, 0)).y();
+                if (y <= last) {
+                    return false;
+                }
+                last = y;
+            }
+            return true;
+        };
+        QTRY_VERIFY(inOrder());
+        // And back: the ones that were gone are there again.
+        key(Qt::Key_Backspace);
+        QCOMPARE(keys(), first);
+        QCOMPARE(rows().size(), first.size());
+        QMetaObject::invokeMethod(m_search, "reset");
+        QCOMPARE(rows().size(), 0);
     }
 
     // The overlay can go while a search is in flight: the morph running, rows

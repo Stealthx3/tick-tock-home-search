@@ -76,6 +76,7 @@
 #include <QEventLoop>
 #include <optional>
 #include <QKeyEvent>
+#include <QMutex>
 #include <QApplication>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -224,6 +225,12 @@ public:
         // the KWin script's Meta too: Meta then comes to this window as a
         // plain key, and is seen here (HS-18).
         m_window->installEventFilter(this);
+        m_openingDone.setSingleShot(true);
+        connect(&m_openingDone, &QTimer::timeout, this, &HomeHost::noteOpened);
+        if (QObject *controls = root->property("controls").value<QObject *>()) {
+            connect(controls, SIGNAL(changed()), this, SLOT(onOpeningChanged()));
+        }
+        connect(m_search, SIGNAL(changed()), this, SLOT(onOpeningChanged()));
         m_warmScale.setSingleShot(true);
         connect(&m_warmScale, &QTimer::timeout, this, &HomeHost::rehearse);
         // Plasma's launcher favorites changed (Kickoff's Add to Favorites, or
@@ -249,6 +256,11 @@ public:
             if (m_warmScale.isActive()) {
                 m_warmScale.start(30); // so does warmUp()
             }
+        }
+        if (watched == m_window
+            && (event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::TouchEnd || event->type() == QEvent::TabletRelease
+                || event->type() == QEvent::KeyPress)) {
+            m_chosen.start(); // noteOpened() counts from here
         }
         if (watched == m_window && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
             const auto *key = static_cast<QKeyEvent *>(event);
@@ -873,6 +885,36 @@ private:
     }
 
 private Q_SLOTS:
+    /// A control (the A to Z reel, a dial) or the search opened in the pie's
+    /// place: times its opening, from the release or the key that chose it,
+    /// for noteOpened().
+    void onOpeningChanged()
+    {
+        QObject *controls = m_root->property("controls").value<QObject *>();
+        const QString type = searchActive() ? u"search"_s : controls ? controls->property("activeType").toString() : QString();
+        if (type == m_openedType) {
+            return;
+        }
+        m_openedType = type;
+        if (type.isEmpty() || !m_chosen.isValid()) {
+            return;
+        }
+        {
+            const QMutexLocker lock(&m_framesMutex);
+            m_frames.clear();
+        }
+        m_openedAfter = m_chosen.elapsed();
+        disconnect(m_frameWatch);
+        // The first frame that has the control in it, and each one after.
+        connect(m_window, &QQuickWindow::beforeSynchronizing, this, [this, clock = m_chosen] {
+            m_frameWatch = connect(m_window, &QQuickWindow::frameSwapped, this, [this, clock] {
+                const QMutexLocker lock(&m_framesMutex);
+                m_frames.append(clock.nsecsElapsed() / 1000);
+            }, Qt::DirectConnection);
+        }, Qt::ConnectionType(Qt::DirectConnection | Qt::SingleShotConnection));
+        m_openingDone.start(1500);
+    }
+
     /// kactivitymanagerd linked or unlinked a resource: for the favorites
     /// agent, FavoritesChanged when the ring's apps changed.
     void onFavoriteLinked(const QString &agent, const QString &resource, const QString &activity)
@@ -1419,6 +1461,35 @@ private:
         qInfo("tick-tock-home: warmed up in %lld ms (%s)", m_warmClock.elapsed(), why);
     }
 
+    /// Logs how a control opened: when its first frame and its last one (the
+    /// opening's motion is over: nothing was drawn for 100 ms after it) were
+    /// on their way to the compositor, and the longest wait between two.
+    void noteOpened()
+    {
+        disconnect(m_frameWatch);
+        QList<qint64> frames;
+        {
+            const QMutexLocker lock(&m_framesMutex);
+            frames.swap(m_frames);
+        }
+        if (frames.isEmpty()) {
+            return;
+        }
+        qint64 last = frames.first();
+        qint64 longest = 0;
+        qsizetype count = 1;
+        for (; count < frames.size() && frames[count] - last < 100000; ++count) {
+            longest = std::max(longest, frames[count] - last);
+            last = frames[count];
+        }
+        QObject *controls = m_root->property("controls").value<QObject *>();
+        QObject *reel = controls ? controls->property("reel").value<QObject *>() : nullptr;
+        qInfo("tick-tock-home: that %s%s: there %lld ms after the choice, first frame drawn at %.1f ms, last at %.1f ms (%lld frames, longest wait %.1f ms)",
+              qPrintable(m_openedType.isEmpty() ? u"control"_s : m_openedType),
+              reel ? qPrintable(u" of %1"_s.arg(reel->property("count").toInt())) : "", m_openedAfter, frames.first() / 1000.0, last / 1000.0,
+              qlonglong(count), longest / 1000.0);
+    }
+
     /// Logs where a summon's time went, once its first frame is on its way to
     /// the compositor: the surface, the menu and the pie's items (together
     /// the summon line's time), and the frame, which that line leaves out.
@@ -1623,6 +1694,13 @@ private:
     bool m_appsFromMenuNoted = false;
     bool m_sycocaAsked = false;
     QRect m_surfaceGeometry; ///< The output's geometry when the pie's surface was last shown (moveTo).
+    QElapsedTimer m_chosen; ///< Since the last release or key on the pie's window.
+    QString m_openedType; ///< The control open in the pie's place.
+    qint64 m_openedAfter = 0;
+    QMutex m_framesMutex;
+    QList<qint64> m_frames; ///< When each frame of its opening was swapped, microseconds after m_chosen.
+    QMetaObject::Connection m_frameWatch;
+    QTimer m_openingDone;
     bool m_scaleKnown = false; ///< The surface has had its output's scale (showWindow, warmUp).
     bool m_warmed = false; ///< The one warm-up of this run was tried.
     bool m_warming = false; ///< The window is shown for it, out of sight.

@@ -118,6 +118,36 @@ FocusScope {
         }
     }
 
+    /// Brings a Repeater over `names` (a ListModel of keys) to `list`: the
+    /// items whose key stays are kept, moved to their place and told their new
+    /// data (`modelData`) where it changed; the others go; new ones are made.
+    function keep(names, repeater, list, keyOf) {
+        const keys = list.map(keyOf)
+        for (let i = names.count - 1; i >= 0; --i) {
+            if (keys.indexOf(names.get(i).key) < 0) {
+                names.remove(i)
+            }
+        }
+        for (let i = 0; i < keys.length; ++i) {
+            let at = i
+            while (at < names.count && names.get(at).key !== keys[i]) {
+                ++at
+            }
+            if (at >= names.count) {
+                names.insert(i, { key: keys[i] })
+            } else if (at !== i) {
+                names.move(at, i, 1)
+            }
+            const item = repeater.itemAt(i)
+            if (JSON.stringify(item.modelData) !== JSON.stringify(list[i])) {
+                item.modelData = list[i]
+            }
+        }
+    }
+    /// A result row before it is told what it shows.
+    readonly property var blankRow: ({key: "", text: "", subtext: "", icon: "", shortcut: "", heading: "", best: false, sliceId: "",
+                                      answer: false, enabled: true, actions: [], actionIcons: []})
+
     ThemePalette { id: themePalette }
 
     // Accessibility (Phase 7.1): the panel is a pane holding the search field
@@ -322,14 +352,15 @@ FocusScope {
             anchors.verticalCenter: parent.verticalCenter
             height: overlay.fieldInner
             spacing: 6
-            ControlsImpl.IconImage { // the search glyph (plates, artbook 5.13)
+            // The search glyph (plates, artbook 5.13). Not an IconImage: that
+            // one looks the icon up in the theme again with every change of
+            // its size, and the hidden field takes a new size with each pie
+            // that opens (two thirds of a summon's time).
+            ThemeIcon {
                 id: glyph
                 width: overlay.queryTextSize; height: width
                 name: "tt-search"
                 color: themePalette.highlight
-                sourceSize: Qt.size(width, height)
-                smooth: true
-                mipmap: true // drawn scaled while the panel grows
                 anchors.verticalCenter: parent.verticalCenter
             }
             // The keyboard focus, so that input methods (dead keys, Compose,
@@ -532,23 +563,47 @@ FocusScope {
             width: resultsView.width
             spacing: 0
 
+            // The groups and their rows are kept by name (each group's title
+            // and source, each row's `key`) from one key typed to the next:
+            // only a result that is new gets a new row, so one that stays
+            // keeps its icon on screen. With the controller's lists as the
+            // models, every key made every row anew, and each icon was blank
+            // for the few frames it is built after its text.
+            readonly property var groups: overlay.controller.groups
+            onGroupsChanged: sync()
+            Component.onCompleted: sync()
+            function sync() {
+                const list = Array.from(groups)
+                overlay.keep(groupNames, groupRepeater, list, (g) => g.source + "/" + g.title)
+                // Rows moved: where the slices fly to is taken again.
+                if (overlay.controller.active) {
+                    captureTimer.restart()
+                }
+            }
+            ListModel { id: groupNames }
             Repeater {
-                model: overlay.controller.groups
+                id: groupRepeater
+                model: groupNames
                 delegate: Column {
                     id: group
-                    required property var modelData
                     required property int index
+                    required property string key
+                    property var modelData: ({title: "", source: -1, rows: []})
+                    onModelDataChanged: overlay.keep(rowNames, rowRepeater, Array.from(modelData.rows), (r) => r.key)
+                    ListModel { id: rowNames }
                     Accessible.role: Accessible.Grouping
                     Accessible.name: modelData.title
                     width: results.width
                     spacing: 0
 
                     Repeater {
-                        model: group.modelData.rows
+                        id: rowRepeater
+                        model: rowNames
                         delegate: Column {
                           id: entry
-                          required property var modelData
                           required property int index
+                          required property string key
+                          property var modelData: overlay.blankRow
                           width: results.width
                           Text {
                               Accessible.role: Accessible.Heading
@@ -578,6 +633,7 @@ FocusScope {
                             Accessible.selected: selected
                             Accessible.focusable: false
                             readonly property var modelData: entry.modelData
+                            onModelDataChanged: if (modelData.sliceId) overlay.registerRow(modelData.sliceId, tile, label)
                             readonly property int index: entry.index
                             // The selection lives in the controller, not in the
                             // rows: moving it rebuilds no delegate (HS-03).
@@ -603,7 +659,6 @@ FocusScope {
                                 id: tile
                                 antialiasing: true
                                 Accessible.ignored: true
-                                Component.onCompleted: if (row.modelData.sliceId) overlay.registerRow(row.modelData.sliceId, tile, label)
                                 x: overlay.margin
                                 y: Math.round((row.baseHeight - height) / 2)
                                 width: overlay.iconTile; height: overlay.iconTile
@@ -624,6 +679,7 @@ FocusScope {
                                         // An app in the theme's own icon where it has one
                                         // (Ember's app icons), else the icon it came with.
                                         ThemeIcon {
+                                            objectName: "resultIcon"
                                             name: row.modelData.icon
                                             color: themePalette.buttonText
                                         }
@@ -750,17 +806,92 @@ FocusScope {
 
     // The pie's slices, each icon and label flying to its row; a slice with
     // no row drifts into the field and fades.
+    //
+    // The copies that fly are kept from one pie to the next and only told
+    // what they show: making one is dear (looking its icon up takes several
+    // milliseconds), and the level changes with every summon and every step
+    // of the aim. They are brought up to date one at a time while the pie is
+    // at rest, all at once when the search starts before that, so the first
+    // letter finds them there. A level whose slices the pie does not draw, a
+    // list, a reel or a control in the pie's place (PieController.List, Reel
+    // and Control: 3 to 5), has none: All apps is a reel of hundreds.
+    readonly property bool flying: controller.active || morph > 0
+    /// The slices the copies are to show: those of the last ring.
+    property var flySlices: []
+    /// How many copies, from the first, show them already.
+    property int flyReady: 0
+    function takeLevel(level) {
+        if (!level || !level.slices || (level.form >= 3 && level.form <= 5)) {
+            // Nothing to fly from here; the copies wait for the next ring.
+            flyRest.stop()
+            if (flying && level) {
+                flySlices = []
+                flyReady = 0
+            }
+            return
+        }
+        flySlices = Array.from(level.slices)
+        flyReady = 0
+        if (flying) {
+            bringCopies()
+        } else {
+            flyRest.next()
+        }
+    }
+    /// Brings the copies up to date, `most` of them at a time (default: all).
+    function bringCopies(most) {
+        const until = most ? Math.min(flySlices.length, flyReady + most) : flySlices.length
+        for (; flyReady < until; ++flyReady) {
+            if (flyReady >= pool.count) {
+                pool.append({ place: flyReady }) // (a count as the model would make them all anew)
+            }
+            copies.itemAt(flyReady).show(flySlices[flyReady])
+        }
+        return flyReady >= flySlices.length
+    }
+    /// For a host that knows a ring before it opens (tick-tock-home's
+    /// warm-up at login): its copies now, while nobody waits.
+    function prepare(level) {
+        takeLevel(level)
+        flyRest.stop()
+        bringCopies()
+    }
+    onPieLevelChanged: takeLevel(pieLevel)
+    onFlyingChanged: if (flying) { takeLevel(pieLevel) }
+    Timer {
+        id: flyRest
+        // At rest: no change for a moment; then a copy every few frames.
+        function next() { interval = 250; restart() }
+        onTriggered: {
+            if (!overlay.bringCopies(1)) {
+                interval = 40
+                restart()
+            }
+        }
+    }
+    ListModel { id: pool }
     Repeater {
-        model: overlay.pieLevel && overlay.pieLevel.slices ? overlay.pieLevel.slices : []
+        id: copies
+        objectName: "flyingSlices"
+        model: pool
         delegate: Item {
             id: fly
             antialiasing: true
-            required property var modelData
+            required property int index
+            /// The slice shown: {id, label, icon, iconX, iconY, iconSize, back, enabled}.
+            property var modelData: ({id: "", label: "", icon: "", iconX: 0, iconY: 0, iconSize: 0})
+            function show(slice) {
+                const old = modelData
+                if (["id", "label", "icon", "iconX", "iconY", "iconSize", "back", "enabled"].some((k) => old[k] !== slice[k])) {
+                    modelData = slice
+                }
+            }
+            objectName: "flyingSlice"
             readonly property var t: overlay.flyTargets[modelData.id]
             readonly property real e: overlay.morph
             // the pie draws its icon inside the slice's icon box
             readonly property real iconStart: (modelData.iconSize > 0 ? modelData.iconSize : 40) * 0.62
-            visible: !modelData.back && e > 0 && e < 1
+            visible: index < overlay.flySlices.length && !modelData.back && e > 0 && e < 1
             // a dimmed slice (Music) stays dimmed in flight
             opacity: (modelData.enabled === false ? 0.4 : 1) * (t ? (e < 0.85 ? 1 : (1 - e) / 0.15) : Math.max(0, 1 - e * 2.5))
             ThemeIcon {
