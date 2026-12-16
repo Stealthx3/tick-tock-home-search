@@ -621,11 +621,11 @@ FocusScope {
                                     width: parent.width * 0.7; height: width
                                     active: ready
                                     sourceComponent: Component {
-                                        ControlsImpl.IconImage {
+                                        // An app in the theme's own icon where it has one
+                                        // (Ember's app icons), else the icon it came with.
+                                        ThemeIcon {
                                             name: row.modelData.icon
-                                            sourceSize: Qt.size(width, height)
-                                            smooth: true
-                                            mipmap: true // drawn scaled while the panel grows
+                                            color: themePalette.buttonText
                                         }
                                     }
                                     Timer {
@@ -763,17 +763,14 @@ FocusScope {
             visible: !modelData.back && e > 0 && e < 1
             // a dimmed slice (Music) stays dimmed in flight
             opacity: (modelData.enabled === false ? 0.4 : 1) * (t ? (e < 0.85 ? 1 : (1 - e) / 0.15) : Math.max(0, 1 - e * 2.5))
-            ControlsImpl.IconImage {
+            ThemeIcon {
+                // Painted once at 64 px and scaled on its way.
                 readonly property real size: fly.t ? fly.iconStart + (fly.t.iw - fly.iconStart) * fly.e : fly.iconStart * (1 - 0.5 * fly.e)
-                width: size; height: size
-                x: (fly.t ? fly.modelData.iconX + (fly.t.ix - fly.modelData.iconX) * fly.e : fly.modelData.iconX + (overlay.hubX - fly.modelData.iconX) * fly.e) - size / 2
-                y: (fly.t ? fly.modelData.iconY + (fly.t.iy - fly.modelData.iconY) * fly.e : fly.modelData.iconY + (overlay.hubY - fly.modelData.iconY) * fly.e) - size / 2
+                width: 64; height: 64; scale: size / 64
+                x: (fly.t ? fly.modelData.iconX + (fly.t.ix - fly.modelData.iconX) * fly.e : fly.modelData.iconX + (overlay.hubX - fly.modelData.iconX) * fly.e) - 32
+                y: (fly.t ? fly.modelData.iconY + (fly.t.iy - fly.modelData.iconY) * fly.e : fly.modelData.iconY + (overlay.hubY - fly.modelData.iconY) * fly.e) - 32
                 name: fly.modelData.icon
-                smooth: true
-                mipmap: true // it shrinks to the row's icon
-                antialiasing: true
                 color: themePalette.text
-                sourceSize: Qt.size(64, 64)
             }
             Text {
                 text: fly.modelData.label
