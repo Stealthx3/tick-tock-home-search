@@ -15,6 +15,7 @@
 // the home pie's window was still shown when it came (LW-02).
 
 #include <QCoreApplication>
+#include <QDBusAbstractAdaptor>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusReply>
@@ -23,6 +24,7 @@
 #include <QDBusObjectPath>
 #include <QFile>
 #include <QObject>
+#include <QVariantMap>
 
 class FakeWindows : public QObject
 {
@@ -134,6 +136,80 @@ public:
     }
 };
 
+// `--player <log file>`: a media player (MPRIS) named Tunes, playing, until
+// killed; logs "<method>" for each call it gets.
+class FakePlayerRoot : public QDBusAbstractAdaptor
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.mpris.MediaPlayer2")
+    Q_PROPERTY(QString Identity READ identity)
+    Q_PROPERTY(bool CanRaise READ yes)
+    Q_PROPERTY(bool CanQuit READ no)
+public:
+    FakePlayerRoot(QObject *parent, QString log)
+        : QDBusAbstractAdaptor(parent)
+        , m_log(std::move(log))
+    {
+    }
+    QString identity() const { return QStringLiteral("Tunes"); }
+    bool yes() const { return true; }
+    bool no() const { return false; }
+
+public Q_SLOTS:
+    void Raise()
+    {
+        QFile f(m_log);
+        if (f.open(QIODevice::Append)) {
+            f.write("Raise\n");
+        }
+    }
+
+private:
+    QString m_log;
+};
+
+class FakePlayerControls : public QDBusAbstractAdaptor
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.mpris.MediaPlayer2.Player")
+    Q_PROPERTY(QString PlaybackStatus READ status)
+    Q_PROPERTY(QVariantMap Metadata READ metadata)
+    Q_PROPERTY(qlonglong Position READ position)
+    Q_PROPERTY(bool CanControl READ yes)
+    Q_PROPERTY(bool CanPlay READ yes)
+    Q_PROPERTY(bool CanPause READ yes)
+    Q_PROPERTY(bool CanGoNext READ yes)
+    Q_PROPERTY(bool CanGoPrevious READ yes)
+public:
+    FakePlayerControls(QObject *parent, QString log)
+        : QDBusAbstractAdaptor(parent)
+        , m_log(std::move(log))
+    {
+    }
+    QString status() const { return QStringLiteral("Playing"); }
+    QVariantMap metadata() const { return {{QStringLiteral("xesam:title"), QStringLiteral("Paper Lanterns")}}; }
+    qlonglong position() const { return 0; }
+    bool yes() const { return true; }
+
+public Q_SLOTS:
+    void PlayPause() { note("PlayPause"); }
+    void Play() { note("Play"); }
+    void Pause() { note("Pause"); }
+    void Next() { note("Next"); }
+    void Previous() { note("Previous"); }
+
+private:
+    void note(const char *what)
+    {
+        QFile f(m_log);
+        if (f.open(QIODevice::Append)) {
+            f.write(what);
+            f.write("\n");
+        }
+    }
+    QString m_log;
+};
+
 class FakeSystemd : public QObject
 {
     Q_OBJECT
@@ -185,6 +261,16 @@ int main(int argc, char **argv)
         auto bus = QDBusConnection::sessionBus();
         return bus.registerObject(QStringLiteral("/org/ticktock/Table"), &table, QDBusConnection::ExportAllSlots)
                 && bus.registerService(QStringLiteral("org.kde.plasmashell"))
+            ? app.exec()
+            : 1;
+    }
+    if (app.arguments().value(1) == QLatin1String("--player") && app.arguments().size() > 2) {
+        static QObject player;
+        new FakePlayerRoot(&player, app.arguments().at(2));
+        new FakePlayerControls(&player, app.arguments().at(2));
+        auto bus = QDBusConnection::sessionBus();
+        return bus.registerObject(QStringLiteral("/org/mpris/MediaPlayer2"), &player, QDBusConnection::ExportAdaptors)
+                && bus.registerService(QStringLiteral("org.mpris.MediaPlayer2.tunes"))
             ? app.exec()
             : 1;
     }

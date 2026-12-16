@@ -24,7 +24,7 @@ Screenshots of the home pie and search from the release 1 candidate (this reposi
 <td colspan="2"><img src="docs/readme/shot-home-pie.jpg" alt="The home pie open in the middle of the screen with the Apps slice aimed: Apps, Windows, Context, Table, Power actions, Settings, Music (dimmed) and Favorites around a hub that names the aimed slice."></td>
 </tr>
 <tr>
-<td colspan="2"><sub><b>The home pie.</b> Meta opens it at the pointer; the hub names the aimed slice. Music stays dimmed until the music pie arrives after release 1.</sub></td>
+<td colspan="2"><sub><b>The home pie.</b> Meta opens it at the pointer; the hub names the aimed slice. Music opens the music control while a player is open, else it starts the default music app (the picture is from before that: it was dimmed).</sub></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/readme/shot-apps.jpg" alt="The Apps ring opened where Apps was chosen, with Recent, All apps, Files, Internet, Office, Media, Games and Tools, and the Home crumb below it."></td>

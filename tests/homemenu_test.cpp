@@ -209,6 +209,61 @@ private Q_SLOTS:
         QCOMPARE(pie.levels()[0].geometry.slices[4].center, 180.0);
     }
 
+    // Music: the control while a player is open; else it starts the default
+    // music app, whose name the hub shows; else it is dimmed and says why
+    // (integration, 2026-12-16).
+    void musicInItsThreeStates()
+    {
+        HomeEnvironment env = sampleEnvironment();
+        const MenuItem none = *child(homeMenu(env).root, "music");
+        QVERIFY(!none.enabled);
+        QCOMPARE(none.description, std::string("No music app"));
+        QCOMPARE(none.spokenDescription(), std::string("No music app installed"));
+
+        env.musicApp = "Elisa";
+        const MenuItem app = *child(homeMenu(env).root, "music");
+        QVERIFY(app.enabled);
+        QCOMPARE(app.description, std::string("Open Elisa"));
+        QCOMPARE(app.action.type, std::string(actions::OpenMusicApp));
+        QVERIFY(!app.isControl());
+        QVERIFY(app.action.stays); // until it has started, or the hub says it did not
+        Recorder r;
+        PieStateMachine pie({}, r.callbacks());
+        pie.summon(homeMenu(env), {960, 540}, screen, Mode::NodeChain, true);
+        QVERIFY(pie.quickSelect("Meta+M"));
+        QCOMPARE(r.action, std::string(actions::OpenMusicApp));
+
+        // Another component's fan closes as it hands the choice back.
+        const MenuItem elsewhere = *child(menuForOthers(homeMenu(env), env).root, "music");
+        QCOMPARE(elsewhere.action.type, std::string(actions::OpenMusicApp));
+        QVERIFY(!elsewhere.action.stays);
+
+        env.musicPlayer = true; // an open player comes before the app
+        const Menu playing = homeMenu(env);
+        const MenuItem player = *child(playing.root, "music");
+        QVERIFY(player.action.type.empty() && player.enabled);
+        QCOMPARE(player.control.type, ControlType::Music);
+        env.musicPlayerName = "Firefox";
+        const Menu others = menuForOthers(playing, env);
+        const MenuItem window = *child(others.root, "music");
+        QVERIFY(!window.isControl() && window.enabled);
+        QCOMPARE(window.action.type, std::string(actions::OpenMusicPlayer));
+        QCOMPARE(window.description, std::string("Open Firefox"));
+        QVERIFY(choosableLeaf(others, {"music"}) && !choosableLeaf(playing, {"music"}));
+        QCOMPARE(ids(others.root), ids(playing.root));
+        const MenuReadResult read = readMenu(writeMenu(playing));
+        QVERIFY(read.errors.empty() && read.menu && *read.menu == playing);
+
+        // The same slot and slice in each: it can change under an open pie.
+        for (const MenuItem &item : {none, app, player}) {
+            QCOMPARE(item.id, std::string("music"));
+            QCOMPARE(item.label, std::string("Music"));
+            QCOMPARE(item.icon, std::string("tt-music"));
+            QCOMPARE(item.shortcut, std::string("Meta+M"));
+        }
+        QCOMPARE(ids(playing.root), ids(homeMenu(sampleEnvironment()).root));
+    }
+
     void roundTripsThroughTheFormat()
     {
         const Menu menu = homeMenu(sampleEnvironment());

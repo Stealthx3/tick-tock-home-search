@@ -24,6 +24,8 @@ Window {
     property alias input: area
     property alias search: search
     property string homeMenu: ""
+    /// The media player source, or null without the controls' desktop module.
+    readonly property QtObject media: mediaLoader.item ? mediaLoader.item.source : null
     /// Why the pie last closed (a test hook, LastClose on D-Bus).
     property string lastClose: ""
     // ticktockrc [Home] TypeToSearch, set by the host at each summon.
@@ -221,6 +223,18 @@ Window {
             }
         }
     }
+    // What the Music slice's control controls, and its volume dial's binding.
+    // Only where the controls have a music control.
+    Loader {
+        id: mediaLoader
+        active: "mediaSource" in controls
+        source: "Media.qml"
+        visible: false
+        onLoaded: {
+            controls.mediaSource = item.source
+            controls.bindings = [item.volume]
+        }
+    }
     // The input in use, for the controls' per-input behaviour (the reel's
     // momentum threshold: mouse or touchpad 14 items/s, touch or pen 8;
     // tick-tock-controls#78). Bound only where the controls have it.
@@ -331,6 +345,11 @@ Window {
         function aim(angle: real, tilt: real) { if (!held) { controls.aim(angle, tilt) } }
         function pull(amount: real) { if (!held) { controls.pull(amount) } }
         function step2(delta: int) { if (!held) { controls.step2(delta) } }
+        // Tab, Space and Ctrl+Enter on an open control (tick-tock-input's
+        // matrix versions 13 to 15), where the controls take them.
+        function stepStop(delta: int) { if (!held && typeof controls.stepStop === "function") { controls.stepStop(delta) } }
+        function primaryAction() { if (!held && typeof controls.primaryAction === "function") { controls.primaryAction() } }
+        function secondaryAction() { if (!held && typeof controls.secondaryAction === "function") { controls.secondaryAction() } }
         // The context trigger on the open pie (tick-tock-input's item-context,
         // the maintainer's decision of 2026-12-02): over an aimed app slice
         // (the Apps rings, Favorites, Recent, the All apps reel's item at its

@@ -194,6 +194,16 @@ private Q_SLOTS:
         QCOMPARE(lock.front().path, (std::vector<std::string>{"power", "lock"}));
 
         QVERIFY(searchMenu(menu, "music", Source::Shell).empty()); // dimmed
+        // A control that opens in the pie's place is found too, with no action
+        // (choosing it opens it there); not in another component's pie.
+        HomeEnvironment playing;
+        playing.musicPlayer = true;
+        const auto withPlayer = homeMenu(playing);
+        const std::vector<Result> music = searchMenu(withPlayer, "music", Source::Shell);
+        QCOMPARE(music.size(), 1u);
+        QVERIFY(music.front().actionType.empty());
+        QCOMPARE(music.front().path, std::vector<std::string>{"music"});
+        QVERIFY(searchMenu(withPlayer, "music", Source::Target).empty());
         // LW-57: the home pie's rings are found too, with no action (choosing
         // one opens the pie there); a context pie's own are not.
         const std::vector<Result> favo = searchMenu(menu, "favo", Source::Shell);

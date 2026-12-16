@@ -19,7 +19,7 @@ if(NOT TARGET TickTockThemesQml AND NOT TickTockThemes_FOUND)
     endif()
     FetchContent_Declare(TickTockThemes
         GIT_REPOSITORY https://github.com/Stealthx3/tick-tock-themes.git
-        GIT_TAG f015e741271eea8d1c1275abcd54b790ae6476be
+        GIT_TAG ed296a5069292308627a08bd054609e07f4ce2c6
         ${TICKTOCK_FETCH_ARGS})
     set(_ticktock_fetched_themes ON)
     set(_ticktock_testing ${BUILD_TESTING})
