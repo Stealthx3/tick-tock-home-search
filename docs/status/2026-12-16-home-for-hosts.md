@@ -14,6 +14,8 @@
 
 **Also:** "No music app installed" was cut short in the hub. It now says "No music app"; a screen reader still hears the long form.
 
+**Pins:** the build outside `tick-tock-shell` now fetches the pie engine at `e40aa6b` (its #127: the music control, live items, staying actions) and the themes at `ed296a5`. The old pins did not know the music control, so CI could not build this.
+
 **Tests:** `e2e.music`, `core.homemenu`.
 
 **Next:** tick-tock-timepiece uses them.
