@@ -36,7 +36,6 @@
 #include <KIO/ApplicationLauncherJob>
 #include <KIO/CommandLauncherJob>
 #include <KIO/OpenUrlJob>
-#include <KPluginMetaData>
 #include <KService>
 #include <KSharedConfig>
 #include <KSycoca>
@@ -131,15 +130,35 @@ std::vector<std::string> recentApps(bool &known)
     return out;
 }
 
-bool kcmInstalled(const QString &id)
+/// The System Settings pages the home pie offers (KCM ids).
+std::set<std::string> offeredSettingsModules()
 {
-    for (const auto *ns : {"plasma/kcms/systemsettings", "plasma/kcms/systemsettings_qwidgets"}) {
-        if (KPluginMetaData::findPluginById(QString::fromLatin1(ns), id).isValid()) {
-            return true;
-        }
+    std::set<std::string> out{"kcm_networkmanagement", "kcm_kscreen", "kcm_pulseaudio", "kcm_lookandfeel"};
+    for (const auto &entry : InputSettingsModules) {
+        out.insert(entry[1]);
     }
-    return false;
+    return out;
 }
+
+/// A menu's document, written again only when the menu is another one: the
+/// comparison takes a fraction of the writing, and the search, which knows
+/// the same text again, reads it only once.
+class MenuDocument
+{
+public:
+    const QString &of(ticktock::pieengine::Menu menu)
+    {
+        if (m_text.isEmpty() || menu != m_menu) {
+            m_menu = std::move(menu);
+            m_text = QString::fromStdString(ticktock::pieengine::writeMenu(m_menu, false));
+        }
+        return m_text;
+    }
+
+private:
+    ticktock::pieengine::Menu m_menu;
+    QString m_text;
+};
 } // namespace
 
 /// What KWin knows about a window, for the overlay (an open window ranks
@@ -231,6 +250,13 @@ public:
             connect(controls, SIGNAL(changed()), this, SLOT(onOpeningChanged()));
         }
         connect(m_search, SIGNAL(changed()), this, SLOT(onOpeningChanged()));
+        m_prepare.setSingleShot(true);
+        m_prepare.setInterval(3000);
+        connect(&m_prepare, &QTimer::timeout, this, [this] {
+            if (!isOpen()) {
+                prepareMenu();
+            }
+        });
         m_warmScale.setSingleShot(true);
         connect(&m_warmScale, &QTimer::timeout, this, &HomeHost::rehearse);
         // Plasma's launcher favorites changed (Kickoff's Add to Favorites, or
@@ -431,17 +457,28 @@ public:
             connect(KSycoca::self(), &KSycoca::databaseChanged, this, [this] {
                 qInfo("tick-tock-home: the app database changed; the home menu is built again");
                 prewarm();
+                m_prepare.start(); // and once more when the database has settled (InstalledApps)
                 updateMusic(); // the default music app may be another
             });
         }
         QElapsedTimer clock;
         clock.start();
-        const std::string json = ticktock::pieengine::writeMenu(currentHomeMenu(), false);
-        qInfo("tick-tock-home: home menu ready in %lld ms (%zu bytes)", clock.elapsed(), json.size());
+        const QString json = prepareMenu();
+        qInfo("tick-tock-home: home menu ready in %lld ms (%lld characters)", clock.elapsed(), qlonglong(json.size()));
         if (!m_warmed) {
             m_warmed = true;
-            warmUp(QString::fromStdString(json));
+            warmUp(json);
         }
+    }
+    /// Builds the menu and, with no pie open, lets the search read it, so a
+    /// summon with nothing changed since finds both done.
+    QString prepareMenu()
+    {
+        const QString json = m_document.of(currentHomeMenu());
+        if (!isOpen()) {
+            m_root->setProperty("homeMenu", json);
+        }
+        return json;
     }
     /// Test hook: the open pie's remembered-zoom key and its zoom ("home 1.25").
     QString zoom() const
@@ -632,7 +669,7 @@ public Q_SLOTS:
     /// (menuForOthers), not the music control.
     QString Menu()
     {
-        return QString::fromStdString(ticktock::pieengine::writeMenu(menuForOthers(currentHomeMenu(), musicNow()), false));
+        return m_documentForOthers.of(menuForOthers(currentHomeMenu(), musicNow()));
     }
 
     /// Menu() for a component that can do more than run leaves: it shows the
@@ -644,7 +681,7 @@ public Q_SLOTS:
     {
         m_hosts = true;
         m_musicShown = musicState();
-        return QString::fromStdString(ticktock::pieengine::writeMenu(currentHomeMenu(), false));
+        return m_document.of(currentHomeMenu());
     }
 
     /// Activate for HostMenu's leaves. The answer comes when the action has
@@ -938,7 +975,7 @@ private Q_SLOTS:
             return; // context pies come with tick-tock-context-pies
         }
         const qint64 shown = m_clock.isValid() ? m_clock.elapsed() : -1;
-        const QString json = QString::fromStdString(ticktock::pieengine::writeMenu(currentHomeMenu(), false));
+        const QString json = m_document.of(currentHomeMenu());
         m_musicShown = musicState();
         const qint64 menuRead = m_clock.isValid() ? m_clock.elapsed() : -1;
         QVariant ok;
@@ -1092,7 +1129,7 @@ private Q_SLOTS:
         if (!isOpen() && !m_hosts) {
             return; // the next summon builds its own menu
         }
-        const QByteArray json = QByteArray::fromStdString(ticktock::pieengine::writeMenu(currentHomeMenu(), false));
+        const QByteArray json = m_document.of(currentHomeMenu()).toUtf8();
         m_root->setProperty("homeMenu", QString::fromUtf8(json));
         const QJsonArray items = QJsonDocument::fromJson(json).object().value("menu"_L1).toObject().value("items"_L1).toArray();
         for (const QJsonValue &item : items) {
@@ -1178,6 +1215,7 @@ private Q_SLOTS:
     void onCloseFinished()
     {
         m_window->hide();
+        m_prepare.start(); // what was chosen is in Recent by then
     }
 
 private:
@@ -1217,7 +1255,7 @@ private:
         m_lastSummon = u"%1,%2 %3"_s.arg(qRound(lx)).arg(qRound(ly)).arg(anchor);
         m_homePoint = QPoint(x, y);
 
-        const QString json = QString::fromStdString(ticktock::pieengine::writeMenu(currentHomeMenu(), false));
+        const QString json = m_document.of(currentHomeMenu());
         m_musicShown = musicState();
         QVariant ok;
         QMetaObject::invokeMethod(m_root, "summonHomeFan", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, json), Q_ARG(QVariant, lx), Q_ARG(QVariant, ly),
@@ -1615,21 +1653,13 @@ private:
         for (const QString &entry : HomeSettings::self()->config()->group(u"Layouts"_s).readEntry("home", QStringList())) {
             env.layout.push_back(entry.toStdString());
         }
-        // Apps as Plasma's launcher lists them: KDE's menu tree (kdemenu.h).
-        // Reading it checks KService's database first (ensureCacheValid), so
-        // a database built since the last summon is the one read.
-        env.apps = appsFromKdeMenu();
-        bool fromMenu = !env.apps.empty();
-        if (!fromMenu) {
-            // No menu for this session's XDG_MENU_PREFIX, or an empty one:
-            // every app KService knows rather than none.
-            for (const KService::Ptr &s : KApplicationTrader::query([](const KService::Ptr &s) {
-                     return !s->noDisplay();
-                 })) {
-                env.apps.push_back(appOf(s));
-            }
-        }
-        noteApps(env.apps.size(), fromMenu);
+        // Apps as Plasma's launcher lists them: KDE's menu tree (kdemenu.h),
+        // kept until KService's database changes.
+        const InstalledApps::Found &installed = m_installed.now();
+        env.apps = installed.apps;
+        env.systemSettings = installed.systemSettings;
+        env.settingsModules = installed.settingsModules;
+        noteApps(env.apps.size(), installed.fromMenu);
 
         const Favorites favs = favorites();
         for (const QString &id : favs.apps) {
@@ -1658,18 +1688,6 @@ private:
             // they can try; nothing runs (see run()).
             env.power = PowerCapabilities{};
         }
-
-        env.systemSettings = bool(KService::serviceByStorageId(u"systemsettings"_s));
-        for (const char *kcm : {"kcm_networkmanagement", "kcm_kscreen", "kcm_pulseaudio", "kcm_lookandfeel"}) {
-            if (kcmInstalled(QString::fromLatin1(kcm))) {
-                env.settingsModules.insert(kcm);
-            }
-        }
-        for (const auto &entry : InputSettingsModules) {
-            if (kcmInstalled(QString::fromLatin1(entry[1]))) {
-                env.settingsModules.insert(entry[1]);
-            }
-        }
         return env;
     }
 
@@ -1690,6 +1708,10 @@ private:
     bool m_hosts = false; ///< Another component asked for HostMenu: it hears MenuItemChanged.
     const bool m_dryRun;
     bool m_watchingSycoca = false;
+    InstalledApps m_installed{offeredSettingsModules()};
+    MenuDocument m_document; ///< The home menu's.
+    MenuDocument m_documentForOthers; ///< Menu()'s.
+    QTimer m_prepare; ///< After a pie closed: prepareMenu(), while nobody waits.
     qsizetype m_appsNoted = -1;
     bool m_appsFromMenuNoted = false;
     bool m_sycocaAsked = false;

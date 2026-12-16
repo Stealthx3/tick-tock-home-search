@@ -3,13 +3,15 @@
 
 #include "kdemenu.h"
 
+#include <KApplicationTrader>
+#include <KPluginMetaData>
 #include <KServiceGroup>
+#include <KSycoca>
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QIcon>
-
-#include <set>
 
 using namespace Qt::StringLiterals;
 
@@ -25,6 +27,25 @@ QString appIdOf(const KService::Ptr &service)
     return id;
 }
 
+namespace
+{
+/// Whether the theme or the file has it.
+bool hasIcon(const QString &icon)
+{
+    return QDir::isAbsolutePath(icon) ? QFile::exists(icon) : !QIcon::fromTheme(icon).isNull();
+}
+
+bool moduleInstalled(const QString &id)
+{
+    for (const auto *ns : {"plasma/kcms/systemsettings", "plasma/kcms/systemsettings_qwidgets"}) {
+        if (KPluginMetaData::findPluginById(QString::fromLatin1(ns), id).isValid()) {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
 App appOf(const KService::Ptr &service)
 {
     App app;
@@ -32,8 +53,7 @@ App appOf(const KService::Ptr &service)
     app.name = service->name().toStdString();
     // One that does not resolve is left out, for the generic one.
     const QString icon = service->icon();
-    const bool resolves = QDir::isAbsolutePath(icon) ? QFile::exists(icon) : !QIcon::fromTheme(icon).isNull();
-    app.icon = resolves ? icon.toStdString() : std::string();
+    app.icon = hasIcon(icon) ? icon.toStdString() : std::string();
     app.genericName = service->genericName().toStdString();
     for (const QString &c : service->categories()) {
         app.categories.push_back(c.toStdString());
@@ -86,6 +106,62 @@ std::vector<App> appsFromKdeMenu()
     std::set<std::string> seen;
     collect(KServiceGroup::root(), std::string(), seen, out);
     return out;
+}
+
+InstalledApps::InstalledApps(std::set<std::string> modules)
+    : m_modules(std::move(modules))
+{
+}
+
+const InstalledApps::Found &InstalledApps::now()
+{
+    KSycoca::self()->ensureCacheValid();
+    const QString database = KSycoca::absoluteFilePath();
+    const Stamp stamp{database, QFileInfo(database).lastModified(), QIcon::themeName()};
+    if (m_kept && stamp == m_stamp) {
+        std::erase_if(m_withoutIcon, [this](const auto &missing) {
+            if (!hasIcon(missing.second)) {
+                return false;
+            }
+            m_found.apps[missing.first].icon = missing.second.toStdString();
+            return true;
+        });
+        return m_found;
+    }
+
+    ++m_reads;
+    m_found = {};
+    m_found.apps = appsFromKdeMenu();
+    m_found.fromMenu = !m_found.apps.empty();
+    if (!m_found.fromMenu) {
+        // No menu for this session's XDG_MENU_PREFIX, or an empty one: every
+        // app KService knows rather than none.
+        for (const KService::Ptr &s : KApplicationTrader::query([](const KService::Ptr &s) {
+                 return !s->noDisplay();
+             })) {
+            m_found.apps.push_back(appOf(s));
+        }
+    }
+    m_withoutIcon.clear();
+    for (std::size_t i = 0; i < m_found.apps.size(); ++i) {
+        if (!m_found.apps[i].icon.empty()) {
+            continue;
+        }
+        if (const KService::Ptr service = KService::serviceByStorageId(QString::fromStdString(m_found.apps[i].id)); service && !service->icon().isEmpty()) {
+            m_withoutIcon.emplace_back(i, service->icon());
+        }
+    }
+    m_found.systemSettings = bool(KService::serviceByStorageId(u"systemsettings"_s));
+    for (const std::string &module : m_modules) {
+        if (moduleInstalled(QString::fromStdString(module))) {
+            m_found.settingsModules.insert(module);
+        }
+    }
+    m_stamp = stamp;
+    // KService looks at the file at most every 1.5 s: a database written just
+    // now may not be the one that was read. Then it is read again next time.
+    m_kept = stamp.written.isValid() && stamp.written.msecsTo(QDateTime::currentDateTime()) > 2000;
+    return m_found;
 }
 
 } // namespace ticktock::homesearch

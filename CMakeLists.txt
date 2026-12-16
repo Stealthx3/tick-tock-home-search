@@ -90,7 +90,7 @@ endif()
 # Plasma's session management, KService and KIO. Off in the Plasma-free build.
 if(TICKTOCK_BUILD_HOST AND TICKTOCK_BUILD_RENDERER)
     find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS DBus Widgets)
-    find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS Config Service KIO)
+    find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS Config CoreAddons Service KIO)
     find_package(LayerShellQt REQUIRED)
     find_package(LibKWorkspace REQUIRED)
     # Recent in the Apps ring reads Plasma's activity history. Optional:

@@ -39,6 +39,7 @@ struct App {
     /// in Apps follows this folder, so the menu's own filing (and kmenuedit's
     /// moves) decide it; an unknown folder falls back to `categories`.
     std::string menuFolder;
+    bool operator==(const App &) const = default;
 };
 
 /// Which power actions this system allows (KDE's session management).
