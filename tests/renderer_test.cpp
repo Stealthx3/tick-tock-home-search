@@ -916,6 +916,94 @@ private Q_SLOTS:
         QCOMPARE(rows().size(), 0);
     }
 
+    // A long list is made a few milliseconds per frame, from the top (a
+    // common letter's forty rows held the program for 80 to 145 ms). What the
+    // pie's slices fly to is there at once, the rest comes by itself, in
+    // order, and a key typed meanwhile starts with what stays.
+    void aLongListComesInSteps()
+    {
+        Isolated t;
+        QVERIFY(isolated(t));
+        QQuickWindow window;
+        window.resize(1280, 800);
+        auto *rootItem = qobject_cast<QQuickItem *>(t.root.get());
+        rootItem->setParentItem(window.contentItem());
+        const auto out = qScopeGuard([rootItem] { rootItem->setParentItem(nullptr); });
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        constexpr int many = 150;
+        QString items;
+        for (int i = 0; i < many; ++i) {
+            items += uR"(%1{"id":"s%2","label":"%3 %2","action":{"type":"none"}})"_s.arg(i ? u","_s : QString()).arg(i).arg(i % 2 ? u"Sand"_s : u"Sea"_s);
+        }
+        t.search->setProperty("shellMenu", uR"({"format":"org.ticktock.menu","version":2,"menu":{"id":"home","label":"Home","items":[%1]}})"_s.arg(items));
+        auto *list = t.overlay->findChild<QQuickItem *>(u"results"_s);
+        QVERIFY(list);
+        const auto rows = [list] {
+            QList<QQuickItem *> found, todo{list};
+            while (!todo.isEmpty()) {
+                QQuickItem *item = todo.takeFirst();
+                if (item->objectName() == u"resultRow"_s) {
+                    found << item;
+                }
+                todo << item->childItems();
+            }
+            std::sort(found.begin(), found.end(), [list](QQuickItem *a, QQuickItem *b) {
+                return a->mapToItem(list, QPointF()).y() < b->mapToItem(list, QPointF()).y();
+            });
+            return found;
+        };
+        const auto textOf = [](QQuickItem *row) {
+            QVariant data = row->property("modelData");
+            if (data.canConvert<QJSValue>()) {
+                data = data.value<QJSValue>().toVariant();
+            }
+            return data.toMap().value(u"text"_s).toString();
+        };
+        const auto wanted = [&t] {
+            QStringList out;
+            for (const QVariant &g : t.search->property("groups").toList()) {
+                for (const QVariant &r : g.toMap().value(u"rows"_s).toList()) {
+                    out << r.toMap().value(u"text"_s).toString();
+                }
+            }
+            return out;
+        };
+        const auto shown = [&] {
+            QStringList out;
+            for (QQuickItem *row : rows()) {
+                out << textOf(row);
+            }
+            return out;
+        };
+        QMetaObject::invokeMethod(t.search, "start", Q_ARG(QString, u"s"_s), Q_ARG(QString, QString()), Q_ARG(QString, QString()));
+        QVERIFY2(wanted().size() >= many, qPrintable(QString::number(wanted().size())));
+        const qsizetype atOnce = rows().size();
+        QVERIFY2(atOnce >= 5 && atOnce < many, qPrintable(QString::number(atOnce))); // what can be seen, not all
+        // As far down as can be seen there is a row everywhere.
+        qreal bottom = 0;
+        QTest::qWait(0);
+        for (QQuickItem *row : rows()) {
+            bottom = std::max(bottom, row->mapToItem(list, QPointF(0, row->height())).y());
+        }
+        QVERIFY(bottom >= std::min(list->height(), list->property("contentHeight").toReal()) - 1);
+        // A key while the rest is still coming.
+        bool handled = false;
+        QMetaObject::invokeMethod(t.search, "keyPressed", Q_RETURN_ARG(bool, handled), Q_ARG(int, Qt::Key_A), Q_ARG(QString, u"a"_s), Q_ARG(int, 0));
+        QVERIFY(handled);
+        QVERIFY(wanted().size() < many);
+        QTRY_COMPARE(rows().size(), wanted().size());
+        QTRY_COMPARE(shown(), wanted());
+        // And back to the long list, all of it in the end.
+        QMetaObject::invokeMethod(t.search, "keyPressed", Q_RETURN_ARG(bool, handled), Q_ARG(int, Qt::Key_Backspace), Q_ARG(QString, QString()), Q_ARG(int, 0));
+        QTRY_COMPARE(rows().size(), wanted().size());
+        QTRY_COMPARE(shown(), wanted());
+        QMetaObject::invokeMethod(t.search, "reset");
+        QCOMPARE(rows().size(), 0);
+        QTest::qWait(50);
+        QCOMPARE(rows().size(), 0); // nothing is still on its way
+    }
+
     // The overlay can go while a search is in flight: the morph running, rows
     // registered, the capture timer pending. Nothing may touch a destroyed
     // delegate or the destroyed overlay (a crash seen in the integration CI's
