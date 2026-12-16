@@ -132,6 +132,9 @@ std::vector<std::string> recentApps(bool &known)
     return out;
 }
 
+/// What KWin knows the pie's surface by.
+const QString HomeScope = u"tick-tock-home"_s;
+
 /// The System Settings pages the home pie offers (KCM ids).
 std::set<std::string> offeredSettingsModules()
 {
@@ -595,6 +598,12 @@ public Q_SLOTS:
         const qint64 folded = QDateTime::currentMSecsSinceEpoch() + qBound(0, foldMs, 1000);
         QMetaObject::invokeMethod(m_root, "appearAt", Q_ARG(QVariant, double(folded)));
         m_controller->setProperty("swapIn", true);
+        // KWin opens every ordinary window with an effect of its own: it
+        // would fade in and grow over the disc that is there. "utility" is
+        // the kind that no effect of it animates.
+        if (!m_window->isVisible()) {
+            LayerShellQt::Window::get(m_window)->setScope(u"utility"_s);
+        }
         summonAt(x, y);
         m_controller->setProperty("backTarget", targetName);
         if (!isOpen()) {
@@ -1269,6 +1278,7 @@ private Q_SLOTS:
     void onCloseFinished()
     {
         m_window->hide();
+        LayerShellQt::Window::get(m_window)->setScope(HomeScope); // after SwapFromContext
         m_prepare.start(); // what was chosen is in Recent by then
     }
 
@@ -1930,7 +1940,7 @@ int main(int argc, char **argv)
                                                     | LayerShellQt::Window::AnchorRight));
     layer->setExclusiveZone(-1);
     layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityExclusive);
-    layer->setScope(u"tick-tock-home"_s);
+    layer->setScope(HomeScope);
 
     HomeHost host(window, window);
     auto bus = QDBusConnection::sessionBus();
