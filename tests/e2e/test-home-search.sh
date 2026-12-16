@@ -245,6 +245,12 @@ step 0
 sleep 0.5
 echo "s_after=$(prop Shortcuts | tr '\n' '|')|" >>"$r"
 
+# The warm-up at start (HS-13) is over before the first Meta, as after a login;
+# one in the middle of it is tests/e2e/test-warmup.sh's. Slow runners take
+# a second or more for it.
+for _ in $(seq 1 60); do grep -q 'warmed up in\|no warm-up:' "$h/app.log" && break; sleep 0.25; done
+echo "a_warm=$(grep -o 'warmed up in [0-9]* ms ([a-z :]*)\|no warm-up' "$h/app.log" | head -n 1)" >>"$r"
+
 step 1
 # 1. Meta opens the home pie at the pointer, with its eight slices.
 meta_at 500 400
@@ -382,6 +388,13 @@ grep -o '[0-9]* ms after Meta' "$h/app.log" | head -n 4 | awk '{print $1}' | tr 
     read -r first a b c
     median=$(printf '%s\n' "$a" "$b" "$c" | sort -n | sed -n 2p)
     echo "a_first_meta=$first,$median,$([ -n "$first" ] && [ -n "$median" ] && [ "$((first * 2))" -le "$((median * 3 + 80))" ] && echo ok || echo slow)" >>"$r"
+}
+# The same for what is seen, the first frame drawn, which those lines leave
+# out: without the warm-up it came 2 to 3 times later than the next ones'.
+grep -o 'first frame drawn at [0-9]* ms' "$h/app.log" | head -n 4 | awk '{print $5}' | tr '\n' ' ' | {
+    read -r first a b c
+    median=$(printf '%s\n' "$a" "$b" "$c" | sort -n | sed -n 2p)
+    echo "a_first_frame=$first,$median,$([ -n "$first" ] && [ -n "$median" ] && [ "$((first * 2))" -le "$((median * 3 + 80))" ] && echo ok || echo slow)" >>"$r"
 }
 
 step 6
@@ -1222,6 +1235,12 @@ check 'a_retry=0$' "the first Meta did not open the home pie without a retry"
 check 'g3_best=Favorites$' "the search did not find the Favorites ring (LW-57)"
 check 'g3_ring=boolean false,boolean true,int32 2$' "Enter on a ring found by the search did not bring back the pie open there (LW-57)"
 check 'a_first_meta=.*,ok$' "the first Meta was more than 1.5 times slower than the next ones (HS-13)"
+if grep -q '^a_warm=no warm-up$' "$home/result"; then
+    echo "note: this pie engine has no rehearsal, so no warm-up; the first frame's time is not checked"
+else
+    check 'a_warm=warmed up in [0-9]* ms (drawn)$' "the home ring was not warmed up at start (HS-13)"
+    check 'a_first_frame=.*,ok$' "the first pie's first frame came more than 1.5 times later than the next ones' (HS-13)"
+fi
 check 'a_open=.*true' "Meta did not open the home pie"
 check 'a_files=\(org.kde.dolphin\|no-dolphin\)$' "Apps > Files is not the session's file manager, Dolphin (HS-16)"
 check 'a_shape=full [0-9.]* 500,400 hub' "the first home pie was not drawn whole at the pointer (500,400)"

@@ -4,13 +4,16 @@
 // ticktock-home-test-window <title> <log file> [app id]: a plain window for the
 // end-to-end tests (after tick-tock-input's tests/e2e/testwindow.cpp). It
 // appends "<title> active" or "<title> inactive" to the log file whenever it
-// gains or loses activation, and "<title> started" when it starts. With an
+// gains or loses activation, "<title> started" when it starts, and "click
+// <title>" and "key <text> <title>" for input it gets. With an
 // app id, the window belongs to that app's desktop file, so KWin and KRunner
-// see it as an open window of the app. Each line ends with the process id, so
+// see it as an open window of the app. The activation lines end with the process id, so
 // windows with one title can be told apart.
 
 #include <QFile>
 #include <QGuiApplication>
+#include <QKeyEvent>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QRasterWindow>
 
@@ -36,6 +39,14 @@ public:
     }
 
 protected:
+    void mousePressEvent(QMouseEvent *) override
+    {
+        note(m_log, QStringLiteral("click ") + title());
+    }
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        note(m_log, QStringLiteral("key ") + event->text() + u' ' + title());
+    }
     void paintEvent(QPaintEvent *) override
     {
         QPainter(this).fillRect(QRect(QPoint(), size()), isActive() ? Qt::darkCyan : Qt::gray);
