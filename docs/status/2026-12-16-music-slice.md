@@ -10,6 +10,8 @@
 | none, with a default music app | starts it; the pie closes once it has started, or stays and says "Elisa did not start" | "Open Elisa" |
 | no app plays audio | dimmed | "No music app installed" |
 
+The real app in a nested session at scale 1.25: [the three states and the control](../readme/music-slice.png).
+
 - **Live:** a player that opens or goes, or another default app, changes that one slice of the open pie (the engine's `setItem`). The pie, its zoom and its aim stay. The control itself goes back to the pie when the last player goes.
 - **Keys:** Tab, Space and Ctrl+Enter go on to the open control.
 - **The search** finds Music in each state; choosing the control opens it in the pie.
@@ -27,3 +29,4 @@
 **Open.**
 - **The Timepiece's fan:** it would need a `mediaSource` for its own `ControlHost` to show the control there. Until then its Music asks for the player's window, which KWin may only mark as wanting attention: the click was on The Timepiece, not on this app.
 - The words "… did not start" are placeholders.
+- The hub cuts "No music app installed" short ("No music app i…").
