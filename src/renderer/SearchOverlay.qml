@@ -575,8 +575,9 @@ FocusScope {
             /// How many rows there are, from the top; all of them once the
             /// list has been still for a moment.
             property int made: 0
-            /// How many the list has.
+            /// How many the list has, and the list.
             property int wanted: 0
+            property var list: []
             // A row takes a few milliseconds to make, and a common letter
             // finds forty: in one step they held the program for 80 to 145 ms
             // (the Dell). So the list is made from the top for a few
@@ -584,7 +585,7 @@ FocusScope {
             // the pie's slices fly to, as far down as can be seen, so nothing
             // on the screen goes or moves for it.
             function sync() {
-                const list = Array.from(groups, (g) => ({ title: g.title, source: g.source, rows: Array.from(g.rows) }))
+                list = Array.from(groups, (g) => ({ title: g.title, source: g.source, rows: Array.from(g.rows) }))
                 const there = new Set()
                 for (let g = 0; g < groupRepeater.count; ++g) {
                     const names = groupRepeater.itemAt(g)?.names
@@ -605,13 +606,13 @@ FocusScope {
                     }
                 }
                 wanted = n
-                show(list, atOnce)
-                grow(list)
+                show(atOnce)
+                grow()
             }
-            function grow(list) {
+            function grow() {
                 const start = Date.now()
                 while (made < wanted && Date.now() - start < 4) {
-                    show(list, made + 1)
+                    addNext()
                 }
                 if (made < wanted) {
                     more.restart()
@@ -620,10 +621,25 @@ FocusScope {
             Timer {
                 id: more
                 interval: 8
-                onTriggered: results.grow(Array.from(results.groups, (g) => ({ title: g.title, source: g.source, rows: Array.from(g.rows) })))
+                onTriggered: results.grow()
             }
-            /// The list's first `count` rows, in their groups.
-            function show(list, count) {
+            /// The list's next row, below the ones there are.
+            function addNext() {
+                let g = 0, i = made
+                while (i >= list[g].rows.length) {
+                    i -= list[g++].rows.length
+                }
+                if (g >= groupNames.count) {
+                    groupNames.append({ key: list[g].source + "/" + list[g].title })
+                    groupRepeater.itemAt(g).modelData = { title: list[g].title, source: list[g].source, rows: [list[g].rows[i]] }
+                } else {
+                    groupRepeater.itemAt(g).add(list[g].rows[i])
+                }
+                ++made
+            }
+            /// Only the list's first `count` rows, in their groups: what stays
+            /// is kept, what is new made, the rest goes.
+            function show(count) {
                 let left = count
                 const part = []
                 for (const g of list) {
@@ -651,6 +667,10 @@ FocusScope {
                     property var modelData: ({title: "", source: -1, rows: []})
                     onModelDataChanged: overlay.keep(rowNames, rowRepeater, Array.from(modelData.rows), (r) => r.key)
                     readonly property alias names: rowNames
+                    function add(row) {
+                        rowNames.append({ key: row.key })
+                        rowRepeater.itemAt(rowNames.count - 1).modelData = row
+                    }
                     ListModel { id: rowNames }
                     Accessible.role: Accessible.Grouping
                     Accessible.name: modelData.title
