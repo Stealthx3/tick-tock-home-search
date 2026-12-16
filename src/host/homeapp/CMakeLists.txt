@@ -18,7 +18,7 @@ target_link_libraries(tick-tock-home-settings PUBLIC KF6::ConfigCore KF6::Config
 # them from an isolated XDG tree.
 add_library(tick-tock-home-apps STATIC kdemenu.cpp)
 target_include_directories(tick-tock-home-apps PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(tick-tock-home-apps PUBLIC KF6::Service Qt6::Gui TickTock::HomeSearchCore)
+target_link_libraries(tick-tock-home-apps PUBLIC KF6::Service Qt6::Gui TickTock::HomeSearchCore PRIVATE KF6::CoreAddons)
 
 # Plasma's launcher favorites (plasmafavorites.h), apart so a test can read
 # them from a fixture activity database and statsrc.

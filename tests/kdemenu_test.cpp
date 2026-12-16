@@ -194,6 +194,68 @@ private Q_SLOTS:
         QVERIFY(!child(*apps, "office")->enabled);
     }
 
+    // Kept between summons, and read again as soon as the database is another
+    // one: an app installed, edited or removed is there at the next look.
+    void installedAppsAreKept()
+    {
+        const auto names = [](const InstalledApps::Found &found) {
+            std::map<std::string, std::string> out;
+            for (const App &a : found.apps) {
+                out[a.id] = a.name;
+            }
+            return out;
+        };
+        // KService looks for changes at most every 1.5 s, and a database
+        // younger than 2 s is not relied on.
+        const auto settle = [] {
+            QTest::qWait(2200);
+        };
+        InstalledApps installed;
+        settle();
+        QVERIFY(installed.now().fromMenu);
+        QCOMPARE(installed.now().apps, appsFromKdeMenu());
+        QCOMPARE(installed.reads(), 1);
+
+        const QString added = systemDirs->path() + u"/share/applications/tt-added.desktop"_s;
+        write(added, app("Added", "Utility;"));
+        settle();
+        QVERIFY(names(installed.now()).contains("tt-added"));
+        // Just written: read once more, then kept again.
+        settle();
+        installed.now();
+        const int reads = installed.reads();
+        QCOMPARE(installed.now().apps, appsFromKdeMenu());
+        QCOMPARE(installed.reads(), reads);
+
+        // Edited, with an icon that is not there yet.
+        const QString icon = systemDirs->path() + u"/tt-late.svg"_s;
+        // Replaced, as installers and editors do: KService looks at the
+        // folders, so a file written over in place is not seen by anyone.
+        QVERIFY(QFile::remove(added));
+        write(added, app("Renamed", "Utility;").replace("application-x-executable", icon.toUtf8()));
+        settle();
+        QCOMPARE(names(installed.now())["tt-added"], "Renamed");
+        QCOMPARE(installed.now().apps, appsFromKdeMenu());
+        settle();
+        const auto iconOf = [&installed] {
+            for (const App &a : installed.now().apps) {
+                if (a.id == "tt-added") {
+                    return QString::fromStdString(a.icon);
+                }
+            }
+            return u"no app"_s;
+        };
+        QCOMPARE(iconOf(), QString());
+        const int again = installed.reads();
+        write(icon, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"/>");
+        QCOMPARE(iconOf(), icon); // the installer wrote it after the app
+        QCOMPARE(installed.reads(), again);
+
+        QVERIFY(QFile::remove(added));
+        settle();
+        QVERIFY(!names(installed.now()).contains("tt-added"));
+    }
+
     // A folder the person made in kmenuedit is not one of Plasma's: the
     // app's categories decide its ring.
     void unknownFolderFallsBackToCategories()
