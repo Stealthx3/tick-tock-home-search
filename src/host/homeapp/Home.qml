@@ -118,6 +118,8 @@ Window {
             Component.onCompleted: {
                 rehearsalPie.rehearsal = true // the host checked the engine has it
                 rehearsalPie.summonJson(rehearsal.json, pie.screen.width / 2, pie.screen.height / 2, PieController.NodeChain, true, false)
+                // The search's copies of the ring too, for the first letter typed.
+                overlay.prepare(rehearsalPie.levels[0])
             }
         }
     }
@@ -171,8 +173,16 @@ Window {
         return true
     }
 
-    // The newest level's hub: where the field goes.
-    readonly property var hub: pie.levels.length > 0 ? pie.levels[pie.levels.length - 1] : null
+    // The newest level, for the search that takes its place: where its hub is
+    // and its slices. Not a reel's or a control's until there is a search:
+    // each read converts every slice, and All apps has hundreds.
+    readonly property var hub: {
+        if (pie.controlActive && !search.active && overlay.morph <= 0) {
+            return null
+        }
+        const levels = pie.levels
+        return levels.length > 0 ? levels[levels.length - 1] : null
+    }
 
     PieController {
         id: pie

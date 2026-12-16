@@ -322,14 +322,15 @@ FocusScope {
             anchors.verticalCenter: parent.verticalCenter
             height: overlay.fieldInner
             spacing: 6
-            ControlsImpl.IconImage { // the search glyph (plates, artbook 5.13)
+            // The search glyph (plates, artbook 5.13). Not an IconImage: that
+            // one looks the icon up in the theme again with every change of
+            // its size, and the hidden field takes a new size with each pie
+            // that opens (two thirds of a summon's time).
+            ThemeIcon {
                 id: glyph
                 width: overlay.queryTextSize; height: width
                 name: "tt-search"
                 color: themePalette.highlight
-                sourceSize: Qt.size(width, height)
-                smooth: true
-                mipmap: true // drawn scaled while the panel grows
                 anchors.verticalCenter: parent.verticalCenter
             }
             // The keyboard focus, so that input methods (dead keys, Compose,
@@ -750,17 +751,92 @@ FocusScope {
 
     // The pie's slices, each icon and label flying to its row; a slice with
     // no row drifts into the field and fades.
+    //
+    // The copies that fly are kept from one pie to the next and only told
+    // what they show: making one is dear (looking its icon up takes several
+    // milliseconds), and the level changes with every summon and every step
+    // of the aim. They are brought up to date one at a time while the pie is
+    // at rest, all at once when the search starts before that, so the first
+    // letter finds them there. A level whose slices the pie does not draw, a
+    // list, a reel or a control in the pie's place (PieController.List, Reel
+    // and Control: 3 to 5), has none: All apps is a reel of hundreds.
+    readonly property bool flying: controller.active || morph > 0
+    /// The slices the copies are to show: those of the last ring.
+    property var flySlices: []
+    /// How many copies, from the first, show them already.
+    property int flyReady: 0
+    function takeLevel(level) {
+        if (!level || !level.slices || (level.form >= 3 && level.form <= 5)) {
+            // Nothing to fly from here; the copies wait for the next ring.
+            flyRest.stop()
+            if (flying && level) {
+                flySlices = []
+                flyReady = 0
+            }
+            return
+        }
+        flySlices = Array.from(level.slices)
+        flyReady = 0
+        if (flying) {
+            bringCopies()
+        } else {
+            flyRest.next()
+        }
+    }
+    /// Brings the copies up to date, `most` of them at a time (default: all).
+    function bringCopies(most) {
+        const until = most ? Math.min(flySlices.length, flyReady + most) : flySlices.length
+        for (; flyReady < until; ++flyReady) {
+            if (flyReady >= pool.count) {
+                pool.append({ place: flyReady }) // (a count as the model would make them all anew)
+            }
+            copies.itemAt(flyReady).show(flySlices[flyReady])
+        }
+        return flyReady >= flySlices.length
+    }
+    /// For a host that knows a ring before it opens (tick-tock-home's
+    /// warm-up at login): its copies now, while nobody waits.
+    function prepare(level) {
+        takeLevel(level)
+        flyRest.stop()
+        bringCopies()
+    }
+    onPieLevelChanged: takeLevel(pieLevel)
+    onFlyingChanged: if (flying) { takeLevel(pieLevel) }
+    Timer {
+        id: flyRest
+        // At rest: no change for a moment; then a copy every few frames.
+        function next() { interval = 250; restart() }
+        onTriggered: {
+            if (!overlay.bringCopies(1)) {
+                interval = 40
+                restart()
+            }
+        }
+    }
+    ListModel { id: pool }
     Repeater {
-        model: overlay.pieLevel && overlay.pieLevel.slices ? overlay.pieLevel.slices : []
+        id: copies
+        objectName: "flyingSlices"
+        model: pool
         delegate: Item {
             id: fly
             antialiasing: true
-            required property var modelData
+            required property int index
+            /// The slice shown: {id, label, icon, iconX, iconY, iconSize, back, enabled}.
+            property var modelData: ({id: "", label: "", icon: "", iconX: 0, iconY: 0, iconSize: 0})
+            function show(slice) {
+                const old = modelData
+                if (["id", "label", "icon", "iconX", "iconY", "iconSize", "back", "enabled"].some((k) => old[k] !== slice[k])) {
+                    modelData = slice
+                }
+            }
+            objectName: "flyingSlice"
             readonly property var t: overlay.flyTargets[modelData.id]
             readonly property real e: overlay.morph
             // the pie draws its icon inside the slice's icon box
             readonly property real iconStart: (modelData.iconSize > 0 ? modelData.iconSize : 40) * 0.62
-            visible: !modelData.back && e > 0 && e < 1
+            visible: index < overlay.flySlices.length && !modelData.back && e > 0 && e < 1
             // a dimmed slice (Music) stays dimmed in flight
             opacity: (modelData.enabled === false ? 0.4 : 1) * (t ? (e < 0.85 ? 1 : (1 - e) / 0.15) : Math.max(0, 1 - e * 2.5))
             ThemeIcon {
