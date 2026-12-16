@@ -118,6 +118,36 @@ FocusScope {
         }
     }
 
+    /// Brings a Repeater over `names` (a ListModel of keys) to `list`: the
+    /// items whose key stays are kept, moved to their place and told their new
+    /// data (`modelData`) where it changed; the others go; new ones are made.
+    function keep(names, repeater, list, keyOf) {
+        const keys = list.map(keyOf)
+        for (let i = names.count - 1; i >= 0; --i) {
+            if (keys.indexOf(names.get(i).key) < 0) {
+                names.remove(i)
+            }
+        }
+        for (let i = 0; i < keys.length; ++i) {
+            let at = i
+            while (at < names.count && names.get(at).key !== keys[i]) {
+                ++at
+            }
+            if (at >= names.count) {
+                names.insert(i, { key: keys[i] })
+            } else if (at !== i) {
+                names.move(at, i, 1)
+            }
+            const item = repeater.itemAt(i)
+            if (JSON.stringify(item.modelData) !== JSON.stringify(list[i])) {
+                item.modelData = list[i]
+            }
+        }
+    }
+    /// A result row before it is told what it shows.
+    readonly property var blankRow: ({key: "", text: "", subtext: "", icon: "", shortcut: "", heading: "", best: false, sliceId: "",
+                                      answer: false, enabled: true, actions: [], actionIcons: []})
+
     ThemePalette { id: themePalette }
 
     // Accessibility (Phase 7.1): the panel is a pane holding the search field
@@ -533,23 +563,47 @@ FocusScope {
             width: resultsView.width
             spacing: 0
 
+            // The groups and their rows are kept by name (each group's title
+            // and source, each row's `key`) from one key typed to the next:
+            // only a result that is new gets a new row, so one that stays
+            // keeps its icon on screen. With the controller's lists as the
+            // models, every key made every row anew, and each icon was blank
+            // for the few frames it is built after its text.
+            readonly property var groups: overlay.controller.groups
+            onGroupsChanged: sync()
+            Component.onCompleted: sync()
+            function sync() {
+                const list = Array.from(groups)
+                overlay.keep(groupNames, groupRepeater, list, (g) => g.source + "/" + g.title)
+                // Rows moved: where the slices fly to is taken again.
+                if (overlay.controller.active) {
+                    captureTimer.restart()
+                }
+            }
+            ListModel { id: groupNames }
             Repeater {
-                model: overlay.controller.groups
+                id: groupRepeater
+                model: groupNames
                 delegate: Column {
                     id: group
-                    required property var modelData
                     required property int index
+                    required property string key
+                    property var modelData: ({title: "", source: -1, rows: []})
+                    onModelDataChanged: overlay.keep(rowNames, rowRepeater, Array.from(modelData.rows), (r) => r.key)
+                    ListModel { id: rowNames }
                     Accessible.role: Accessible.Grouping
                     Accessible.name: modelData.title
                     width: results.width
                     spacing: 0
 
                     Repeater {
-                        model: group.modelData.rows
+                        id: rowRepeater
+                        model: rowNames
                         delegate: Column {
                           id: entry
-                          required property var modelData
                           required property int index
+                          required property string key
+                          property var modelData: overlay.blankRow
                           width: results.width
                           Text {
                               Accessible.role: Accessible.Heading
@@ -579,6 +633,7 @@ FocusScope {
                             Accessible.selected: selected
                             Accessible.focusable: false
                             readonly property var modelData: entry.modelData
+                            onModelDataChanged: if (modelData.sliceId) overlay.registerRow(modelData.sliceId, tile, label)
                             readonly property int index: entry.index
                             // The selection lives in the controller, not in the
                             // rows: moving it rebuilds no delegate (HS-03).
@@ -604,7 +659,6 @@ FocusScope {
                                 id: tile
                                 antialiasing: true
                                 Accessible.ignored: true
-                                Component.onCompleted: if (row.modelData.sliceId) overlay.registerRow(row.modelData.sliceId, tile, label)
                                 x: overlay.margin
                                 y: Math.round((row.baseHeight - height) / 2)
                                 width: overlay.iconTile; height: overlay.iconTile
@@ -625,6 +679,7 @@ FocusScope {
                                         // An app in the theme's own icon where it has one
                                         // (Ember's app icons), else the icon it came with.
                                         ThemeIcon {
+                                            objectName: "resultIcon"
                                             name: row.modelData.icon
                                             color: themePalette.buttonText
                                         }
