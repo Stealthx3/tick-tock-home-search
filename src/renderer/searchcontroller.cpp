@@ -6,6 +6,7 @@
 #ifdef TICKTOCK_HOMESEARCH_HAS_KIO
 #include <KUriFilter>
 #endif
+#include <QHash>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
@@ -395,6 +396,22 @@ void SearchController::rebuild()
     // its target's name (p. 62).
     const bool answered = a.hasBest() && a.groups.front().source == Source::Answers;
     bool also = false;
+    // Each row's name for the overlay, the same from key to key while the
+    // result is there, so that its row and its icon stay: the runner's match
+    // or the slice's path; a number behind it where two are alike.
+    QHash<QString, int> keys;
+    const auto keyOf = [&keys](const Result &res) {
+        QString key = QString::number(int(res.source)) + u'/';
+        if (!res.path.empty()) {
+            for (const std::string &id : res.path) {
+                key += q(id) + u'/';
+            }
+        } else {
+            key += q(res.id.empty() ? (res.source == Source::Web ? std::string("web") : res.text) : res.id);
+        }
+        const int n = keys[key]++;
+        return n == 0 ? key : key + u'#' + QString::number(n);
+    };
     for (std::size_t g = 0; g < a.groups.size(); ++g) {
         const Group &group = a.groups[g];
         const QString title = group.source == Source::Target && m_session.hasChip() ? q(m_session.target()) : q(group.title);
@@ -426,7 +443,8 @@ void SearchController::rebuild()
             if (answer && !text.startsWith(u'=') && res.category.find("Calculator") != std::string::npos) {
                 text.prepend(u"= "_s);
             }
-            rows << QVariantMap{{u"text"_s, text},
+            rows << QVariantMap{{u"key"_s, keyOf(res)},
+                                {u"text"_s, text},
                                 {u"subtext"_s, shownSubtext(res, m_targetNoun)},
                                 {u"icon"_s, q(res.icon)},
                                 {u"shortcut"_s, q(res.shortcut)},

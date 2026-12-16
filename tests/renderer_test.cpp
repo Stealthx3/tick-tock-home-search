@@ -29,6 +29,9 @@
 #include <QInputMethodEvent>
 #include <QJSValue>
 #include <QAbstractItemModel>
+#include <QMap>
+#include <QSet>
+#include <QHash>
 #include <QPointer>
 #include <QScopeGuard>
 #include <QTimer>
@@ -817,6 +820,100 @@ private Q_SLOTS:
         QMetaObject::invokeMethod(overlay, "prepare", Q_ARG(QVariant, level(0, 9, u"c"_s)));
         QCOMPARE(shown().size(), 9);
         QCOMPARE(shown().last(), u"c8"_s);
+    }
+
+    // A result that stays from one key to the next keeps its row and the
+    // icon in it; only a new one gets a row of its own. (Each key made every
+    // row anew, and every icon went blank for 60 to 100 ms.)
+    void resultsKeepTheirRows()
+    {
+        auto *overlay = m_root->property("overlay").value<QQuickItem *>();
+        QMetaObject::invokeMethod(m_search, "reset");
+        // In a window that is drawn: only then are the rows laid out.
+        QQuickWindow window;
+        window.resize(1280, 800);
+        auto *rootItem = qobject_cast<QQuickItem *>(m_root.get());
+        QVERIFY(rootItem);
+        rootItem->setParentItem(window.contentItem());
+        const auto out = qScopeGuard([this, rootItem] {
+            QMetaObject::invokeMethod(m_search, "reset");
+            rootItem->setParentItem(nullptr);
+        });
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const auto rows = [overlay] {
+            QMap<QString, QQuickItem *> out;
+            QList<QQuickItem *> todo{overlay->findChild<QQuickItem *>(u"results"_s)};
+            while (!todo.isEmpty()) {
+                QQuickItem *item = todo.takeFirst();
+                if (item->objectName() == u"resultRow"_s) {
+                    QVariant data = item->property("modelData");
+                    if (data.canConvert<QJSValue>()) {
+                        data = data.value<QJSValue>().toVariant();
+                    }
+                    out.insert(data.toMap().value(u"key"_s).toString(), item);
+                }
+                todo << item->childItems();
+            }
+            return out;
+        };
+        const auto keys = [this] {
+            QStringList out;
+            for (const QVariant &g : m_search->property("groups").toList()) {
+                for (const QVariant &r : g.toMap().value(u"rows"_s).toList()) {
+                    out << r.toMap().value(u"key"_s).toString();
+                }
+            }
+            return out;
+        };
+        // "s" finds several of the home menu's slices, "se" fewer of them.
+        QMetaObject::invokeMethod(m_search, "start", Q_ARG(QString, u"s"_s), Q_ARG(QString, QString()), Q_ARG(QString, QString()));
+        QTest::qWait(400); // the icons are there
+        const QMap<QString, QQuickItem *> before = rows();
+        const QStringList first = keys();
+        QVERIFY2(first.size() >= 3, qPrintable(first.join(u", ")));
+        QCOMPARE(QSet<QString>(first.cbegin(), first.cend()).size(), first.size()); // one key each
+        QCOMPARE(before.size(), first.size());
+        QHash<QQuickItem *, QPointer<QQuickItem>> icons;
+        for (QQuickItem *row : before) {
+            auto *icon = row->findChild<QQuickItem *>(u"resultIcon"_s);
+            QVERIFY(icon);
+            icons.insert(row, icon);
+        }
+        key(Qt::Key_E, u"e"_s);
+        const QStringList second = keys();
+        const QMap<QString, QQuickItem *> after = rows();
+        QCOMPARE(after.size(), second.size());
+        int stayed = 0;
+        for (const QString &k : second) {
+            QVERIFY(after.contains(k));
+            if (before.contains(k)) {
+                ++stayed;
+                QCOMPARE(after.value(k), before.value(k));
+                // Its icon too, at once: not made again a few frames later.
+                QCOMPARE(after.value(k)->findChild<QQuickItem *>(u"resultIcon"_s), icons.value(after.value(k)).data());
+            }
+        }
+        QVERIFY(stayed > 0);
+        // In the list's order on screen.
+        const auto inOrder = [&] {
+            qreal last = -1;
+            for (const QString &k : second) {
+                const qreal y = after.value(k)->mapToItem(overlay, QPointF(0, 0)).y();
+                if (y <= last) {
+                    return false;
+                }
+                last = y;
+            }
+            return true;
+        };
+        QTRY_VERIFY(inOrder());
+        // And back: the ones that were gone are there again.
+        key(Qt::Key_Backspace);
+        QCOMPARE(keys(), first);
+        QCOMPARE(rows().size(), first.size());
+        QMetaObject::invokeMethod(m_search, "reset");
+        QCOMPARE(rows().size(), 0);
     }
 
     // The overlay can go while a search is in flight: the morph running, rows
