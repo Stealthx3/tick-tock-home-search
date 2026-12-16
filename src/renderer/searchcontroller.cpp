@@ -16,6 +16,7 @@
 #include <homemenu.h>
 #include <menuformat.h>
 
+#include <KPluginMetaData>
 #include <KRunner/AbstractRunner>
 #include <KRunner/Action>
 #include <KRunner/QueryMatch>
@@ -197,6 +198,19 @@ SearchController::SearchController(QObject *parent)
 
 SearchController::~SearchController() = default;
 
+void SearchController::prepare()
+{
+    ensureModel(); // the model loads the plugins at the event loop's next turn
+}
+
+void SearchController::allowConverter()
+{
+    if (m_withoutConverter && m_model->runnerManager() == m_withoutConverter) {
+        m_withoutConverter->setAllowedRunners({});
+    }
+    m_withoutConverter = nullptr;
+}
+
 void SearchController::ensureModel()
 {
     if (m_model) {
@@ -205,6 +219,18 @@ void SearchController::ensureModel()
     // KRunner's own model with KRunner's own configuration (krunnerrc), so the
     // overlay finds what KRunner finds (README, "Done when").
     m_model = std::make_unique<KRunner::ResultsModel>();
+    // The list only narrows: a plugin switched off in KRunner's settings
+    // stays off. Set before the model loads anything (prepare()).
+    QStringList others;
+    for (const KPluginMetaData &plugin : KRunner::RunnerManager::runnerMetaDataList()) {
+        if (plugin.pluginId() != "unitconverter"_L1 && plugin.pluginId() != "krunner_unitconverter"_L1) {
+            others << plugin.pluginId();
+        }
+    }
+    if (!others.isEmpty()) { // an empty list allows every plugin
+        m_withoutConverter = m_model->runnerManager();
+        m_withoutConverter->setAllowedRunners(others);
+    }
     connect(m_model.get(), &QAbstractItemModel::modelReset, this, &SearchController::scheduleRebuild);
     connect(m_model.get(), &QAbstractItemModel::layoutChanged, this, &SearchController::scheduleRebuild);
     connect(m_model.get(), &QAbstractItemModel::rowsInserted, this, &SearchController::scheduleRebuild);
@@ -268,7 +294,13 @@ void SearchController::reset()
 void SearchController::runQuery()
 {
     ensureModel();
-    m_model->setQueryString(q(m_session.query()));
+    const QString query = q(m_session.query());
+    if (std::any_of(query.cbegin(), query.cend(), [](QChar c) {
+            return c.isNumber();
+        })) {
+        allowConverter();
+    }
+    m_model->setQueryString(query);
     rebuild(); // the shell's own slices answer at once; KRunner's follow
 }
 
