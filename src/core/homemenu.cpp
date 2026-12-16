@@ -387,6 +387,31 @@ AppGroup appGroupOf(const App &app)
     return AppGroup::Tools; // no main category
 }
 
+MenuItem musicSlice(const HomeEnvironment &env)
+{
+    MenuItem music;
+    if (env.musicPlayer) {
+        // The music control (the maintainer, 2026-12-16), by its name in the
+        // menu format. An engine from before it knows no such type, and would
+        // not read the menu.
+        if (const auto type = pieengine::controlTypeFromName("music")) {
+            music.id = "music";
+            music.label = "Music";
+            music.icon = "tt-music";
+            music.control.type = *type;
+        } else {
+            music = dimmed("music", "Music", "tt-music", "The music control is not in this build");
+        }
+    } else if (!env.musicApp.empty()) {
+        music = leaf("music", "Music", "tt-music", actions::OpenMusicApp);
+        music.description = "Open " + env.musicApp; // the hub's line while it is aimed
+    } else {
+        music = dimmed("music", "Music", "tt-music", "No music app installed");
+    }
+    music.shortcut = "Meta+M"; // GUESS (see Apps)
+    return music;
+}
+
 Menu homeMenu(const HomeEnvironment &env)
 {
     Menu menu;
@@ -420,11 +445,7 @@ Menu homeMenu(const HomeEnvironment &env)
     root.items.push_back(powerSlice(env.power));
     root.items.push_back(settingsSlice(env));
 
-    // Music stays in its slot, dimmed, until the music pie arrives after
-    // release 1 (case study p. 37; plan section 5.3).
-    MenuItem music = dimmed("music", "Music", "tt-music", "The music pie comes after release 1");
-    music.shortcut = "Meta+M"; // GUESS (see Apps)
-    root.items.push_back(std::move(music));
+    root.items.push_back(musicSlice(env));
 
     root.items.push_back(favoritesSlice(env));
     arrange(root.items, env);

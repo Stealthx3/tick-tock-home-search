@@ -65,6 +65,13 @@ struct HomeEnvironment {
     /// The context pies are available (tick-tock-context-pies'
     /// org.ticktock.ContextPies is on the bus); otherwise Context is dimmed.
     bool contextPies = false;
+    /// Music: a media player is open (tick-tock-controls' MediaPlayerSource,
+    /// `available`), so the slice is the music control.
+    bool musicPlayer = false;
+    /// Without one: the name of the default music app, which the slice then
+    /// starts (`defaultAppName`); empty: no installed app plays audio, and
+    /// the slice is dimmed (rule 2.28).
+    std::string musicApp;
     std::string fileManager; ///< App id of the default file manager; empty: Files is dimmed.
     PowerCapabilities power;
     std::set<std::string> settingsModules; ///< Installed System Settings modules (KCM ids).
@@ -88,6 +95,9 @@ inline constexpr const char *ShowWindowOverview = "windows.overview";
 /// finger where the home pie was, in its place: tick-tock-context-pies'
 /// ShowContextAt(x, y, input).
 inline constexpr const char *ShowContext = "home.context";
+/// Music with no player open: starts the default music app (the source's
+/// openDefaultApp(), so it is looked up when it runs).
+inline constexpr const char *OpenMusicApp = "music.open";
 inline constexpr const char *OpenSettings = "settings.open"; ///< args.module: a KCM id, or empty for System Settings.
 /// Settings ▸ Input: the System Settings page for the input in use, decided
 /// when it runs (inputSettingsModule).
@@ -120,6 +130,11 @@ enum class AppGroup { Internet, Office, Media, Games, Tools, None };
 /// none (LW-54); anything else to Tools. The file manager is in no group
 /// either: it is the Files slice.
 AppGroup appGroupOf(const App &app);
+
+/// The Music slice in its three states (HomeEnvironment::musicPlayer,
+/// musicApp). Its id, label, icon and shortcut are the same in each, so a
+/// host can change the open pie's slice in place.
+pieengine::MenuItem musicSlice(const HomeEnvironment &env);
 
 /// The System Settings page for each input (artbook 5.13, rule 1.5: Settings
 /// ▸ Input opens the page for the input in use), by the input matrix's input
