@@ -71,6 +71,57 @@ Window {
         return null
     }
 
+    // The home ring made and drawn once, out of sight, for the host's
+    // warm-up (main.cpp, warmUp()): a controller and a view of its own, so the
+    // pie's state, its signals and everything bound to them stay untouched.
+    // A rehearsal is no open pie (the engine's `rehearsal`, docs/one-pie.md),
+    // makes no sound and does not move. Its opacity is above what the scene
+    // graph leaves out (0.001) and rounds to nothing in the surface's 8 bits
+    // (0.46 / 255). To screen readers it is not there: the look is `inert`
+    // and announces nothing.
+    /// What the rehearsal's look announced, for the host's log and the tests.
+    property string rehearsalSaid: ""
+    function rehearse(json) {
+        rehearsalSaid = ""
+        rehearsal.json = json
+        rehearsal.active = true
+    }
+    function endRehearsal() {
+        rehearsal.active = false
+        rehearsal.json = ""
+    }
+    Loader {
+        id: rehearsal
+        property string json
+        active: false
+        anchors.fill: parent
+        opacity: 0.0018
+        sourceComponent: PieView {
+            // (Guards: looks without these.)
+            onLookItemChanged: {
+                if (lookItem && "inert" in lookItem) {
+                    lookItem.inert = true
+                }
+                if (lookItem && "announced" in lookItem) {
+                    lookItem.announced.connect((text) => { win.rehearsalSaid += text + "|" })
+                }
+            }
+            controller: PieController {
+                id: rehearsalPie
+                zoomKey: pie.zoomKey // the size the pie will have
+                recordDims: false
+                screen: pie.screen
+            }
+            look: ActiveTheme.look
+            soundMuted: true
+            motionScale: 0
+            Component.onCompleted: {
+                rehearsalPie.rehearsal = true // the host checked the engine has it
+                rehearsalPie.summonJson(rehearsal.json, pie.screen.width / 2, pie.screen.height / 2, PieController.NodeChain, true, false)
+            }
+        }
+    }
+
     function summonHome(json, x, y, mode, held) {
         search.reset()
         homeMenu = json

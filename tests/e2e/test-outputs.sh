@@ -18,12 +18,12 @@
 # stood in for by ticktock-home-fake-windows. The layout is the maintainer's
 # workstation's: the 1.0 output at 0,72, the 1.25 one at 1920,0.
 #
-# Usage: test-outputs.sh <tick-tock-home> <qml import path> <matrix> <no-core library> <fake windows>
+# Usage: test-outputs.sh <tick-tock-home> <qml import path> <matrix> <no-core library> <fake windows> <fake input>
 # TICKTOCK_TEST_KEEP=<dir> keeps the logs there. Exit 77 (skipped) when
 # kscreen-doctor is missing or cannot set the scales.
 set -u
 export LANG=C.UTF-8 LC_ALL=C.UTF-8 XDG_MENU_PREFIX=plasma-
-APP="$1"; QMLPATH="$2"; MATRIX="$3"; NOCORE="$4"; FAKEWINDOWS="$5"
+APP="$1"; QMLPATH="$2"; MATRIX="$3"; NOCORE="$4"; FAKEWINDOWS="$5"; FAKE="$6"
 command -v kscreen-doctor >/dev/null 2>&1 || { echo "SKIP: kscreen-doctor is not installed"; exit 77; }
 if [ -n "${TICKTOCK_TEST_KEEP:-}" ]; then
     home="$TICKTOCK_TEST_KEEP"; rm -rf "$home"; mkdir -p "$home"
@@ -62,14 +62,19 @@ TT_FAKE_NO_CONTEXT_X=2401 "$TT_FAKEWINDOWS" "$h/calls.log" >"$h/fakewindows.log"
 pids="$pids $!"
 "$TT_FAKEWINDOWS" --table "$h/calls.log" >/dev/null 2>&1 &
 pids="$pids $!"
-LD_PRELOAD="$TT_NOCORE" QML_IMPORT_PATH="$TT_QMLPATH" TICKTOCK_INPUT_MATRIX="$TT_MATRIX" TICKTOCK_HOME_DRY_RUN=1 QT_FORCE_STDERR_LOGGING=1 \
-    "$TT_APP" >"$h/app.log" 2>&1 &
-pids="$pids $!"
-for _ in $(seq 1 50); do
-    dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner \
-        string:org.ticktock.Home 2>/dev/null | grep -q 'boolean true' && break
-    sleep 0.2
-done
+# start <log>: the app, up to its name on the bus.
+start() {
+    LD_PRELOAD="$TT_NOCORE" QML_IMPORT_PATH="$TT_QMLPATH" TICKTOCK_INPUT_MATRIX="$TT_MATRIX" TICKTOCK_HOME_DRY_RUN=1 QT_FORCE_STDERR_LOGGING=1 \
+        "$TT_APP" >"$1" 2>&1 &
+    app_pid=$!
+    pids="$pids $app_pid"
+    for _ in $(seq 1 50); do
+        dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner \
+            string:org.ticktock.Home 2>/dev/null | grep -q 'boolean true' && break
+        sleep 0.2
+    done
+}
+start "$h/app.log"
 sleep 1
 # On each output from a closed pie: the surface's output and scale, once the
 # compositor's scale has arrived (up to 4 s; it should be there at once), then closed again (Meta while
@@ -111,10 +116,23 @@ echo "ctx_nothing=$(grep -c '^ShowContextAt 2401 500 ' "$h/calls.log"),$(grep -c
 kscreen-doctor output.Virtual-1.scale.1.5 >>"$h/kscreen.log" 2>&1
 sleep 2
 step rescaled 2400 500 "Virtual-1 1.5"
+# The app starts with the pointer on the 1.25 output, as at a login there, and
+# the first summon comes after the warm-up (HS-13): the surface is there with
+# its scale, so that summon waits for nothing.
+kill "$app_pid"; wait "$app_pid" 2>/dev/null
+kscreen-doctor output.Virtual-1.scale.1.25 >>"$h/kscreen.log" 2>&1
+sleep 2
+"$TT_FAKE" move 2400 500 sleep 300
+start "$h/app-warm.log"
+for _ in $(seq 1 60); do grep -q 'warmed up in\|no warm-up:' "$h/app-warm.log" && break; sleep 0.25; done
+summon 2400 500
+echo "warm=$(prop Surface),$(prop IsOpen),$(grep -c 'drawn out of sight on Virtual-1 (device pixel ratio 1.25)' "$h/app-warm.log"),$(grep -c 'a new surface' "$h/app-warm.log")" >>"$r"
+sleep 1
+summon 2400 500
 SESSION
 chmod +x "$home/session.sh"
 
-TT_HOME="$home" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_MATRIX="$MATRIX" TT_NOCORE="$NOCORE" TT_FAKEWINDOWS="$FAKEWINDOWS" \
+TT_HOME="$home" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_MATRIX="$MATRIX" TT_NOCORE="$NOCORE" TT_FAKEWINDOWS="$FAKEWINDOWS" TT_FAKE="$FAKE" \
 XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache" XDG_RUNTIME_DIR="$home/runtime" \
 XDG_CURRENT_DESKTOP=KDE KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 \
     setsid sh -c 'echo $$ >"$0"; exec "$@"' "$group" timeout 180 dbus-run-session -- kwin_wayland --virtual --output-count 2 \
@@ -133,9 +151,15 @@ check 'second_last=boolean true,Virtual-1 1.25' "the pie back on the 1.25 output
 check 'start_second=Virtual-1 1.25,boolean true' "the first pie after start, on the 1.25 output, was not at 1.25 when it opened"
 check 'ctx_window=1,0' "Context on the 1.25 output did not ask the context pies at the global point 2400,500 (or asked the Table over a window)"
 check 'ctx_nothing=1,1' "Context over nothing on the 1.25 output did not ask the context pies, then the Table, at the global point 2401,500"
+if grep -q 'no warm-up:' "$home/app-warm.log" 2>/dev/null; then
+    echo "note: this pie engine has no rehearsal, so no warm-up on the 1.25 output to check"
+else
+    check 'warm=Virtual-1 1.25,boolean true,1,0' "with the pointer on the 1.25 output at start, the warm-up did not leave the pie's surface there at its scale"
+    sed -n '/warm\|a new surface\|home pie at\|that summon/s/^/warm: /p' "$home/app-warm.log"
+fi
 check 'rescaled=boolean true,Virtual-1 1.5' "after the output's scale changed to 1.5, the pie there was not at 1.5"
 # No pie opened before its output's scale was there (the summon's own line).
-grep 'home pie at' "$home/app.log" 2>/dev/null | grep -q 'on Virtual-1 (device pixel ratio 2)' && { echo "FAIL: a pie on the 1.25 output opened at the whole-number scale 2"; failed=1; }
+grep 'home pie at' "$home/app.log" 2>/dev/null | grep -q 'on Virtual-1 (device pixel ratio 2;' && { echo "FAIL: a pie on the 1.25 output opened at the whole-number scale 2"; failed=1; }
 cat "$home/calls.log" 2>/dev/null | sed 's/^/call: /'
-grep 'surface is on\|home pie at\|Context:\|a new surface' "$home/app.log" 2>/dev/null | sed 's/^/app: /'
+grep 'surface is on\|home pie at\|Context:\|a new surface\|that summon\|warm' "$home/app.log" 2>/dev/null | sed 's/^/app: /'
 [ "$failed" = 0 ] && echo "PASS" || { tail -20 "$home/app.log" 2>/dev/null; exit 1; }

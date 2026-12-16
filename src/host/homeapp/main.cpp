@@ -213,6 +213,8 @@ public:
         // the KWin script's Meta too: Meta then comes to this window as a
         // plain key, and is seen here (HS-18).
         m_window->installEventFilter(this);
+        m_warmScale.setSingleShot(true);
+        connect(&m_warmScale, &QTimer::timeout, this, &HomeHost::rehearse);
         // Plasma's launcher favorites changed (Kickoff's Add to Favorites, or
         // SetFavorite here): FavoritesChanged when the ring's apps did.
         for (const char *signal : {"ResourceLinkedToActivity", "ResourceUnlinkedFromActivity"}) {
@@ -232,6 +234,9 @@ public:
                   qPrintable(QString::number(m_window->devicePixelRatio())));
             if (m_scaleQuiet) {
                 m_scaleQuiet->start(); // showWindow() waits for the burst to end
+            }
+            if (m_warmScale.isActive()) {
+                m_warmScale.start(30); // so does warmUp()
             }
         }
         if (watched == m_window && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
@@ -301,10 +306,11 @@ public:
     {
         return m_controller->property("open").toBool();
     }
-    // Test hook: the layer surface is shown (it holds the keyboard while it is).
+    // Test hook: the layer surface is shown for a pie (it holds the keyboard
+    // while it is), not for the warm-up.
     bool windowVisible() const
     {
-        return m_window->isVisible();
+        return m_window->isVisible() && !m_warming;
     }
     bool searchActive() const
     {
@@ -403,6 +409,10 @@ public:
         clock.start();
         const std::string json = ticktock::pieengine::writeMenu(currentHomeMenu(), false);
         qInfo("tick-tock-home: home menu ready in %lld ms (%zu bytes)", clock.elapsed(), json.size());
+        if (!m_warmed) {
+            m_warmed = true;
+            warmUp(QString::fromStdString(json));
+        }
     }
     /// Test hook: the open pie's remembered-zoom key and its zoom ("home 1.25").
     QString zoom() const
@@ -689,6 +699,7 @@ private:
         if (isOpen()) {
             QMetaObject::invokeMethod(m_controller, "dismiss");
         }
+        endWarmUp("a summon");
         m_clock.start();
         moveTo(QGuiApplication::screenAt(QPoint(x, y)));
         showWindow();
@@ -819,7 +830,9 @@ private Q_SLOTS:
         if (kind != "home"_L1) {
             return; // context pies come with tick-tock-context-pies
         }
+        const qint64 shown = m_clock.isValid() ? m_clock.elapsed() : -1;
         const QString json = QString::fromStdString(ticktock::pieengine::writeMenu(currentHomeMenu(), false));
+        const qint64 menuRead = m_clock.isValid() ? m_clock.elapsed() : -1;
         QVariant ok;
         QMetaObject::invokeMethod(m_root, "summonHome", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, json), Q_ARG(QVariant, x), Q_ARG(QVariant, y),
                                   Q_ARG(QVariant, mode), Q_ARG(QVariant, held));
@@ -832,6 +845,9 @@ private Q_SLOTS:
         qInfo("tick-tock-home: home pie at %d,%d, %lld ms after Meta, on %s (device pixel ratio %s; global %d,%d)", qRound(x), qRound(y),
               m_clock.isValid() ? m_clock.elapsed() : -1, qPrintable(screenName()), qPrintable(QString::number(m_window->devicePixelRatio())),
               m_homePoint.x(), m_homePoint.y());
+        if (m_clock.isValid()) {
+            noteFirstFrame(shown, menuRead - shown, m_clock.elapsed() - menuRead);
+        }
     }
 
     void run(const QStringList &path, const QString &type, const QVariantMap &args)
@@ -1038,6 +1054,7 @@ private:
         if (isOpen()) {
             QMetaObject::invokeMethod(m_controller, "dismiss");
         }
+        endWarmUp("a summon");
         m_clock.start();
         moveTo(target);
         showWindow();
@@ -1190,6 +1207,123 @@ private:
         }
     }
 
+    /// The first summon's own work, done once at start while nobody waits
+    /// (HS-13): the window's first surface and frame, the output's scale
+    /// (showWindow), and the ring's items, made and drawn for the first time.
+    /// The home menu is rehearsed (Home.qml, rehearse()) on this window for a
+    /// frame or two, then the window is hidden; it keeps its surface, its
+    /// scale and what was drawn. Nobody can tell: the surface takes no
+    /// keyboard and no pointer, the ring's opacity rounds to nothing, it makes
+    /// no sound, and it is no open pie (the engine's `rehearsal`: it never
+    /// owns org.ticktock.ActivePie, so no other pie closes and Meta is not
+    /// held back). On the output in use, where Meta would open the pie now: a
+    /// first summon on another one makes a new surface there (moveTo), with
+    /// the ring's items still warm. Not done with an engine that has no
+    /// rehearsal, nor with a pie open.
+    void warmUp(const QString &json)
+    {
+        if (m_controller->metaObject()->indexOfProperty("rehearsal") < 0) {
+            qInfo("tick-tock-home: no warm-up: this engine has no rehearsal");
+            return;
+        }
+        // KWin names it (the one the pointer is on). Qt cannot say which is
+        // Plasma's primary output on Wayland: its primaryScreen() is the first
+        // one it was told of.
+        const QDBusMessage call = QDBusMessage::createMethodCall(u"org.kde.KWin"_s, u"/KWin"_s, u"org.kde.KWin"_s, u"activeOutputName"_s);
+        auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call, 2000), this);
+        connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, json](QDBusPendingCallWatcher *w) {
+            w->deleteLater();
+            const QDBusPendingReply<QString> name = *w;
+            QScreen *target = QGuiApplication::primaryScreen();
+            for (QScreen *s : QGuiApplication::screens()) {
+                if (!name.isError() && s->name() == name.value()) {
+                    target = s;
+                }
+            }
+            warmUpOn(target, json);
+        });
+    }
+    void warmUpOn(QScreen *output, const QString &json)
+    {
+        if (isOpen() || m_window->isVisible()) {
+            return; // a summon was quicker
+        }
+        m_warming = true;
+        m_warmJson = json;
+        m_warmClock.start();
+        LayerShellQt::Window::get(m_window)->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
+        m_window->setFlag(Qt::WindowTransparentForInput, true);
+        moveTo(output);
+        m_window->show();
+        QScreen *screen = m_window->screen();
+        m_surfaceGeometry = screen ? screen->geometry() : QRect();
+        // The output's scale first, as in showWindow(), without waiting in
+        // place: the ring is then drawn at the scale it will be shown at.
+        m_scaleKnown = !screen || screen->devicePixelRatio() <= 1.0;
+        m_warmScale.start(m_scaleKnown ? 0 : 250);
+        QTimer::singleShot(5000, this, [this] {
+            endWarmUp("given up: no frame");
+        });
+    }
+    void rehearse()
+    {
+        if (!m_warming) {
+            return;
+        }
+        m_scaleKnown = true;
+        QMetaObject::invokeMethod(m_root, "rehearse", Q_ARG(QVariant, m_warmJson));
+        // The first frame synchronized with the ring in it, once it is drawn.
+        connect(m_window, &QQuickWindow::beforeSynchronizing, this, [this] {
+            connect(m_window, &QQuickWindow::frameSwapped, this, [this] {
+                QMetaObject::invokeMethod(this, [this] {
+                    if (m_warming) {
+                        const QString said = m_root->property("rehearsalSaid").toString();
+                        qInfo("tick-tock-home: warming up: the ring drawn out of sight on %s (device pixel ratio %s), %s", qPrintable(screenName()),
+                              qPrintable(QString::number(m_window->devicePixelRatio())),
+                              said.isEmpty() ? "nothing announced" : qPrintable(u"announced \"%1\""_s.arg(said)));
+                        // Test hook: stays so for a while, for a test to look.
+                        QTimer::singleShot(qEnvironmentVariableIntValue("TICKTOCK_WARMUP_HOLD_MS"), this, [this] {
+                            endWarmUp("drawn");
+                        });
+                    }
+                }, Qt::QueuedConnection);
+            }, Qt::ConnectionType(Qt::DirectConnection | Qt::SingleShotConnection));
+        }, Qt::ConnectionType(Qt::DirectConnection | Qt::SingleShotConnection));
+        m_window->update();
+    }
+    /// Takes the rehearsal away and gives the window its keyboard and pointer
+    /// back, for the pie. Every summon does this first.
+    void endWarmUp(const char *why)
+    {
+        if (!m_warming) {
+            return;
+        }
+        m_warming = false;
+        m_warmScale.stop();
+        QMetaObject::invokeMethod(m_root, "endRehearsal");
+        m_window->hide();
+        m_window->setFlag(Qt::WindowTransparentForInput, false);
+        LayerShellQt::Window::get(m_window)->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityExclusive);
+        m_warmJson.clear();
+        qInfo("tick-tock-home: warmed up in %lld ms (%s)", m_warmClock.elapsed(), why);
+    }
+
+    /// Logs where a summon's time went, once its first frame is on its way to
+    /// the compositor: the surface, the menu and the pie's items (together
+    /// the summon line's time), and the frame, which that line leaves out.
+    void noteFirstFrame(qint64 surface, qint64 menu, qint64 pie)
+    {
+        const QElapsedTimer clock = m_clock;
+        // From the render thread: the first frame synchronized after the
+        // pie's items were made, not one already under way.
+        connect(m_window, &QQuickWindow::beforeSynchronizing, this, [this, clock, surface, menu, pie] {
+            connect(m_window, &QQuickWindow::frameSwapped, this, [clock, surface, menu, pie] {
+                qInfo("tick-tock-home: that summon: surface %lld ms, menu %lld ms, pie %lld ms, first frame drawn at %lld ms", surface, menu, pie,
+                      clock.elapsed());
+            }, Qt::ConnectionType(Qt::DirectConnection | Qt::SingleShotConnection));
+        }, Qt::ConnectionType(Qt::DirectConnection | Qt::SingleShotConnection));
+    }
+
     /// Shows the window. A new surface on an output scaled above 1 is first
     /// drawn at the output's whole-number scale (2 on a 1.25 output) until
     /// the compositor's fractional scale arrives, about 100 ms later; the
@@ -1200,12 +1334,13 @@ private:
     /// shown there has its scale, and does not wait.
     void showWindow()
     {
-        const bool fresh = !m_window->handle();
+        const bool fresh = !m_window->handle() || !m_scaleKnown;
         m_window->show();
         QScreen *screen = m_window->screen();
         if (screen) {
             m_surfaceGeometry = screen->geometry();
         }
+        m_scaleKnown = true; // once this returns
         if (!fresh || !screen || screen->devicePixelRatio() <= 1.0) {
             return;
         }
@@ -1323,6 +1458,12 @@ private:
     bool m_appsFromMenuNoted = false;
     bool m_sycocaAsked = false;
     QRect m_surfaceGeometry; ///< The output's geometry when the pie's surface was last shown (moveTo).
+    bool m_scaleKnown = false; ///< The surface has had its output's scale (showWindow, warmUp).
+    bool m_warmed = false; ///< The one warm-up of this run was tried.
+    bool m_warming = false; ///< The window is shown for it, out of sight.
+    QString m_warmJson;
+    QElapsedTimer m_warmClock;
+    QTimer m_warmScale; ///< Until the output's scale is there; then rehearse().
     QTimer *m_scaleQuiet = nullptr; ///< While showWindow() waits for the output's scale.
     QStringList m_favoritesNoted; ///< The Favorites ring's apps last told (FavoritesChanged).
     int m_favoritesSourceNoted = -1;
