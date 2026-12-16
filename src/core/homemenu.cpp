@@ -401,7 +401,8 @@ MenuItem musicSlice(const HomeEnvironment &env)
         music.description = "Open " + env.musicApp; // the hub's line while it is aimed
         music.action.stays = true; // should it not start, the hub says so
     } else {
-        music = dimmed("music", "Music", "tt-music", "No music app installed");
+        music = dimmed("music", "Music", "tt-music", "No music app"); // as much as the hub has room for
+        music.accessibleDescription = "No music app installed";
     }
     music.shortcut = "Meta+M"; // GUESS (see Apps)
     return music;

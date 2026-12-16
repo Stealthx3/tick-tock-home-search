@@ -90,6 +90,7 @@
 #include <cmath>
 #include <csignal>
 #include <cstdio>
+#include <functional>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -454,6 +455,9 @@ public:
 Q_SIGNALS:
     /// The Favorites ring's apps, in order, after SetFavorite changed them.
     void FavoritesChanged(const QStringList &apps);
+    /// The slice at `path` ("music") is now `item`, an item of the menu format
+    /// as JSON: for the hosts that asked for HostMenu.
+    void MenuItemChanged(const QString &path, const QString &item);
 
 public Q_SLOTS:
     /// Meta, from the KWin script, with the pointer position KWin had when
@@ -617,6 +621,50 @@ public Q_SLOTS:
     QString Menu()
     {
         return QString::fromStdString(ticktock::pieengine::writeMenu(menuForOthers(currentHomeMenu(), musicNow()), false));
+    }
+
+    /// Menu() for a component that can do more than run leaves: it shows the
+    /// music control (tick-tock-controls' ControlHost with a mediaSource),
+    /// leaves its pie open after an action that stays until ActivateStaying
+    /// answers, and puts what MenuItemChanged says in its open pie (the
+    /// engine's setItem). Then Music is there as in this app's own pie.
+    QString HostMenu()
+    {
+        m_hosts = true;
+        m_musicShown = musicState();
+        return QString::fromStdString(ticktock::pieengine::writeMenu(currentHomeMenu(), false));
+    }
+
+    /// Activate for HostMenu's leaves. The answer comes when the action has
+    /// run: empty when it worked, else why not, in words for the hub. At once
+    /// for an action that does not stay. No such choice: an error reply.
+    QString ActivateStaying(const QString &path)
+    {
+        const ticktock::pieengine::Menu menu = currentHomeMenu();
+        std::vector<std::string> ids;
+        for (const QString &id : path.split(u'/', Qt::SkipEmptyParts)) {
+            ids.push_back(id.toStdString());
+        }
+        const ticktock::pieengine::MenuItem *leaf = choosableLeaf(menu, ids);
+        if (!leaf) {
+            sendErrorReply(QDBusError::InvalidArgs, u"no such choice \"%1\""_s.arg(path));
+            return {};
+        }
+        const QStringList at = path.split(u'/', Qt::SkipEmptyParts);
+        if (leaf->action.type == actions::OpenMusicApp) {
+            noteAction(at, QString::fromStdString(leaf->action.type), {});
+            setDelayedReply(true);
+            openMusicApp([asked = message(), bus = connection()](const QString &error) {
+                bus.send(asked.createReply(error));
+            });
+            return {};
+        }
+        QVariantMap args;
+        for (const auto &[key, value] : leaf->action.args) {
+            args.insert(QString::fromStdString(key), QString::fromStdString(value));
+        }
+        run(at, QString::fromStdString(leaf->action.type), args);
+        return {};
     }
 
     /// Runs the leaf at `path` exactly as choosing it in the home pie would:
@@ -870,11 +918,7 @@ private Q_SLOTS:
 
     void run(const QStringList &path, const QString &type, const QVariantMap &args)
     {
-        m_lastAction = type;
-        for (auto it = args.begin(); it != args.end(); ++it) {
-            m_lastAction += u' ' + it.key() + u'=' + it.value().toString();
-        }
-        qInfo("tick-tock-home: %s (%s)", qPrintable(m_lastAction), qPrintable(path.join(u'/')));
+        noteAction(path, type, args);
 
         if (type == QLatin1String(actions::LaunchApp)) {
             const KService::Ptr service = KService::serviceByStorageId(args.value(u"app"_s).toString());
@@ -885,7 +929,13 @@ private Q_SLOTS:
             auto *job = new KIO::ApplicationLauncherJob(service);
             job->start();
         } else if (type == QLatin1String(actions::OpenMusicApp)) {
-            openMusicApp(path);
+            // Only the pie that is still waiting for it: the person may have
+            // closed that one, and opened another. (Any other way in has none.)
+            openMusicApp([this, path](const QString &error) {
+                if (isOpen() && m_controller->property("pendingPath").toStringList() == path) {
+                    QMetaObject::invokeMethod(m_controller, "done", Q_ARG(QString, error));
+                }
+            });
         } else if (type == QLatin1String(actions::OpenMusicPlayer)) {
             if (m_dryRun || !m_media) {
                 qInfo("tick-tock-home: the player's window not asked for");
@@ -988,7 +1038,8 @@ private Q_SLOTS:
 
     /// A media player opened or went, or the default music app is another: the
     /// open pie's Music slice changes in its place (the engine's setItem), and
-    /// with it what the search finds. Nothing else of the pie moves.
+    /// with it what the search finds. Nothing else of the pie moves. Other
+    /// hosts of the fan are told too.
     void updateMusic()
     {
         const QString state = musicState();
@@ -996,7 +1047,7 @@ private Q_SLOTS:
             return;
         }
         m_musicShown = state;
-        if (!isOpen()) {
+        if (!isOpen() && !m_hosts) {
             return; // the next summon builds its own menu
         }
         const QByteArray json = QByteArray::fromStdString(ticktock::pieengine::writeMenu(currentHomeMenu(), false));
@@ -1004,9 +1055,16 @@ private Q_SLOTS:
         const QJsonArray items = QJsonDocument::fromJson(json).object().value("menu"_L1).toObject().value("items"_L1).toArray();
         for (const QJsonValue &item : items) {
             if (item["id"_L1].toString() == "music"_L1) {
+                const QString slice = QString::fromUtf8(QJsonDocument(item.toObject()).toJson(QJsonDocument::Compact));
+                if (m_hosts) {
+                    Q_EMIT MenuItemChanged(u"music"_s, slice);
+                }
+                if (!isOpen()) {
+                    break;
+                }
                 bool set = false;
                 QMetaObject::invokeMethod(m_controller, "setItem", Q_RETURN_ARG(bool, set), Q_ARG(QStringList, QStringList{u"music"_s}),
-                                          Q_ARG(QString, QString::fromUtf8(QJsonDocument(item.toObject()).toJson(QJsonDocument::Compact))));
+                                          Q_ARG(QString, slice));
                 qInfo("tick-tock-home: Music under the open pie: %s%s", qPrintable(state), set ? "" : " (not taken)");
             }
         }
@@ -1446,24 +1504,27 @@ private:
         const QString app = QString::fromStdString(musicNow().musicApp);
         return app.isEmpty() ? u"none"_s : u"app "_s + app;
     }
-    /// Starts the default music app. The pie that asked stays open until this
-    /// says how it went (an action that stays); any other way in has no pie to
-    /// tell.
-    void openMusicApp(const QStringList &path)
+    void noteAction(const QStringList &path, const QString &type, const QVariantMap &args)
     {
-        const auto tell = [this, path](const QString &error) {
+        m_lastAction = type;
+        for (auto it = args.begin(); it != args.end(); ++it) {
+            m_lastAction += u' ' + it.key() + u'=' + it.value().toString();
+        }
+        qInfo("tick-tock-home: %s (%s)", qPrintable(m_lastAction), qPrintable(path.join(u'/')));
+    }
+    /// Starts the default music app. The pie that asked stays open until
+    /// `told` says how it went (an action that stays): empty, or why not.
+    void openMusicApp(const std::function<void(const QString &error)> &told)
+    {
+        const auto tell = [told](const QString &error) {
             if (!error.isEmpty()) {
                 qWarning("tick-tock-home: Music: %s", qPrintable(error));
             }
-            // Only the pie that is still waiting for it: the person may have
-            // closed that one, and opened another.
-            if (isOpen() && m_controller->property("pendingPath").toStringList() == path) {
-                QMetaObject::invokeMethod(m_controller, "done", Q_ARG(QString, error));
-            }
+            told(error);
         };
         const KService::Ptr app = KApplicationTrader::preferredService(u"audio/mpeg"_s);
         if (!app) {
-            tell(u"No music app installed"_s);
+            tell(u"No music app"_s);
             return;
         }
         auto *job = new KIO::ApplicationLauncherJob(app);
@@ -1555,6 +1616,7 @@ private:
     QObject *m_search;
     QObject *m_media = nullptr; ///< tick-tock-controls' MediaPlayerSource (Media.qml), if installed.
     QString m_musicShown; ///< musicState() when the pie's menu was last built.
+    bool m_hosts = false; ///< Another component asked for HostMenu: it hears MenuItemChanged.
     const bool m_dryRun;
     bool m_watchingSycoca = false;
     qsizetype m_appsNoted = -1;

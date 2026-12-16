@@ -217,7 +217,8 @@ private Q_SLOTS:
         HomeEnvironment env = sampleEnvironment();
         const MenuItem none = *child(homeMenu(env).root, "music");
         QVERIFY(!none.enabled);
-        QCOMPARE(none.description, std::string("No music app installed"));
+        QCOMPARE(none.description, std::string("No music app"));
+        QCOMPARE(none.spokenDescription(), std::string("No music app installed"));
 
         env.musicApp = "Elisa";
         const MenuItem app = *child(homeMenu(env).root, "music");

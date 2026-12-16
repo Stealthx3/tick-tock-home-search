@@ -140,6 +140,11 @@ done
 "$TT_FAKE" key 28 sleep 1200
 echo "search_enter=$(prop SearchActive),$(prop Control)" >>"$r"
 echo "others=$(call Menu | tr -d '\n' | grep -o '"type": *"music[a-z.]*"' | tr -d ' ')" >>"$r"
+# A host that shows the control itself gets it, and is told of changes.
+echo "host=$(call HostMenu | tr -d '\n' | grep -o '"type": *"music[a-z.]*"' | tr -d ' ')" >>"$r"
+dbus-monitor --session "type='signal',interface='org.ticktock.Home',member='MenuItemChanged'" >"$h/changed.txt" 2>/dev/null &
+pids="$pids $!"
+sleep 0.5
 # 6. The last player goes while the control is open: the pie, and the app's
 # slice again.
 kill $player
@@ -148,6 +153,10 @@ sleep 0.3
 echo "gone=$(prop Control),$(prop IsOpen),$(prop Music)" >>"$r"
 "$TT_FAKE" key 1 sleep 900
 echo "end=$(prop IsOpen)" >>"$r"
+echo "told=$(grep -c 'music.open' "$h/changed.txt")" >>"$r"
+# The app still can't start: that host gets the words for its hub.
+echo "staying=$(call ActivateStaying string:music)" >>"$r"
+echo "staying_table=$(call ActivateStaying string:table),$(prop LastAction)" >>"$r"
 SESSION
 chmod +x "$home/session.sh"
 
@@ -176,6 +185,10 @@ check 'search=1' "the search did not find Music"
 check 'search_enter=boolean false,music' "Enter on it did not open the music control"
 check 'others="type":"music.player"' "Menu() did not give other hosts a plain action"
 check 'gone=,boolean true,app Tunewright' "the last player going did not lead back to the pie"
+check 'host="type":"music"' "HostMenu() did not give the music control"
+check 'told=1' "a host was not told that Music changed"
+check 'staying=Tunewright did not start' "ActivateStaying did not say why the app did not start"
+check 'staying_table=,home.table' "ActivateStaying did not run a plain action"
 check 'end=boolean false' "Esc did not close the pie at the end"
 grep 'tick-tock-home: .*[Mm]usic' "$home/app.log" 2>/dev/null | sed 's/^/app: /'
 [ "$failed" = 0 ] && echo "PASS" || { tail -20 "$home/app.log" 2>/dev/null; exit 1; }
