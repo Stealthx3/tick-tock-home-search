@@ -207,6 +207,9 @@ SearchController::SearchController(QObject *parent)
     m_rebuild.setSingleShot(true);
     m_rebuild.setInterval(20); // KRunner's runners answer one by one: one list for the burst
     connect(&m_rebuild, &QTimer::timeout, this, &SearchController::rebuild);
+    m_askAgain.setSingleShot(true);
+    m_askAgain.setInterval(600);
+    connect(&m_askAgain, &QTimer::timeout, this, &SearchController::askAgain);
 }
 
 SearchController::~SearchController() = default;
@@ -220,8 +223,31 @@ void SearchController::allowConverter()
 {
     if (m_withoutConverter && m_model->runnerManager() == m_withoutConverter) {
         m_withoutConverter->setAllowedRunners({});
+        m_asksLeft = 4; // 2.4 s: a question like "7zip" never gets an answer
     }
     m_withoutConverter = nullptr;
+}
+
+void SearchController::askAgain()
+{
+    if (!m_session.active() || m_asksLeft <= 0) {
+        return;
+    }
+    for (const Group &g : m_session.arrangement().groups) {
+        for (const Result &r : g.results) {
+            if (r.source == Source::Answers) {
+                m_asksLeft = 0; // it knows
+                return;
+            }
+        }
+    }
+    --m_asksLeft;
+    // The same words are "searching for this already": forgotten first. What
+    // is shown stays until the answers are there, as with every key.
+    KRunner::RunnerManager *manager = m_model->runnerManager();
+    manager->reset();
+    manager->launchQuery(m_model->queryString());
+    m_askAgain.start();
 }
 
 void SearchController::ensureModel()
@@ -312,6 +338,11 @@ void SearchController::runQuery()
         allowConverter();
     }
     m_model->setQueryString(query);
+    if (m_asksLeft > 0 && couldConvert(query)) {
+        m_askAgain.start();
+    } else {
+        m_askAgain.stop();
+    }
     rebuild(); // the shell's own slices answer at once; KRunner's follow
 }
 

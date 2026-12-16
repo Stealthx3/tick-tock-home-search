@@ -172,6 +172,10 @@ private:
     void ensureModel();
     /// Every plugin from now on, the unit converter too.
     void allowConverter();
+    /// With no rates saved, or old ones, the converter knows "usd" only once
+    /// the new ones are there, a moment after the search that loaded it, and
+    /// KRunner does not ask it again by itself.
+    void askAgain();
     void runQuery();
     void scheduleRebuild();
     void rebuild();
@@ -184,6 +188,8 @@ private:
     std::unique_ptr<KRunner::ResultsModel> m_model;
     /// The model's own manager while the unit converter is kept out of it.
     QPointer<KRunner::RunnerManager> m_withoutConverter;
+    QTimer m_askAgain;
+    int m_asksLeft = 0; ///< askAgain(), after the converter was loaded.
     ticktock::homesearch::SearchSession m_session;
     QString m_shellJson;
     std::optional<ticktock::pieengine::Menu> m_shell;
