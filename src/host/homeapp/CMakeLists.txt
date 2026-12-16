@@ -33,7 +33,7 @@ endif()
 add_executable(tick-tock-home main.cpp shortcutowner.cpp)
 qt_add_resources(tick-tock-home home_qml
     PREFIX "/qt/qml/org/ticktock/homeapp"
-    FILES Home.qml)
+    FILES Home.qml Media.qml)
 target_link_libraries(tick-tock-home PRIVATE
     Qt6::Widgets Qt6::Quick Qt6::Qml Qt6::DBus
     KF6::ConfigCore KF6::Service KF6::KIOGui

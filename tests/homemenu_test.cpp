@@ -225,22 +225,31 @@ private Q_SLOTS:
         QCOMPARE(app.description, std::string("Open Elisa"));
         QCOMPARE(app.action.type, std::string(actions::OpenMusicApp));
         QVERIFY(!app.isControl());
+        QVERIFY(app.action.stays); // until it has started, or the hub says it did not
         Recorder r;
         PieStateMachine pie({}, r.callbacks());
         pie.summon(homeMenu(env), {960, 540}, screen, Mode::NodeChain, true);
         QVERIFY(pie.quickSelect("Meta+M"));
         QCOMPARE(r.action, std::string(actions::OpenMusicApp));
 
+        // Another component's fan closes as it hands the choice back.
+        const MenuItem elsewhere = *child(menuForOthers(homeMenu(env), env).root, "music");
+        QCOMPARE(elsewhere.action.type, std::string(actions::OpenMusicApp));
+        QVERIFY(!elsewhere.action.stays);
+
         env.musicPlayer = true; // an open player comes before the app
         const Menu playing = homeMenu(env);
         const MenuItem player = *child(playing.root, "music");
-        QVERIFY(player.action.type.empty());
-        if (controlTypeFromName("music")) {
-            QVERIFY(player.enabled && player.isControl());
-            QCOMPARE(controlTypeName(player.control.type), std::string("music"));
-        } else { // an engine from before the control: dimmed, and the menu still opens
-            QVERIFY(!player.enabled && !player.description.empty());
-        }
+        QVERIFY(player.action.type.empty() && player.enabled);
+        QCOMPARE(player.control.type, ControlType::Music);
+        env.musicPlayerName = "Firefox";
+        const Menu others = menuForOthers(playing, env);
+        const MenuItem window = *child(others.root, "music");
+        QVERIFY(!window.isControl() && window.enabled);
+        QCOMPARE(window.action.type, std::string(actions::OpenMusicPlayer));
+        QCOMPARE(window.description, std::string("Open Firefox"));
+        QVERIFY(choosableLeaf(others, {"music"}) && !choosableLeaf(playing, {"music"}));
+        QCOMPARE(ids(others.root), ids(playing.root));
         const MenuReadResult read = readMenu(writeMenu(playing));
         QVERIFY(read.errors.empty() && read.menu && *read.menu == playing);
 

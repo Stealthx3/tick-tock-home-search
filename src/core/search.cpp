@@ -282,6 +282,13 @@ std::vector<Result> searchMenu(const Menu &menu, const std::string &query, Sourc
 
     // A submenu with something to choose in it (the shell's own pies only:
     // choosing it opens the pie there, LW-57).
+    // A control that opens in the pie's place, such as Music: chosen in the
+    // same way. (A flip or a pull is worked on the pie itself.)
+    const auto opensThere = [](const MenuItem &item) {
+        using pieengine::ControlType;
+        return item.isControl() && item.control.type != ControlType::Flip && item.control.type != ControlType::Pull
+            && item.control.type != ControlType::Unknown;
+    };
     auto choosable = [&](auto &&self, const MenuItem &item) -> bool {
         return std::any_of(item.items.begin(), item.items.end(), [&](const MenuItem &c) {
             return c.enabled && (c.isSubmenu() ? self(self, c) : !c.action.type.empty());
@@ -299,6 +306,7 @@ std::vector<Result> searchMenu(const Menu &menu, const std::string &query, Sourc
                 labels.pop_back();
             }
             if ((submenu && source == Source::Shell && child.enabled && choosable(choosable, child))
+                || (!submenu && source == Source::Shell && child.enabled && opensThere(child))
                 || (!submenu && child.enabled && !child.action.type.empty()
                     && std::find(skipTypes.begin(), skipTypes.end(), child.action.type) == skipTypes.end())) {
                 const std::string label = lower(child.label);

@@ -57,6 +57,10 @@
 #include <QDir>
 #include <QFile>
 #include <QIcon>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonValue>
 #include <QProcess>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
@@ -188,6 +192,7 @@ class HomeHost : public QObject, protected QDBusContext
     Q_PROPERTY(bool ShortcutsBlocked READ shortcutsBlocked)
     Q_PROPERTY(QString PieInput READ pieInput)
     Q_PROPERTY(QString LastClose READ lastClose)
+    Q_PROPERTY(QString Music READ music)
     Q_PROPERTY(QString Surface READ surface)
 
 public:
@@ -209,6 +214,11 @@ public:
         connect(m_search, SIGNAL(appContextRequested(QString, qreal, qreal)), this, SLOT(showAppActionsFromSearch(QString, qreal, qreal)));
         connect(root, SIGNAL(appContextRequested(QString, double, double)), this, SLOT(showAppActions(QString, qreal, qreal)));
         connect(root, SIGNAL(contextReopenRequested(double, double)), this, SLOT(reopenContext(qreal, qreal)));
+        // A player opens or goes: the Music slice of an open pie changes.
+        m_media = root->property("media").value<QObject *>();
+        if (m_media) {
+            connect(m_media, SIGNAL(changed()), this, SLOT(updateMusic()));
+        }
         // While a pie is open, global shortcuts are blocked (ShortcutOwner),
         // the KWin script's Meta too: Meta then comes to this window as a
         // plain key, and is seen here (HS-18).
@@ -376,6 +386,11 @@ public:
     {
         return m_window->screen() ? m_window->screen()->name() : u"none"_s;
     }
+    /// Test hook: what the Music slice is now ("player", "app Elisa", "none").
+    QString music() const
+    {
+        return musicState();
+    }
     QString lastClose() const
     {
         return m_root->property("lastClose").toString();
@@ -403,6 +418,7 @@ public:
             connect(KSycoca::self(), &KSycoca::databaseChanged, this, [this] {
                 qInfo("tick-tock-home: the app database changed; the home menu is built again");
                 prewarm();
+                updateMusic(); // the default music app may be another
             });
         }
         QElapsedTimer clock;
@@ -596,10 +612,11 @@ public Q_SLOTS:
     /// org.ticktock.menu document (tick-tock-pie-engine, docs/menu-model.md).
     /// For a component that draws the home fan itself because a stroke
     /// cannot leave its own surface (The Timepiece's clock, rule 4.2); it
-    /// hands the chosen path back to Activate.
+    /// hands the chosen path back to Activate. Music is a plain action there
+    /// (menuForOthers), not the music control.
     QString Menu()
     {
-        return QString::fromStdString(ticktock::pieengine::writeMenu(currentHomeMenu(), false));
+        return QString::fromStdString(ticktock::pieengine::writeMenu(menuForOthers(currentHomeMenu(), musicNow()), false));
     }
 
     /// Runs the leaf at `path` exactly as choosing it in the home pie would:
@@ -609,7 +626,7 @@ public Q_SLOTS:
     /// dimmed item or a submenu.
     bool Activate(const QString &path)
     {
-        const ticktock::pieengine::Menu menu = currentHomeMenu();
+        const ticktock::pieengine::Menu menu = menuForOthers(currentHomeMenu(), musicNow());
         std::vector<std::string> ids;
         for (const QString &id : path.split(u'/', Qt::SkipEmptyParts)) {
             ids.push_back(id.toStdString());
@@ -832,6 +849,7 @@ private Q_SLOTS:
         }
         const qint64 shown = m_clock.isValid() ? m_clock.elapsed() : -1;
         const QString json = QString::fromStdString(ticktock::pieengine::writeMenu(currentHomeMenu(), false));
+        m_musicShown = musicState();
         const qint64 menuRead = m_clock.isValid() ? m_clock.elapsed() : -1;
         QVariant ok;
         QMetaObject::invokeMethod(m_root, "summonHome", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, json), Q_ARG(QVariant, x), Q_ARG(QVariant, y),
@@ -866,6 +884,14 @@ private Q_SLOTS:
             }
             auto *job = new KIO::ApplicationLauncherJob(service);
             job->start();
+        } else if (type == QLatin1String(actions::OpenMusicApp)) {
+            openMusicApp(path);
+        } else if (type == QLatin1String(actions::OpenMusicPlayer)) {
+            if (m_dryRun || !m_media) {
+                qInfo("tick-tock-home: the player's window not asked for");
+                return;
+            }
+            QMetaObject::invokeMethod(m_media, "openPlayer");
         } else if (type == QLatin1String(actions::OpenSettings) || type == QLatin1String(actions::OpenInputSettings)) {
             QString module = args.value(u"module"_s).toString();
             if (type == QLatin1String(actions::OpenInputSettings)) {
@@ -957,6 +983,32 @@ private Q_SLOTS:
             }
         } else {
             qWarning("tick-tock-home: unknown action %s", qPrintable(type));
+        }
+    }
+
+    /// A media player opened or went, or the default music app is another: the
+    /// open pie's Music slice changes in its place (the engine's setItem), and
+    /// with it what the search finds. Nothing else of the pie moves.
+    void updateMusic()
+    {
+        const QString state = musicState();
+        if (state == m_musicShown) {
+            return;
+        }
+        m_musicShown = state;
+        if (!isOpen()) {
+            return; // the next summon builds its own menu
+        }
+        const QByteArray json = QByteArray::fromStdString(ticktock::pieengine::writeMenu(currentHomeMenu(), false));
+        m_root->setProperty("homeMenu", QString::fromUtf8(json));
+        const QJsonArray items = QJsonDocument::fromJson(json).object().value("menu"_L1).toObject().value("items"_L1).toArray();
+        for (const QJsonValue &item : items) {
+            if (item["id"_L1].toString() == "music"_L1) {
+                bool set = false;
+                QMetaObject::invokeMethod(m_controller, "setItem", Q_RETURN_ARG(bool, set), Q_ARG(QStringList, QStringList{u"music"_s}),
+                                          Q_ARG(QString, QString::fromUtf8(QJsonDocument(item.toObject()).toJson(QJsonDocument::Compact))));
+                qInfo("tick-tock-home: Music under the open pie: %s%s", qPrintable(state), set ? "" : " (not taken)");
+            }
         }
     }
 
@@ -1066,6 +1118,7 @@ private:
         m_homePoint = QPoint(x, y);
 
         const QString json = QString::fromStdString(ticktock::pieengine::writeMenu(currentHomeMenu(), false));
+        m_musicShown = musicState();
         QVariant ok;
         QMetaObject::invokeMethod(m_root, "summonHomeFan", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, json), Q_ARG(QVariant, lx), Q_ARG(QVariant, ly),
                                   Q_ARG(QVariant, int(fan->form)), Q_ARG(QVariant, fan->spanStart), Q_ARG(QVariant, fan->deadRadius),
@@ -1372,11 +1425,59 @@ private:
         return menu;
     }
 
+    /// What the Music slice is about: only the fields musicSlice() reads.
+    HomeEnvironment musicNow() const
+    {
+        HomeEnvironment env;
+        env.musicPlayer = m_media && m_media->property("available").toBool();
+        env.musicPlayerName = m_media ? m_media->property("playerName").toString().toStdString() : std::string();
+        // As System Settings' Default Applications finds the music player.
+        if (const KService::Ptr app = KApplicationTrader::preferredService(u"audio/mpeg"_s)) {
+            env.musicApp = app->name().toStdString();
+        }
+        return env;
+    }
+    /// The slice's state in words, also a test hook's (Music).
+    QString musicState() const
+    {
+        if (m_media && m_media->property("available").toBool()) {
+            return u"player"_s;
+        }
+        const QString app = QString::fromStdString(musicNow().musicApp);
+        return app.isEmpty() ? u"none"_s : u"app "_s + app;
+    }
+    /// Starts the default music app. The pie that asked stays open until this
+    /// says how it went (an action that stays); any other way in has no pie to
+    /// tell.
+    void openMusicApp(const QStringList &path)
+    {
+        const auto tell = [this, path](const QString &error) {
+            if (!error.isEmpty()) {
+                qWarning("tick-tock-home: Music: %s", qPrintable(error));
+            }
+            // Only the pie that is still waiting for it: the person may have
+            // closed that one, and opened another.
+            if (isOpen() && m_controller->property("pendingPath").toStringList() == path) {
+                QMetaObject::invokeMethod(m_controller, "done", Q_ARG(QString, error));
+            }
+        };
+        const KService::Ptr app = KApplicationTrader::preferredService(u"audio/mpeg"_s);
+        if (!app) {
+            tell(u"No music app installed"_s);
+            return;
+        }
+        auto *job = new KIO::ApplicationLauncherJob(app);
+        connect(job, &KJob::result, this, [tell, job, name = app->name()] {
+            tell(job->error() ? u"%1 did not start"_s.arg(name) : QString()); // PLACEHOLDER words
+        });
+        job->start();
+    }
+
     HomeEnvironment environment()
     {
         HomeSettings::self()->load();
         m_root->setProperty("typeToSearch", HomeSettings::self()->typeToSearch());
-        HomeEnvironment env;
+        HomeEnvironment env = musicNow();
         // The person's arrangement (written by Tick-Tock's System Settings
         // pages only; the load() above reread the file, so each summon has it).
         for (const QString &entry : HomeSettings::self()->config()->group(u"Layouts"_s).readEntry("home", QStringList())) {
@@ -1452,6 +1553,8 @@ private:
     QObject *m_controller;
     QObject *m_input;
     QObject *m_search;
+    QObject *m_media = nullptr; ///< tick-tock-controls' MediaPlayerSource (Media.qml), if installed.
+    QString m_musicShown; ///< musicState() when the pie's menu was last built.
     const bool m_dryRun;
     bool m_watchingSycoca = false;
     qsizetype m_appsNoted = -1;

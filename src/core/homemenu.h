@@ -68,6 +68,7 @@ struct HomeEnvironment {
     /// Music: a media player is open (tick-tock-controls' MediaPlayerSource,
     /// `available`), so the slice is the music control.
     bool musicPlayer = false;
+    std::string musicPlayerName; ///< Its name, for a host that cannot show the control.
     /// Without one: the name of the default music app, which the slice then
     /// starts (`defaultAppName`); empty: no installed app plays audio, and
     /// the slice is dimmed (rule 2.28).
@@ -95,9 +96,11 @@ inline constexpr const char *ShowWindowOverview = "windows.overview";
 /// finger where the home pie was, in its place: tick-tock-context-pies'
 /// ShowContextAt(x, y, input).
 inline constexpr const char *ShowContext = "home.context";
-/// Music with no player open: starts the default music app (the source's
-/// openDefaultApp(), so it is looked up when it runs).
+/// Music with no player open: starts the default music app. The pie stays
+/// open until it has started, or says that it did not.
 inline constexpr const char *OpenMusicApp = "music.open";
+/// Music in another component's fan while a player is open: its window.
+inline constexpr const char *OpenMusicPlayer = "music.player";
 inline constexpr const char *OpenSettings = "settings.open"; ///< args.module: a KCM id, or empty for System Settings.
 /// Settings ▸ Input: the System Settings page for the input in use, decided
 /// when it runs (inputSettingsModule).
@@ -135,6 +138,12 @@ AppGroup appGroupOf(const App &app);
 /// musicApp). Its id, label, icon and shortcut are the same in each, so a
 /// host can change the open pie's slice in place.
 pieengine::MenuItem musicSlice(const HomeEnvironment &env);
+
+/// `menu` for a component that draws the home fan itself and only runs its
+/// leaves here (Menu and Activate on D-Bus): it has no player for the music
+/// control and would not end an action that stays. Music is then a plain
+/// action: the open player's window, or the default music app.
+pieengine::Menu menuForOthers(pieengine::Menu menu, const HomeEnvironment &env);
 
 /// The System Settings page for each input (artbook 5.13, rule 1.5: Settings
 /// ▸ Input opens the page for the input in use), by the input matrix's input

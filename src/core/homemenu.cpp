@@ -391,25 +391,36 @@ MenuItem musicSlice(const HomeEnvironment &env)
 {
     MenuItem music;
     if (env.musicPlayer) {
-        // The music control (the maintainer, 2026-12-16), by its name in the
-        // menu format. An engine from before it knows no such type, and would
-        // not read the menu.
-        if (const auto type = pieengine::controlTypeFromName("music")) {
-            music.id = "music";
-            music.label = "Music";
-            music.icon = "tt-music";
-            music.control.type = *type;
-        } else {
-            music = dimmed("music", "Music", "tt-music", "The music control is not in this build");
-        }
+        // The music control (the maintainer, 2026-12-16).
+        music.id = "music";
+        music.label = "Music";
+        music.icon = "tt-music";
+        music.control.type = pieengine::ControlType::Music;
     } else if (!env.musicApp.empty()) {
         music = leaf("music", "Music", "tt-music", actions::OpenMusicApp);
         music.description = "Open " + env.musicApp; // the hub's line while it is aimed
+        music.action.stays = true; // should it not start, the hub says so
     } else {
         music = dimmed("music", "Music", "tt-music", "No music app installed");
     }
     music.shortcut = "Meta+M"; // GUESS (see Apps)
     return music;
+}
+
+Menu menuForOthers(Menu menu, const HomeEnvironment &env)
+{
+    for (MenuItem &item : menu.root.items) {
+        if (item.id != "music") {
+            continue;
+        }
+        if (item.isControl()) {
+            item.control = {};
+            item.action.type = actions::OpenMusicPlayer;
+            item.description = "Open " + (env.musicPlayerName.empty() ? std::string("the player") : env.musicPlayerName);
+        }
+        item.action.stays = false;
+    }
+    return menu;
 }
 
 Menu homeMenu(const HomeEnvironment &env)

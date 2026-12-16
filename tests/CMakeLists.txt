@@ -143,6 +143,13 @@ if(TICKTOCK_HOME_HAS_HOST AND KWIN_WAYLAND_EXECUTABLE AND TICKTOCK_INPUT_MATRIX
             $<TARGET_FILE:tick-tock-home> "${_qml_path}" "${TICKTOCK_INPUT_MATRIX}"
             $<TARGET_FILE:ticktock-home-fake-input> $<TARGET_FILE:ticktock-home-test-window> $<TARGET_FILE:ticktock-home-no-core>)
     set_tests_properties(tick-tock-home-search.e2e.warmup PROPERTIES LABELS e2e TIMEOUT 200)
+    # The Music slice in its three states, changing under an open pie, and the
+    # music control from every key (tests/e2e/test-music.sh).
+    add_test(NAME tick-tock-home-search.e2e.music
+        COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/e2e/test-music.sh"
+            $<TARGET_FILE:tick-tock-home> "${_qml_path}" "${TICKTOCK_INPUT_MATRIX}"
+            $<TARGET_FILE:ticktock-home-fake-input> $<TARGET_FILE:ticktock-home-test-window> $<TARGET_FILE:ticktock-home-fake-windows>)
+    set_tests_properties(tick-tock-home-search.e2e.music PROPERTIES LABELS e2e TIMEOUT 200 SKIP_RETURN_CODE 77)
     # The pie on two outputs of different scale (1.0 and 1.25): on the
     # output under the point, at its scale (tests/e2e/test-outputs.sh).
     add_test(NAME tick-tock-home-search.e2e.outputs

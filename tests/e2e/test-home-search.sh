@@ -117,6 +117,11 @@ for game in Ironwood Hazel Gum Fir Elm Dogwood Cedar Birch Ash; do
     printf '[Desktop Entry]\nType=Application\nName=%s\nExec=true\nCategories=Game;\nStartupNotify=false\n' "$game" \
         >"$home/data/applications/org.ticktock.game.$game.desktop"
 done
+# The default music app, so Music is the same whatever this machine has
+# installed (test-music.sh has the slice's other states).
+printf '[Desktop Entry]\nType=Application\nName=Tunewright\nExec=true\nCategories=AudioVideo;\nMimeType=audio/mpeg;\nStartupNotify=false\n' \
+    >"$home/data/applications/org.ticktock.Tunewright.desktop"
+printf '[Default Applications]\naudio/mpeg=org.ticktock.Tunewright.desktop\n' >"$home/config/mimeapps.list"
 XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache" kbuildsycoca6 >/dev/null 2>&1
 
 # The nested session's script: static text that reads its settings from the
@@ -739,7 +744,7 @@ step 12a1
 # 12a1. Every home slice from every input row KWin can fake (README, "Done
 # when"): a mouse (or touchpad) click, the arrow keys and Enter, and a touch
 # tap. A slice that stays open reports its depth, one that closes the pie
-# what ran. Music is dimmed: nothing happens (the arrows never aim it).
+# what ran. Music starts the default music app and closes once it has started.
 close_pie() { for i in 1 2 3; do [ "$(prop IsOpen)" = "boolean false" ] && return; "$TT_FAKE" key 1 sleep 500; done; }
 outcome() {
     if [ "$(prop IsOpen)" = "boolean true" ]; then prop Depth | awk '{printf "open%s", $NF}'; else prop LastAction | awk '{printf "%s", $1}'; fi
@@ -747,7 +752,6 @@ outcome() {
 for row in mouse keys touch; do
     line=""
     for slice in Apps Windows Context Table 'Power actions' Settings Music Favorites; do
-        [ $row = keys ] && [ "$slice" = Music ] && continue
         meta_at 500 400 300 # slice_point and aim below poll
         case $row in
         mouse) click_on "$(slice_point "$slice")" ;;
@@ -1304,10 +1308,10 @@ check "y_back=int32 1,boolean true,$calls\$" "a right-click on a slice that is n
 check 'rt=1,RestartUnit app-org.ticktock.Timepiece@autostart.service replace$' "Table did not ask systemd to restart The Timepiece that did not answer"
 check 'rt_table=boolean true$' "the desktop was not shown again after The Timepiece came back (LW-04)"
 check 'rt_alive=0,boolean true$' "Table restarted The Timepiece that answers, or the desktop did not stay shown (LW-04)"
-want='Apps:open2;Windows:windows.overview;Context:home.context;Table:home.table;Power actions:open2;Settings:open2;Music:open1;Favorites:open2;'
+want='Apps:open2;Windows:windows.overview;Context:home.context;Table:home.table;Power actions:open2;Settings:open2;Music:music.open;Favorites:open2;'
 check "sl_mouse=$want\$" "not every home slice works with the mouse"
 check "sl_touch=$want\$" "not every home slice works by touch"
-check "sl_keys=$(echo "$want" | sed 's/Music:open1;//')\$" "not every home slice works from the keyboard"
+check "sl_keys=$want\$" "not every home slice works from the keyboard"
 check 'bk_node=open1$' "a click on the parent node did not go back"
 check 'bk_right=open1$' "a right-click did not go back a level"
 check 'bk_close=boolean false$' "a right-click at the top level did not close the pie"
@@ -1322,7 +1326,7 @@ check 'm_icons="icon":"application-x-executable"$' "an app without an icon did n
 for way in meta clock; do
     check "fan_$way=Power actions|Settings|Table|Music|Favorites|Apps|Context|Windows|\$" "the home fan ($way) is not in the fan order"
 done
-check 'a_slices=Apps|Windows (dimmed)|Context (dimmed)|Table|Power actions|Settings|Music (dimmed)|Favorites$' "the home pie's eight slices are not in order"
+check 'a_slices=Apps|Windows (dimmed)|Context (dimmed)|Table|Power actions|Settings|Music|Favorites$' "the home pie's eight slices are not in order"
 check 'b_search=.*true' "typing did not open the search overlay"
 check 'b_query=harb$' "the query is not what was typed"
 check 'b_best=Harbormaster$' "Harbormaster is not the best match"
@@ -1359,7 +1363,7 @@ check 'h_action=app.launch app=org.ticktock.Harbormaster$' "the stroke through F
 check 'h_started=2$' "Harbormaster did not start from Favorites"
 check 'j_shape=edge-fan 270 640,790 hubless ' "SummonAnchored top did not open a hubless half fan at its apex"
 check 'j_summon=640,790 top$' "SummonAnchored did not record its point"
-check 'j_slices=Power actions|Settings|Table|Music (dimmed)|Favorites|Apps|Context (dimmed)|Windows (dimmed)$' "the anchored fan's slices are not in the fan order"
+check 'j_slices=Power actions|Settings|Table|Music|Favorites|Apps|Context (dimmed)|Windows (dimmed)$' "the anchored fan's slices are not in the fan order"
 check 'j_action=home.table$' "a flick and click in the anchored fan did not choose Table"
 check 'j_open=.*false' "the anchored fan did not close after a choice"
 check 'k_shape=corner-fan 90 10,10 hubless ' "SummonAnchored bottom-right on a named screen did not open a hubless quarter fan"
@@ -1381,7 +1385,7 @@ else
     echo "note: no input settings page is installed here; Settings > Input is dimmed"
     check 'o_input=.*false,' "Settings > Input ran while dimmed"
 fi
-check 'p_slices=Apps|Windows|Context|Table|Power actions|Settings|Music (dimmed)|Favorites$' "Windows and Context are not enabled while tick-tock-windows and the context pies run"
+check 'p_slices=Apps|Windows|Context|Table|Power actions|Settings|Music|Favorites$' "Windows and Context are not enabled while tick-tock-windows and the context pies run"
 check 'p_aim=Windows$' "the arrow keys did not aim Windows"
 check 'p_action=windows.overview,.*false$' "choosing Windows did not run the window overview and close"
 check 'p_overview=ShowOverview home|$' "Windows did not call org.ticktock.Windows ShowOverview(home)"
