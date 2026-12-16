@@ -41,6 +41,7 @@ On the Dell (as above), 4 starts each, every build checked for the version it ho
 
 - `renderer.overlay` `flyingCopiesAreKept`: a ring that opens makes none at once and has all soon after; the aim moves, the same copies; another ring and a letter at once: its slices, on the same copies, before the morph's first frame, seen both ways; none for a list, a reel or a control.
 - Ubuntu 26.04 image: 8/8 tests without a session, three times; `e2e.warmup`, `e2e.outputs` and `e2e.home-search`.
+- The Dell: the same three e2e (home-search 517 s, `a_first_frame=80,68,ok`, every comparison with KRunner `yes,yes`), no coredumps.
 
 ## Open points
 
