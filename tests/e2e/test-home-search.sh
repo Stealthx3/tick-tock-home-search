@@ -970,6 +970,13 @@ echo "w_hub=$(prop HubDescription)" >>"$r"
 "$TT_FAKE" move 640 300 sleep 300 click left sleep 800
 echo "w_back=$(grep -c '^ReopenLast 640 300' "$h/overview.log"),$(prop IsOpen)" >>"$r"
 "$TT_FAKE" key 1 sleep 600
+# In a context pie's place: the answer comes once it is on the screen, after
+# the 300 ms the other pie folds, and it leads back as well.
+w_from=$(date +%s%N)
+w_swap=$(call SwapFromContext int32:640 int32:300 string:trip-photos.zip int32:300)
+w_took=$((($(date +%s%N) - w_from) / 1000000))
+echo "w_swap=$w_swap,$(prop IsOpen),$([ "$w_took" -ge 300 ] && echo waited || echo "after $w_took ms"),$(prop HubDescription)" >>"$r"
+"$TT_FAKE" key 1 sleep 600
 call SummonFromContext int32:300 int32:300 string:gone.txt >/dev/null
 "$TT_FAKE" move 300 300 sleep 300 click left sleep 800 click left sleep 800
 echo "w_gone=$(grep -c '^ReopenLast 300 300' "$h/overview.log")" >>"$r"
@@ -1274,6 +1281,7 @@ check 'l_set=1,1,0$' "the home menu did not follow ticktockrc [Layouts] home"
 check 'l_open=boolean true$' "the arranged home pie did not open"
 check 'l_default=1$' "the home menu is not the default again without [Layouts] home"
 check 'w_open=boolean true,boolean true$' "SummonFromContext did not open the home pie"
+check 'w_swap=boolean true,boolean true,waited,.*trip-photos.zip' "SwapFromContext did not open the home pie in a context pie's place, or answered too early"
 check 'w_hub=← trip-photos.zip$' "the home hub did not read \"← trip-photos.zip\" when opened from a context pie"
 check 'w_back=1,boolean true$' "the home hub did not ask context pies to reopen"
 check 'w_gone=1$' "the hub led back again after ReopenLast refused"

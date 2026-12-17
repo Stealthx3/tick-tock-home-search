@@ -126,6 +126,15 @@ Window {
         }
     }
 
+    /// The next pie takes a context pie's place, which will have folded by
+    /// `when` (milliseconds since 1970): not seen before. A look without it
+    /// shows the pie at once.
+    function appearAt(when) {
+        const look = pieView.lookItem
+        if (look && "swapAt" in look) {
+            look.swapAt = when
+        }
+    }
     function summonHome(json, x, y, mode, held) {
         search.reset()
         homeMenu = json
@@ -256,6 +265,7 @@ Window {
         }
     }
     PieView {
+        id: pieView
         anchors.fill: parent
         controller: pie
         look: ActiveTheme.look // Ember by default (tick-tock-themes)

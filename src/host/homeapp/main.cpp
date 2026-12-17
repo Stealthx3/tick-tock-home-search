@@ -45,7 +45,6 @@
 #ifdef TICKTOCK_HOME_HAS_KCRASH
 #include <KCrash>
 #include <crashguard.h> // TickTock::CrashGuard, the engine's shared one (SH-C2)
-#include <QDateTime>
 #endif
 
 #ifdef TICKTOCK_HOME_HAS_ACTIVITIES_STATS
@@ -53,6 +52,7 @@
 #include <PlasmaActivities/Stats/Terms>
 #endif
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QIcon>
@@ -91,8 +91,10 @@
 #include <csignal>
 #include <cstdio>
 #include <functional>
+#include <memory>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 using namespace ticktock::homesearch;
@@ -129,6 +131,9 @@ std::vector<std::string> recentApps(bool &known)
 #endif
     return out;
 }
+
+/// What KWin knows the pie's surface by.
+const QString HomeScope = u"tick-tock-home"_s;
 
 /// The System Settings pages the home pie offers (KCM ids).
 std::set<std::string> offeredSettingsModules()
@@ -579,6 +584,44 @@ public Q_SLOTS:
         // way back (tick-tock-pie-engine #52) just ignores it.
         m_controller->setProperty("backTarget", targetName);
         return isOpen();
+    }
+
+    /// SummonFromContext in the context pie's own place (rule 1.5; motion
+    /// study "From a context pie to the home pie", 2026-12-16): the caller's
+    /// slices fold into its hub, done in `foldMs`, and its empty disc stays.
+    /// This pie opens at once and takes its input, is seen from then on with
+    /// its slices unfolding, and has no bloom. The answer comes when it is on
+    /// the screen: only then may the caller take its disc away, so there is
+    /// never neither of the two. False when no pie opened.
+    bool SwapFromContext(int x, int y, const QString &targetName, int foldMs)
+    {
+        const qint64 folded = QDateTime::currentMSecsSinceEpoch() + qBound(0, foldMs, 1000);
+        QMetaObject::invokeMethod(m_root, "appearAt", Q_ARG(QVariant, double(folded)));
+        m_controller->setProperty("swapIn", true);
+        // KWin opens every ordinary window with an effect of its own: it
+        // would fade in and grow over the disc that is there. "utility" is
+        // the kind that no effect of it animates.
+        if (!m_window->isVisible()) {
+            LayerShellQt::Window::get(m_window)->setScope(u"utility"_s);
+        }
+        summonAt(x, y);
+        m_controller->setProperty("backTarget", targetName);
+        if (!isOpen()) {
+            m_controller->setProperty("swapIn", false);
+            return false;
+        }
+        setDelayedReply(true);
+        const auto answer = [asked = message(), bus = connection(), told = std::make_shared<bool>(false)] {
+            if (!std::exchange(*told, true)) {
+                bus.send(asked.createReply(true));
+            }
+        };
+        afterNextFrame([this, folded, answer] {
+            // What was swapped is on the screen a frame or two later.
+            QTimer::singleShot(int(std::max<qint64>(0, folded - QDateTime::currentMSecsSinceEpoch())) + 50, this, answer);
+        });
+        QTimer::singleShot(1500, this, answer); // no frame came: closed meanwhile
+        return true;
     }
 
     /// The search overlay at (x, y), global compositor coordinates, with
@@ -1235,6 +1278,7 @@ private Q_SLOTS:
     void onCloseFinished()
     {
         m_window->hide();
+        LayerShellQt::Window::get(m_window)->setScope(HomeScope); // after SwapFromContext
         m_prepare.start(); // what was chosen is in Recent by then
     }
 
@@ -1564,6 +1608,17 @@ private:
         }, Qt::ConnectionType(Qt::DirectConnection | Qt::SingleShotConnection));
     }
 
+    /// Runs `then` on this thread once a frame that has what is there now
+    /// was handed to the compositor.
+    void afterNextFrame(const std::function<void()> &then)
+    {
+        connect(m_window, &QQuickWindow::beforeSynchronizing, this, [this, then] {
+            connect(m_window, &QQuickWindow::frameSwapped, this, [this, then] {
+                QMetaObject::invokeMethod(this, then, Qt::QueuedConnection);
+            }, Qt::ConnectionType(Qt::DirectConnection | Qt::SingleShotConnection));
+        }, Qt::ConnectionType(Qt::DirectConnection | Qt::SingleShotConnection));
+    }
+
     /// Shows the window. A new surface on an output scaled above 1 is first
     /// drawn at the output's whole-number scale (2 on a 1.25 output) until
     /// the compositor's fractional scale arrives, about 100 ms later; the
@@ -1885,7 +1940,7 @@ int main(int argc, char **argv)
                                                     | LayerShellQt::Window::AnchorRight));
     layer->setExclusiveZone(-1);
     layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityExclusive);
-    layer->setScope(u"tick-tock-home"_s);
+    layer->setScope(HomeScope);
 
     HomeHost host(window, window);
     auto bus = QDBusConnection::sessionBus();
