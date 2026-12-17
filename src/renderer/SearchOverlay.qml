@@ -572,9 +572,85 @@ FocusScope {
             readonly property var groups: overlay.controller.groups
             onGroupsChanged: sync()
             Component.onCompleted: sync()
+            /// How many rows there are, from the top; all of them once the
+            /// list has been still for a moment.
+            property int made: 0
+            /// How many the list has, and the list.
+            property int wanted: 0
+            property var list: []
+            // A row takes a few milliseconds to make, and a common letter
+            // finds forty: in one step they held the program for 80 to 145 ms
+            // (the Dell). So the list is made from the top for a few
+            // milliseconds in each frame. Not in steps: what stays and what
+            // the pie's slices fly to, as far down as can be seen, so nothing
+            // on the screen goes or moves for it.
             function sync() {
-                const list = Array.from(groups)
-                overlay.keep(groupNames, groupRepeater, list, (g) => g.source + "/" + g.title)
+                list = Array.from(groups, (g) => ({ title: g.title, source: g.source, rows: Array.from(g.rows) }))
+                const there = new Set()
+                for (let g = 0; g < groupRepeater.count; ++g) {
+                    const names = groupRepeater.itemAt(g)?.names
+                    for (let i = 0; names && i < names.count; ++i) {
+                        there.add(names.get(i).key)
+                    }
+                }
+                let n = 0, top = 0, atOnce = 0
+                for (const g of list) {
+                    for (const r of g.rows) {
+                        const stays = there.has(r.key)
+                        const seen = top < resultsView.contentY + resultsView.height
+                        if ((seen && (stays || r.sliceId)) || (stays && atOnce === n)) {
+                            atOnce = n + 1
+                        }
+                        ++n
+                        top += overlay.rowHeight // at least
+                    }
+                }
+                wanted = n
+                show(atOnce)
+                grow()
+            }
+            function grow() {
+                const start = Date.now()
+                while (made < wanted && Date.now() - start < 4) {
+                    addNext()
+                }
+                if (made < wanted) {
+                    more.restart()
+                }
+            }
+            Timer {
+                id: more
+                interval: 8
+                onTriggered: results.grow()
+            }
+            /// The list's next row, below the ones there are.
+            function addNext() {
+                let g = 0, i = made
+                while (i >= list[g].rows.length) {
+                    i -= list[g++].rows.length
+                }
+                if (g >= groupNames.count) {
+                    groupNames.append({ key: list[g].source + "/" + list[g].title })
+                    groupRepeater.itemAt(g).modelData = { title: list[g].title, source: list[g].source, rows: [list[g].rows[i]] }
+                } else {
+                    groupRepeater.itemAt(g).add(list[g].rows[i])
+                }
+                ++made
+            }
+            /// Only the list's first `count` rows, in their groups: what stays
+            /// is kept, what is new made, the rest goes.
+            function show(count) {
+                let left = count
+                const part = []
+                for (const g of list) {
+                    if (left <= 0) {
+                        break
+                    }
+                    part.push(left < g.rows.length ? { title: g.title, source: g.source, rows: g.rows.slice(0, left) } : g)
+                    left -= g.rows.length
+                }
+                made = count
+                overlay.keep(groupNames, groupRepeater, part, (g) => g.source + "/" + g.title)
                 // Rows moved: where the slices fly to is taken again.
                 if (overlay.controller.active) {
                     captureTimer.restart()
@@ -590,6 +666,11 @@ FocusScope {
                     required property string key
                     property var modelData: ({title: "", source: -1, rows: []})
                     onModelDataChanged: overlay.keep(rowNames, rowRepeater, Array.from(modelData.rows), (r) => r.key)
+                    readonly property alias names: rowNames
+                    function add(row) {
+                        rowNames.append({ key: row.key })
+                        rowRepeater.itemAt(rowNames.count - 1).modelData = row
+                    }
                     ListModel { id: rowNames }
                     Accessible.role: Accessible.Grouping
                     Accessible.name: modelData.title
