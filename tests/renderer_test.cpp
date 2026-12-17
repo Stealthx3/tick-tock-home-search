@@ -241,6 +241,7 @@ private Q_SLOTS:
     {
         QSignalSpy slice(m_search, SIGNAL(sliceRequested(QStringList, QString, QVariantMap)));
         QSignalSpy close(m_search, SIGNAL(closeRequested()));
+        QSignalSpy chosen(m_search, SIGNAL(chosen()));
         QMetaObject::invokeMethod(m_search, "start", Q_ARG(QString, QStringLiteral("t")), Q_ARG(QString, QString()), Q_ARG(QString, QString()));
         QVERIFY(m_search->property("active").toBool());
         QCOMPARE(m_search->property("query").toString(), QStringLiteral("t"));
@@ -262,6 +263,7 @@ private Q_SLOTS:
         QCOMPARE(slice.first().at(0).toStringList(), QStringList{QStringLiteral("table")});
         QCOMPARE(slice.first().at(1).toString(), QString::fromLatin1(actions::ShowTable));
         QCOMPARE(close.size(), 1);
+        QCOMPARE(chosen.size(), 1); // the select chime, as for a slice
         QVERIFY(!m_search->property("active").toBool());
     }
 
@@ -495,6 +497,7 @@ private Q_SLOTS:
         QVERIFY(isolated(t));
         qputenv("TICKTOCK_HOMESEARCH_TEST_NO_WEB_ADDRESS", "1");
         QSignalSpy close(t.search, SIGNAL(closeRequested()));
+        QSignalSpy chosen(t.search, SIGNAL(chosen()));
         QMetaObject::invokeMethod(t.search, "start", Q_ARG(QString, u"qqtest"_s), Q_ARG(QString, QString()), Q_ARG(QString, QString()),
                                   Q_ARG(QStringList, QStringList()));
         QTRY_COMPARE(t.search->property("bestText").toString(), u"qqtest alpha"_s);
@@ -510,6 +513,7 @@ private Q_SLOTS:
         keyTo(t.search, Qt::Key_Return);
         QVERIFY(t.search->property("active").toBool());
         QCOMPARE(close.size(), 0);
+        QCOMPARE(chosen.size(), 0); // nothing ran: no chime
         qunsetenv("TICKTOCK_HOMESEARCH_TEST_NO_WEB_ADDRESS");
         t.root.reset();
     }

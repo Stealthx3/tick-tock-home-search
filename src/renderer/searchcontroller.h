@@ -160,6 +160,10 @@ Q_SIGNALS:
     /// The app-icon pie for `app` (a desktop file id) at (x, y), the
     /// overlay's coordinates (tick-tock-context-pies' ShowAppActions).
     void appContextRequested(const QString &app, qreal x, qreal y);
+    /// A result was chosen and runs, or an answer was copied: the host plays
+    /// the select chime, as for a slice (maintainer, 2026-12-17). Not for a
+    /// ring of the home pie, nor when nothing runs.
+    void chosen();
     /// A KRunner result ran (for logs and tests).
     void ran(const QString &group, const QString &text);
     /// An answer was copied (rule 2.47).

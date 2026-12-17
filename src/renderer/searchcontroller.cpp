@@ -687,6 +687,7 @@ void SearchController::apply(const Outcome &o)
         }
         reset();
         Q_EMIT answerCopied(text);
+        Q_EMIT chosen();
         Q_EMIT closeRequested();
         return;
     }
@@ -709,6 +710,7 @@ void SearchController::apply(const Outcome &o)
         reset();
         QDesktopServices::openUrl(url);
         Q_EMIT ran(group, text);
+        Q_EMIT chosen();
         Q_EMIT closeRequested();
         return;
     }
@@ -729,6 +731,7 @@ void SearchController::apply(const Outcome &o)
         }
         reset();
         Q_EMIT sliceRequested(path, q(r.actionType), args);
+        Q_EMIT chosen();
         Q_EMIT closeRequested();
         return;
     }
@@ -738,6 +741,7 @@ void SearchController::apply(const Outcome &o)
         qCDebug(lcSearch) << "open with" << app << urls;
         reset();
         Q_EMIT openWithRequested(app, urls);
+        Q_EMIT chosen();
         Q_EMIT closeRequested();
         return;
     }
@@ -757,6 +761,7 @@ void SearchController::apply(const Outcome &o)
     qCDebug(lcSearch) << "ran" << group << text << q(r.id) << ok;
     reset();
     Q_EMIT ran(group, text);
+    Q_EMIT chosen();
     Q_EMIT closeRequested();
 }
 

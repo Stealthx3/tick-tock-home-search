@@ -414,6 +414,12 @@ Window {
         onRestoreRequested: area.forceActiveFocus()
         // A ring found by the search (LW-57): the pie, from its root, opens there.
         onSubmenuRequested: (path) => win.openRing(path)
+        // A result chosen chimes as a slice does (maintainer, 2026-12-17).
+        onChosen: {
+            const look = pieView.lookItem
+            if (look && look.sounds && typeof look.sounds.play === "function")
+                look.sounds.play("select")
+        }
         onCloseRequested: pie.dismiss()
     }
     SearchOverlay {
