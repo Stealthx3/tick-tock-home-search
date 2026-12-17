@@ -16,6 +16,7 @@
 #include <homemenu.h>
 #include <menuformat.h>
 
+#include <KPluginMetaData>
 #include <KRunner/AbstractRunner>
 #include <KRunner/Action>
 #include <KRunner/QueryMatch>
@@ -51,6 +52,19 @@ QString q(const std::string &s)
 std::string s(const QString &q)
 {
     return q.toStdString();
+}
+/// Whether there could be something to convert: a number, and more than a
+/// sum, "5 k" but not "5" or "5+6". Wide on purpose: what it lets through
+/// only loads the converter, which then decides.
+bool couldConvert(const QString &query)
+{
+    static const QString ofSums = u" .,+-*/()=^%"_s;
+    bool number = false, more = false;
+    for (const QChar c : query) {
+        number = number || c.isNumber();
+        more = more || !(c.isNumber() || ofSums.contains(c));
+    }
+    return number && more;
 }
 constexpr Qt::KeyboardModifiers quickSelectModifiers = Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier;
 
@@ -193,9 +207,48 @@ SearchController::SearchController(QObject *parent)
     m_rebuild.setSingleShot(true);
     m_rebuild.setInterval(20); // KRunner's runners answer one by one: one list for the burst
     connect(&m_rebuild, &QTimer::timeout, this, &SearchController::rebuild);
+    m_askAgain.setSingleShot(true);
+    m_askAgain.setInterval(600);
+    connect(&m_askAgain, &QTimer::timeout, this, &SearchController::askAgain);
 }
 
 SearchController::~SearchController() = default;
+
+void SearchController::prepare()
+{
+    ensureModel(); // the model loads the plugins at the event loop's next turn
+}
+
+void SearchController::allowConverter()
+{
+    if (m_withoutConverter && m_model->runnerManager() == m_withoutConverter) {
+        m_withoutConverter->setAllowedRunners({});
+        m_asksLeft = 4; // 2.4 s: a question like "7zip" never gets an answer
+    }
+    m_withoutConverter = nullptr;
+}
+
+void SearchController::askAgain()
+{
+    if (!m_session.active() || m_asksLeft <= 0) {
+        return;
+    }
+    for (const Group &g : m_session.arrangement().groups) {
+        for (const Result &r : g.results) {
+            if (r.source == Source::Answers) {
+                m_asksLeft = 0; // it knows
+                return;
+            }
+        }
+    }
+    --m_asksLeft;
+    // The same words are "searching for this already": forgotten first. What
+    // is shown stays until the answers are there, as with every key.
+    KRunner::RunnerManager *manager = m_model->runnerManager();
+    manager->reset();
+    manager->launchQuery(m_model->queryString());
+    m_askAgain.start();
+}
 
 void SearchController::ensureModel()
 {
@@ -205,6 +258,18 @@ void SearchController::ensureModel()
     // KRunner's own model with KRunner's own configuration (krunnerrc), so the
     // overlay finds what KRunner finds (README, "Done when").
     m_model = std::make_unique<KRunner::ResultsModel>();
+    // The list only narrows: a plugin switched off in KRunner's settings
+    // stays off. Set before the model loads anything (prepare()).
+    QStringList others;
+    for (const KPluginMetaData &plugin : KRunner::RunnerManager::runnerMetaDataList()) {
+        if (plugin.pluginId() != "unitconverter"_L1 && plugin.pluginId() != "krunner_unitconverter"_L1) {
+            others << plugin.pluginId();
+        }
+    }
+    if (!others.isEmpty()) { // an empty list allows every plugin
+        m_withoutConverter = m_model->runnerManager();
+        m_withoutConverter->setAllowedRunners(others);
+    }
     connect(m_model.get(), &QAbstractItemModel::modelReset, this, &SearchController::scheduleRebuild);
     connect(m_model.get(), &QAbstractItemModel::layoutChanged, this, &SearchController::scheduleRebuild);
     connect(m_model.get(), &QAbstractItemModel::rowsInserted, this, &SearchController::scheduleRebuild);
@@ -268,7 +333,16 @@ void SearchController::reset()
 void SearchController::runQuery()
 {
     ensureModel();
-    m_model->setQueryString(q(m_session.query()));
+    const QString query = q(m_session.query());
+    if (couldConvert(query)) {
+        allowConverter();
+    }
+    m_model->setQueryString(query);
+    if (m_asksLeft > 0 && couldConvert(query)) {
+        m_askAgain.start();
+    } else {
+        m_askAgain.stop();
+    }
     rebuild(); // the shell's own slices answer at once; KRunner's follow
 }
 

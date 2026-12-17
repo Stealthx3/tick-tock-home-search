@@ -28,6 +28,7 @@
 namespace KRunner
 {
 class ResultsModel;
+class RunnerManager;
 }
 
 class SearchController : public QObject
@@ -103,6 +104,13 @@ public:
     /// The small hub button at the end of the field (rule 2.49).
     Q_INVOKABLE void restore();
     Q_INVOKABLE void reset();
+    /// Loads KRunner's plugins now, so the first search of a login does not
+    /// wait for them (115 ms on the Dell, 6 ms after this). For the host, at
+    /// a moment when nobody waits. All but the unit converter: it asks the
+    /// internet for currency rates when it loads, so it comes with the first
+    /// search that has a number and a unit's first letter, without which there
+    /// is nothing to convert. Does nothing the second time.
+    Q_INVOKABLE void prepare();
     /// For tests: one line per result, "<group>\t<text>\t<subtext>\t<KRunner's
     /// category>", best first (the category is empty for rows not from KRunner).
     Q_INVOKABLE QString describe() const;
@@ -162,6 +170,12 @@ private Q_SLOTS:
 
 private:
     void ensureModel();
+    /// Every plugin from now on, the unit converter too.
+    void allowConverter();
+    /// With no rates saved, or old ones, the converter knows "usd" only once
+    /// the new ones are there, a moment after the search that loaded it, and
+    /// KRunner does not ask it again by itself.
+    void askAgain();
     void runQuery();
     void scheduleRebuild();
     void rebuild();
@@ -172,6 +186,10 @@ private:
     QString appForWindow(const QString &windowId);
 
     std::unique_ptr<KRunner::ResultsModel> m_model;
+    /// The model's own manager while the unit converter is kept out of it.
+    QPointer<KRunner::RunnerManager> m_withoutConverter;
+    QTimer m_askAgain;
+    int m_asksLeft = 0; ///< askAgain(), after the converter was loaded.
     ticktock::homesearch::SearchSession m_session;
     QString m_shellJson;
     std::optional<ticktock::pieengine::Menu> m_shell;

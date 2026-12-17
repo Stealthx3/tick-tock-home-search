@@ -250,6 +250,9 @@ public:
             connect(controls, SIGNAL(changed()), this, SLOT(onOpeningChanged()));
         }
         connect(m_search, SIGNAL(changed()), this, SLOT(onOpeningChanged()));
+        m_loadSearch.setSingleShot(true);
+        m_loadSearch.setInterval(2000);
+        connect(&m_loadSearch, &QTimer::timeout, this, &HomeHost::loadSearch);
         m_prepare.setSingleShot(true);
         m_prepare.setInterval(3000);
         connect(&m_prepare, &QTimer::timeout, this, [this] {
@@ -468,7 +471,24 @@ public:
         if (!m_warmed) {
             m_warmed = true;
             warmUp(json);
+            m_loadSearch.start();
         }
+    }
+    /// The search's plugins, once after start, the pie's warm-up over and no
+    /// pie open: a login's first search waited for them.
+    void loadSearch()
+    {
+        if (isOpen() || m_warming) {
+            m_loadSearch.start();
+            return;
+        }
+        QElapsedTimer clock;
+        clock.start();
+        QMetaObject::invokeMethod(m_search, "prepare");
+        // After the plugins, which KRunner loads at the next turn.
+        QTimer::singleShot(0, this, [clock] {
+            qInfo("tick-tock-home: the search is ready in %lld ms", clock.elapsed());
+        });
     }
     /// Builds the menu and, with no pie open, lets the search read it, so a
     /// summon with nothing changed since finds both done.
@@ -1711,6 +1731,7 @@ private:
     InstalledApps m_installed{offeredSettingsModules()};
     MenuDocument m_document; ///< The home menu's.
     MenuDocument m_documentForOthers; ///< Menu()'s.
+    QTimer m_loadSearch; ///< loadSearch(), and again while a pie is open.
     QTimer m_prepare; ///< After a pie closed: prepareMenu(), while nobody waits.
     qsizetype m_appsNoted = -1;
     bool m_appsFromMenuNoted = false;
