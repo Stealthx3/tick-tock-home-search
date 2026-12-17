@@ -1,0 +1,7 @@
+# The home pie without KWin's opening effect (2026-12-17, branch `pies-without-kwin-effect`)
+
+Maintainer decision of 2026-12-17: KWin's "Scale" effect is off for Tick-Tock's pies, and only for them; every other window keeps it.
+
+- **Before.** The effect, on by default, grows every ordinary window from 80 % about its middle and fades it in, over 200 ms. KWin takes a layer surface whose scope it does not know for an ordinary window, and the home pie's scope was `tick-tock-home`. The pie's surface is the whole screen, so the pie only started a little smaller and fainter in the middle. Near an edge or a corner it also slid in from the middle of the screen.
+- **Now.** The pie's surface always has the scope `utility`, a kind of window that none of KWin's opening effects animates. Before, it had that scope only when it took a context pie's place (`SwapFromContext`). The pie opens with only its theme's own motion. Closing looks the same: the pie had faded out before KWin saw its surface go.
+- **Tests:** `e2e.no-kwin-effect`. In a headless nested KWin, a test script (`tests/e2e/kwin-kinds`) logs the kind of every window KWin opens, and whether the Scale effect animates it, by that effect's own rule. Each time, the pie is a utility window that the effect leaves alone: at a corner, in the middle after a close, and in another pie's place. An ordinary test window is animated, so the script sees what the effect sees.

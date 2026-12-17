@@ -132,8 +132,14 @@ std::vector<std::string> recentApps(bool &known)
     return out;
 }
 
-/// What KWin knows the pie's surface by.
-const QString HomeScope = u"tick-tock-home"_s;
+/// What KWin knows the pie's surface by: the kind of window it is. KWin's
+/// "Scale" effect, on by default, grows every ordinary window from 80 % about
+/// its middle as it opens; our surface is the whole screen, so a pie near an
+/// edge or a corner would slide in from the middle of the screen. A scope KWin
+/// does not know makes an ordinary window; "utility" is a kind that no
+/// opening effect of KWin's animates, so the pie opens with only its theme's
+/// own motion (maintainer decision, 2026-12-17). Other windows keep the effect.
+const QString HomeScope = u"utility"_s;
 
 /// The System Settings pages the home pie offers (KCM ids).
 std::set<std::string> offeredSettingsModules()
@@ -598,12 +604,6 @@ public Q_SLOTS:
         const qint64 folded = QDateTime::currentMSecsSinceEpoch() + qBound(0, foldMs, 1000);
         QMetaObject::invokeMethod(m_root, "appearAt", Q_ARG(QVariant, double(folded)));
         m_controller->setProperty("swapIn", true);
-        // KWin opens every ordinary window with an effect of its own: it
-        // would fade in and grow over the disc that is there. "utility" is
-        // the kind that no effect of it animates.
-        if (!m_window->isVisible()) {
-            LayerShellQt::Window::get(m_window)->setScope(u"utility"_s);
-        }
         summonAt(x, y);
         m_controller->setProperty("backTarget", targetName);
         if (!isOpen()) {
@@ -1278,7 +1278,6 @@ private Q_SLOTS:
     void onCloseFinished()
     {
         m_window->hide();
-        LayerShellQt::Window::get(m_window)->setScope(HomeScope); // after SwapFromContext
         m_prepare.start(); // what was chosen is in Recent by then
     }
 
