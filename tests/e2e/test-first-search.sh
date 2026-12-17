@@ -9,6 +9,8 @@
 # first letter (SearchController::prepare()).
 # In a headless nested KWin, each time with a fresh app:
 #   - the plugins are there before any search, the converter is not;
+#   - every key typed into the first search reaches it, and the open pie
+#     never loses the keyboard (the activity manager starts before it opens);
 #   - a search for an app, and a sum, find it and leave the converter out;
 #   - "3 km in miles" and "5 usd in eur", typed as the very first search, and
 #     the latter handed over whole (Search on D-Bus), give their answers.
@@ -57,10 +59,11 @@ dbus-update-activation-environment WAYLAND_DISPLAY QT_QPA_PLATFORM XDG_RUNTIME_D
 h="$TT_HOME"; r="$h/result"
 kbuildsycoca6 >/dev/null 2>&1
 call() { dbus-send --session --print-reply --dest=org.ticktock.Home /Home "org.ticktock.Home.$@" >/dev/null 2>&1; }
-results() {
+prop() {
     dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.freedesktop.DBus.Properties.Get \
-        string:org.ticktock.Home string:Results 2>/dev/null
+        string:org.ticktock.Home "string:$1" 2>/dev/null
 }
+results() { prop Results; }
 # has <plugin>: KRunner says that it loaded it.
 has() { grep -q "Loaded: \"$1\"" "$log" && echo yes || echo no; }
 # start <name>: a fresh app, until its search is ready.
@@ -89,6 +92,9 @@ open
 # shellcheck disable=SC2086
 "$TT_FAKE" type lantern sleep 300
 answer letters Lantern
+# Every key reached the field: a lost one can still find the app ("ltern").
+echo "letters_query=$(prop Query | sed 's/^ *variant *//')" >>"$r"
+echo "letters_kept=$(grep -q 'the open pie lost the keyboard' "$log" && echo no || echo yes)" >>"$r"
 echo "letters_converter=$(has unitconverter)" >>"$r"
 "$TT_FAKE" key 1 sleep 400 key 1 sleep 400
 open
@@ -130,6 +136,8 @@ check() { grep -qx "$1" "$r" 2>/dev/null || { echo "FAIL: $2"; failed=1; }; }
 check 'ended=1' "the session did not come to its end"
 check 'ready=1,yes,no' "before any search KRunner's plugins are not loaded, or the unit converter is"
 check 'letters=yes' "the first search did not find the app"
+check 'letters_query=lantern' "keys typed into the first search were lost"
+check 'letters_kept=yes' "the open pie lost the keyboard during the first search"
 check 'letters_converter=no' "a search for an app loaded the unit converter"
 check 'sum=yes' "5+6 did not give the sum"
 check 'sum_converter=no' "a sum loaded the unit converter"
