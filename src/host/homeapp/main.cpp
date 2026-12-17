@@ -258,7 +258,9 @@ public:
         // chain: when KWin picks a window to focus anew (the activity or the
         // virtual desktop changed under the open pie), it leaves none
         // focused, and keys would reach nothing. The pie asks for the focus
-        // back, unless a newer pie took over.
+        // back, unless a newer pie took over. Keys typed before KWin gives
+        // it back are lost, so nothing of ours may cause such a change while
+        // a pie is open (startActivityManager()).
         connect(m_window, &QWindow::activeChanged, this, [this] {
             if (!m_window->isActive() && m_window->isVisible() && isOpen() && !m_warming && ownsActivePie()) {
                 qInfo("tick-tock-home: the open pie lost the keyboard; asking for it back");
@@ -305,6 +307,7 @@ public:
                                                   u"org.kde.ActivityManager.ResourcesLinking"_s, QString::fromLatin1(signal), this,
                                                   SLOT(onFavoriteLinked(QString, QString, QString)));
         }
+        startActivityManager();
     }
 
     bool eventFilter(QObject *watched, QEvent *event) override
@@ -510,11 +513,39 @@ public:
             m_loadSearch.start();
         }
     }
-    /// The search's plugins, once after start, the pie's warm-up over and no
-    /// pie open: a login's first search waited for them.
+    /// kactivitymanagerd, started now if it is not running. KWin picks a
+    /// window to focus anew when the current activity changes, and also when
+    /// kactivitymanagerd starts and KWin learns of the first activity; the
+    /// open pie, a utility window, then loses the keyboard until it asks for
+    /// it back, and keys typed in between reach nothing. A Plasma login
+    /// starts kactivitymanagerd before anything of ours. Where it was not
+    /// running, the first search started it (KRunner's runners), while the
+    /// user typed: "lantern" became "laern". Asked here, with no pie open;
+    /// the search's plugins load after the answer (loadSearch()).
+    void startActivityManager()
+    {
+        QDBusMessage call = QDBusMessage::createMethodCall(u"org.freedesktop.DBus"_s, u"/org/freedesktop/DBus"_s, u"org.freedesktop.DBus"_s,
+                                                           u"StartServiceByName"_s);
+        call << u"org.kde.ActivityManager"_s << 0u;
+        auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), this);
+        connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
+            w->deleteLater();
+            const QDBusPendingReply<uint> reply = *w;
+            m_activitiesAnswered = true;
+            if (reply.isError()) {
+                qInfo("tick-tock-home: no activity manager: %s", qPrintable(reply.error().message()));
+            } else {
+                // DBUS_START_REPLY_SUCCESS 1, DBUS_START_REPLY_ALREADY_RUNNING 2
+                qInfo("tick-tock-home: the activity manager %s", reply.value() == 1 ? "started" : "was running");
+            }
+        });
+    }
+    /// The search's plugins, once after start, the pie's warm-up over, no
+    /// pie open and the activity manager there (startActivityManager()): a
+    /// login's first search waited for them.
     void loadSearch()
     {
-        if (isOpen() || m_warming) {
+        if (isOpen() || m_warming || !m_activitiesAnswered) {
             m_loadSearch.start();
             return;
         }
@@ -1826,6 +1857,7 @@ private:
     bool m_scaleKnown = false; ///< The surface has had its output's scale (showWindow, warmUp).
     bool m_warmed = false; ///< The one warm-up of this run was tried.
     bool m_warming = false; ///< The window is shown for it, out of sight.
+    bool m_activitiesAnswered = false; ///< startActivityManager() has its answer.
     QString m_warmJson;
     QElapsedTimer m_warmClock;
     QTimer m_warmScale; ///< Until the output's scale is there; then rehearse().
