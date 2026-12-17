@@ -12,7 +12,10 @@
 #     and opened in another pie's place (SwapFromContext): every window of the
 #     app KWin opens is a "utility" window that the effect leaves alone;
 #   - the test's own window, an ordinary one, is animated: the script sees
-#     what the effect sees.
+#     what the effect sees;
+#   - KWin keeps no utility window in its focus chain: when the virtual
+#     desktop changes under the open pie, the pie asks for the keyboard back,
+#     and Esc still closes it.
 #
 # Usage: test-no-kwin-effect.sh <tick-tock-home> <qml import path> <matrix>
 #          <fake input> <test window> <no-core library>
@@ -35,7 +38,7 @@ trap 'exit 143' INT TERM
 mkdir -p "$home/config" "$home/runtime" "$home/cache" "$home/data/kwin/scripts"
 chmod 700 "$home/runtime"
 cp -r "$(dirname "$0")/kwin-kinds" "$home/data/kwin/scripts/tick-tock-kwin-kinds"
-printf '[Plugins]\ntick-tock-kwin-kindsEnabled=true\n' >"$home/config/kwinrc"
+printf '[Plugins]\ntick-tock-kwin-kindsEnabled=true\n\n[Desktops]\nNumber=2\nRows=1\n' >"$home/config/kwinrc"
 
 cat >"$home/session.sh" <<'SESSION'
 #!/bin/sh
@@ -73,6 +76,17 @@ sleep 1
 summon corner SummonAt int32:70 int32:730
 summon middle SummonAt int32:640 int32:400
 summon swap SwapFromContext int32:1210 int32:70 string:Test int32:150
+# The virtual desktop changes under the open pie: KWin then focuses anew,
+# from its focus chain, which holds no utility window. The pie asks for the
+# keyboard back, so Esc still closes it.
+desktop() { dbus-send --session --print-reply=literal --dest=org.kde.KWin /KWin org.kde.KWin.currentDesktop 2>/dev/null | awk '{print $NF}'; }
+call SummonAt int32:640 int32:400
+sleep 1
+dbus-send --session --print-reply --dest=org.kde.KWin /KWin org.kde.KWin.setCurrentDesktop int32:2 >/dev/null 2>&1
+sleep 0.5
+echo "desktop_now=$(desktop)" >>"$r"
+"$TT_FAKE" key 1 sleep 1500
+echo "desktop_esc_closed=$([ "$(open)" = no ] && echo yes || echo no)" >>"$r"
 # An ordinary window, which the effect animates.
 "$TT_TESTWIN" "Tide tables" "$h/windows.log" org.ticktock.Tidewatch >>"$h/app.log" 2>&1 &
 win=$!
@@ -95,6 +109,8 @@ failed=0
 check() { grep -qx "$1" "$r" 2>/dev/null || { echo "FAIL: $2"; failed=1; }; }
 check 'ended=1' "the session did not come to its end"
 check 'window=1' "KWin's test script did not see the test window as one the Scale effect animates"
+check 'desktop_now=2' "the virtual desktop did not change under the open pie"
+check 'desktop_esc_closed=yes' "after the virtual desktop changed under the open pie, Esc did not reach it"
 for when in corner middle swap; do
     check "${when}_open=yes" "the pie did not open ($when)"
     check "${when}_new=yes" "KWin opened no window for the pie ($when)"
