@@ -11,3 +11,4 @@ Stands on the branch `search-ready-at-login`.
 ## Open points
 
 - For the maintainer: KWin's effect grows and fades in every pie, on top of the theme's own opening, and the same at the close. Whether it should is a decision about how opening looks.
+  Decided on 2026-12-17: not for our pies (`2026-12-17-pies-without-kwin-effect.md`).

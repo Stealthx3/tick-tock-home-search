@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Authors": [ { "Name": "Tick-Tock contributors" } ],
+        "Description": "Tests: logs the kind of each window KWin opens, and whether KWin's Scale effect animates it",
+        "EnabledByDefault": false,
+        "Id": "tick-tock-kwin-kinds",
+        "License": "GPL-2.0-or-later",
+        "Name": "Tick-Tock window kinds (tests)",
+        "Version": "0.1"
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}

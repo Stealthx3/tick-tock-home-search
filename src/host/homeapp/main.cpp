@@ -132,8 +132,27 @@ std::vector<std::string> recentApps(bool &known)
     return out;
 }
 
-/// What KWin knows the pie's surface by.
-const QString HomeScope = u"tick-tock-home"_s;
+/// Whether this process's pie is still the session's open pie: it owns
+/// org.ticktock.ActivePie, which a newer pie takes before its surface shows
+/// (tick-tock-pie-engine docs/one-pie.md). Without a session bus, it is.
+bool ownsActivePie()
+{
+    const QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected() || !bus.interface()) {
+        return true;
+    }
+    const QDBusReply<QString> owner = bus.interface()->serviceOwner(u"org.ticktock.ActivePie"_s);
+    return owner.isValid() && owner.value() == bus.baseService();
+}
+
+/// What KWin knows the pie's surface by: the kind of window it is. KWin's
+/// "Scale" effect, on by default, grows every ordinary window from 80 % about
+/// its middle as it opens; our surface is the whole screen, so a pie near an
+/// edge or a corner would slide in from the middle of the screen. A scope KWin
+/// does not know makes an ordinary window; "utility" is a kind that no
+/// opening effect of KWin's animates, so the pie opens with only its theme's
+/// own motion (maintainer decision, 2026-12-17). Other windows keep the effect.
+const QString HomeScope = u"utility"_s;
 
 /// The System Settings pages the home pie offers (KCM ids).
 std::set<std::string> offeredSettingsModules()
@@ -234,6 +253,18 @@ public:
         connect(m_input, SIGNAL(summonRequested(QString, qreal, qreal, bool, int)), this, SLOT(onSummonRequested(QString, qreal, qreal, bool, int)));
         connect(m_controller, SIGNAL(activated(QStringList, QString, QVariantMap)), this, SLOT(run(QStringList, QString, QVariantMap)));
         connect(root, SIGNAL(pieCloseFinished()), this, SLOT(onCloseFinished()));
+        // An open pie keeps the keyboard (rule 1.11). Its surface is a
+        // "utility" window (HomeScope), which KWin leaves out of its focus
+        // chain: when KWin picks a window to focus anew (the activity or the
+        // virtual desktop changed under the open pie), it leaves none
+        // focused, and keys would reach nothing. The pie asks for the focus
+        // back, unless a newer pie took over.
+        connect(m_window, &QWindow::activeChanged, this, [this] {
+            if (!m_window->isActive() && m_window->isVisible() && isOpen() && !m_warming && ownsActivePie()) {
+                qInfo("tick-tock-home: the open pie lost the keyboard; asking for it back");
+                m_window->requestActivate();
+            }
+        });
         connect(m_search, SIGNAL(sliceRequested(QStringList, QString, QVariantMap)), this, SLOT(run(QStringList, QString, QVariantMap)));
         connect(m_search, SIGNAL(ran(QString, QString)), this, SLOT(onSearchRan(QString, QString)));
         connect(m_search, SIGNAL(answerCopied(QString)), this, SLOT(onAnswerCopied(QString)));
@@ -598,12 +629,6 @@ public Q_SLOTS:
         const qint64 folded = QDateTime::currentMSecsSinceEpoch() + qBound(0, foldMs, 1000);
         QMetaObject::invokeMethod(m_root, "appearAt", Q_ARG(QVariant, double(folded)));
         m_controller->setProperty("swapIn", true);
-        // KWin opens every ordinary window with an effect of its own: it
-        // would fade in and grow over the disc that is there. "utility" is
-        // the kind that no effect of it animates.
-        if (!m_window->isVisible()) {
-            LayerShellQt::Window::get(m_window)->setScope(u"utility"_s);
-        }
         summonAt(x, y);
         m_controller->setProperty("backTarget", targetName);
         if (!isOpen()) {
@@ -1278,7 +1303,6 @@ private Q_SLOTS:
     void onCloseFinished()
     {
         m_window->hide();
-        LayerShellQt::Window::get(m_window)->setScope(HomeScope); // after SwapFromContext
         m_prepare.start(); // what was chosen is in Recent by then
     }
 
