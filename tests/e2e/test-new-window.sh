@@ -10,6 +10,13 @@
 # the app has had no press or key of its own, as when a shortcut summons it:
 # QWindow::requestActivate() then asked KWin for nothing (round 34).
 #
+# That KWin activated the window is read from the pie, which logs the loss
+# and asks for the keyboard back. The window itself may never say so: the pie
+# has the keyboard back within about a millisecond, and Qt makes a window
+# active only after a round trip to KWin. A window that does not run in that
+# time (a loaded machine) reads the activation and its end at once and
+# reports neither (round 35, the Ubuntu 26.04 CI leg).
+#
 # KWin activates a full-screen overlay surface without a token from Plasma
 # 6.6 on; with an older KWin the test says so and skips (exit 77).
 #
@@ -47,13 +54,18 @@ h="$TT_HOME"; r="$h/result"; w="$h/windows.log"
 call() { dbus-send --session --print-reply --dest=org.ticktock.Home /Home "org.ticktock.Home.$@" >/dev/null 2>&1; }
 open() { dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.freedesktop.DBus.Properties.Get \
     string:org.ticktock.Home string:IsOpen 2>/dev/null | grep -q true && echo yes || echo no; }
-waitfor() { # <file> <line pattern>: up to 15 s (a loaded machine)
+prop() {
+    dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.freedesktop.DBus.Properties.Get \
+        string:org.ticktock.Home "string:$1" 2>/dev/null | sed 's/^ *variant *//; s/^ *//; s/ *$//'
+}
+haskeyboard() { # up to 15 s
     for _ in $(seq 1 150); do
-        grep -q "$2" "$1" 2>/dev/null && return 0
+        [ "$(prop HasKeyboard)" = "boolean true" ] && return 0
         sleep 0.1
     done
     return 1
 }
+losses() { grep -c "the open pie lost the keyboard" "$h/app.log"; }
 waitopen() { # <yes|no>: up to 15 s
     for _ in $(seq 1 150); do
         [ "$(open)" = "$1" ] && return 0
@@ -75,12 +87,17 @@ call SummonAt int32:640 int32:400
 waitopen yes
 sleep 1
 echo "open=$(open)" >>"$r"
-# A window opens: KWin activates it.
+haskeyboard && echo "pie_keyboard=yes" >>"$r"
+before=$(losses)
+# A window opens: KWin activates it, and the pie loses the keyboard.
 "$TT_TESTWIN" New "$w" >>"$h/app.log" 2>&1 &
 win=$!
-waitfor "$w" "^New active" && echo "new_activated=yes" >>"$r"
-# The pie takes the keyboard back: the window is inactive again.
-waitfor "$w" "^New inactive"
+for _ in $(seq 1 150); do
+    [ "$(losses)" -gt "$before" ] && { echo "new_activated=yes" >>"$r"; break; }
+    sleep 0.1
+done
+# The pie takes the keyboard back.
+haskeyboard
 sleep 0.5
 "$TT_FAKE" key 1 sleep 500
 waitopen no
@@ -109,6 +126,7 @@ failed=0
 check() { grep -qx "$1" "$r" 2>/dev/null || { echo "FAIL: $2"; failed=1; }; }
 check 'ended=1' "the session did not come to its end"
 check 'open=yes' "the pie did not open"
+check 'pie_keyboard=yes' "the open pie did not have the keyboard before the window opened"
 check 'new_activated=yes' "KWin did not activate the new window: the test tests nothing"
 check 'esc_closed=yes' "after a window opened under the open pie, Esc did not reach the pie"
 check 'new_keys=0' "a key typed while the pie was open reached the new window"
