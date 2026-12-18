@@ -425,7 +425,7 @@ void SearchController::rebuild()
             // The result itself first, as "Open" (plate p. 63).
             if (!m.actions().isEmpty()) {
                 r.actions.push_back("Open");
-                r.actionIcons.push_back("document-open");
+                r.actionIcons.push_back("tt-open"); // the icon set's Open (edition 5.17, p. 18)
             }
             for (const KRunner::Action &a : m.actions()) {
                 r.actions.push_back(s(a.text()));

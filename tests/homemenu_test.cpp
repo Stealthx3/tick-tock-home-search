@@ -264,6 +264,40 @@ private Q_SLOTS:
         QCOMPARE(ids(playing.root), ids(homeMenu(sampleEnvironment()).root));
     }
 
+    // The home pie's own slices draw the artbook's glyphs (edition 5.17, p. 18;
+    // tick-tock-themes docs/icons.md): the top level, Apps, Power actions and
+    // Settings ask only for tt- names, whether a slice is there or dimmed. The
+    // apps inside them keep their own icons.
+    void everyHomeSliceIsAnArtbookGlyph()
+    {
+        HomeEnvironment bare = sampleEnvironment();
+        bare.systemSettings = false;
+        bare.fileManager.clear();
+        for (const Menu &menu : {homeMenu(sampleEnvironment()), homeMenu(bare)}) {
+            for (const MenuItem &item : menu.root.items) {
+                QVERIFY2(item.icon.rfind("tt-", 0) == 0, (item.id + ": " + item.icon).c_str());
+            }
+            for (const char *level : {"apps", "power", "settings"}) {
+                for (const MenuItem &item : child(menu.root, level)->items) {
+                    QVERIFY2(item.icon.rfind("tt-", 0) == 0, (std::string(level) + "/" + item.id + ": " + item.icon).c_str());
+                }
+            }
+        }
+        const Menu menu = homeMenu(sampleEnvironment());
+        const MenuItem *apps = child(menu.root, "apps");
+        const std::vector<std::pair<const char *, const char *>> expected{
+            {"recent", "tt-recent"}, {"all", "tt-apps"},     {"files", "tt-files"},      {"internet", "tt-web"},
+            {"office", "tt-office"}, {"media", "tt-play"},   {"games", "tt-gamepad"},    {"tools", "tt-tools"},
+        };
+        for (const auto &[id, icon] : expected) {
+            QCOMPARE(child(*apps, id)->icon, std::string(icon));
+        }
+        const MenuItem *power = child(menu.root, "power");
+        QCOMPARE(child(*power, "lock")->icon, std::string("tt-lockscreen"));
+        QCOMPARE(child(*power, "shutdown")->icon, std::string("tt-power"));
+        QCOMPARE(child(*child(menu.root, "settings"), "network")->icon, std::string("tt-wifi"));
+    }
+
     void roundTripsThroughTheFormat()
     {
         const Menu menu = homeMenu(sampleEnvironment());

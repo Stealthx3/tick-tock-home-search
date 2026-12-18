@@ -127,11 +127,14 @@ MenuItem appsSlice(const HomeEnvironment &env)
     }
 
     // Recent, All apps, Files, Internet, Office, Media, Games, Tools (decision
-    // log, "Home pie: Neighbors order"; handheld plate p. 154).
+    // log, "Home pie: Neighbors order"; handheld plate p. 154). Every slice
+    // draws its glyph from the artbook's icon set (edition 5.17, p. 18,
+    // "Apps"; tick-tock-themes docs/icons.md): All apps is the Apps grid,
+    // Internet the globe, Media the play mark, Games the gamepad.
     apps.items.push_back(recentSubmenu(env));
     // More than eight apps: an A to Z reel (rule 2.21); until tick-tock-controls
     // has the reel, the engine shows the level as a plain list.
-    apps.items.push_back(appsSubmenu("all", "All apps", "view-list-icons", all, "No apps are installed"));
+    apps.items.push_back(appsSubmenu("all", "All apps", "tt-apps", all, "No apps are installed"));
     if (!env.fileManager.empty()) {
         // Files lives in Apps (rule 1.5); interpretation: it opens the default file manager.
         MenuItem files = leaf("files", "Files", "tt-files", actions::LaunchApp, {{"app", env.fileManager}});
@@ -139,11 +142,11 @@ MenuItem appsSlice(const HomeEnvironment &env)
     } else {
         apps.items.push_back(dimmed("files", "Files", "tt-files", "No file manager is installed"));
     }
-    apps.items.push_back(appsSubmenu("internet", "Internet", "applications-internet", groups[AppGroup::Internet], "No Internet apps are installed"));
-    apps.items.push_back(appsSubmenu("office", "Office", "applications-office", groups[AppGroup::Office], "No office apps are installed"));
-    apps.items.push_back(appsSubmenu("media", "Media", "applications-multimedia", groups[AppGroup::Media], "No media apps are installed"));
-    apps.items.push_back(appsSubmenu("games", "Games", "applications-games", groups[AppGroup::Games], "No games are installed"));
-    apps.items.push_back(appsSubmenu("tools", "Tools", "applications-utilities", groups[AppGroup::Tools], "No tools are installed"));
+    apps.items.push_back(appsSubmenu("internet", "Internet", "tt-web", groups[AppGroup::Internet], "No Internet apps are installed"));
+    apps.items.push_back(appsSubmenu("office", "Office", "tt-office", groups[AppGroup::Office], "No office apps are installed"));
+    apps.items.push_back(appsSubmenu("media", "Media", "tt-play", groups[AppGroup::Media], "No media apps are installed"));
+    apps.items.push_back(appsSubmenu("games", "Games", "tt-gamepad", groups[AppGroup::Games], "No games are installed"));
+    apps.items.push_back(appsSubmenu("tools", "Tools", "tt-tools", groups[AppGroup::Tools], "No tools are installed"));
     return apps;
 }
 
@@ -157,18 +160,19 @@ MenuItem powerSlice(const PowerCapabilities &can)
     // Lock, log out, sleep, restart and shut down (rule 1.5), with Hibernate
     // after Sleep as the default icon set draws it (artbook p. 16; the case
     // study's "the sleep modes"). Order clockwise from the top: the icon set's
-    // order (interpretation; no plate draws the ring).
+    // order (interpretation; no plate draws the ring). The icons are the icon
+    // set's (edition 5.17, p. 18, "Power actions"; Shut down is the power mark).
     struct Entry {
         const char *id, *label, *icon, *type;
         bool allowed;
     };
     const Entry entries[] = {
-        {"lock", "Lock", "system-lock-screen", actions::Lock, can.lock},
-        {"logout", "Log out", "system-log-out", actions::Logout, can.logout},
-        {"sleep", "Sleep", "system-suspend", actions::Sleep, can.sleep},
-        {"hibernate", "Hibernate", "system-suspend-hibernate", actions::Hibernate, can.hibernate},
-        {"restart", "Restart", "system-reboot", actions::Restart, can.restart},
-        {"shutdown", "Shut down", "system-shutdown", actions::Shutdown, can.shutdown},
+        {"lock", "Lock", "tt-lockscreen", actions::Lock, can.lock},
+        {"logout", "Log out", "tt-logout", actions::Logout, can.logout},
+        {"sleep", "Sleep", "tt-sleep", actions::Sleep, can.sleep},
+        {"hibernate", "Hibernate", "tt-hibernate", actions::Hibernate, can.hibernate},
+        {"restart", "Restart", "tt-restart", actions::Restart, can.restart},
+        {"shutdown", "Shut down", "tt-power", actions::Shutdown, can.shutdown},
     };
     for (const Entry &e : entries) {
         if (e.allowed) {
@@ -192,15 +196,16 @@ MenuItem settingsSlice(const HomeEnvironment &env)
     // the maintainer, 2026-12-04: it stays in The Timepiece and System
     // Settings).
     // PLACEHOLDER: each opens its System Settings page. Whether some become
-    // controls inside the pie (the controls thread) is open.
+    // controls inside the pie (the controls thread) is open. The icons are the
+    // icon set's (edition 5.17, p. 18, "Settings").
     struct Entry {
         const char *id, *label, *icon, *module;
     };
     const Entry entries[] = {
-        {"network", "Network", "preferences-system-network", "kcm_networkmanagement"},
-        {"display", "Display", "preferences-desktop-display", "kcm_kscreen"},
-        {"sound", "Sound", "preferences-desktop-sound", "kcm_pulseaudio"},
-        {"appearance", "Appearance", "preferences-desktop-theme-global", "kcm_lookandfeel"},
+        {"network", "Network", "tt-wifi", "kcm_networkmanagement"},
+        {"display", "Display", "tt-tv", "kcm_kscreen"},
+        {"sound", "Sound", "tt-volume", "kcm_pulseaudio"},
+        {"appearance", "Appearance", "tt-brush", "kcm_lookandfeel"},
     };
     for (const Entry &e : entries) {
         if (env.systemSettings && env.settingsModules.count(e.module)) {
@@ -212,15 +217,15 @@ MenuItem settingsSlice(const HomeEnvironment &env)
     // Input: the page for the input in use, decided when it runs (artbook
     // 5.13, rule 1.5).
     if (env.systemSettings && !inputSettingsModule("", env.settingsModules).empty()) {
-        settings.items.push_back(leaf("input", "Input", "preferences-desktop-peripherals", actions::OpenInputSettings));
+        settings.items.push_back(leaf("input", "Input", "tt-keyboard", actions::OpenInputSettings));
     } else {
-        settings.items.push_back(dimmed("input", "Input", "preferences-desktop-peripherals", "No input settings pages are installed"));
+        settings.items.push_back(dimmed("input", "Input", "tt-keyboard", "No input settings pages are installed"));
     }
-    settings.items.push_back(dimmed("shell", "Shell", "preferences-desktop", "PLACEHOLDER: Tick-Tock's own settings come with tick-tock-themes"));
+    settings.items.push_back(dimmed("shell", "Shell", "tt-home", "PLACEHOLDER: Tick-Tock's own settings come with tick-tock-themes"));
     if (env.systemSettings) {
-        settings.items.push_back(leaf("all", "All settings", "preferences-system", actions::OpenSettings, {{"module", ""}}));
+        settings.items.push_back(leaf("all", "All settings", "tt-settings", actions::OpenSettings, {{"module", ""}}));
     } else {
-        settings.items.push_back(dimmed("all", "All settings", "preferences-system", "System Settings is not installed"));
+        settings.items.push_back(dimmed("all", "All settings", "tt-settings", "System Settings is not installed"));
     }
     return settings;
 }
