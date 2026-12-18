@@ -234,6 +234,7 @@ class HomeHost : public QObject, protected QDBusContext
     Q_PROPERTY(QString LastAction READ lastAction)
     Q_PROPERTY(bool IsOpen READ isOpen)
     Q_PROPERTY(bool WindowVisible READ windowVisible)
+    Q_PROPERTY(bool HasKeyboard READ hasKeyboard)
     Q_PROPERTY(bool SearchActive READ searchActive)
     Q_PROPERTY(QString Query READ query)
     Q_PROPERTY(QString BestMatch READ bestMatch)
@@ -418,6 +419,11 @@ public:
     bool windowVisible() const
     {
         return m_window->isVisible() && !m_warming;
+    }
+    // Test hook: the layer surface is the active window, the keyboard's.
+    bool hasKeyboard() const
+    {
+        return m_window->isActive();
     }
     bool searchActive() const
     {
