@@ -1,0 +1,13 @@
+# The home pie keeps the keyboard when a window opens under it (2026-12-17, branch `fix/newwin-keys`)
+
+Round 34, found while fixing tick-tock-windows' titlebar flake (tick-tock-windows#69): a window that opens while a pie is up took the keyboard from it.
+
+- **The cause:** KWin activates a new window (its focus stealing prevention, Low by default, lets it), though the pie's layer-shell surface asks for the keyboard exclusively; KWin does not keep it for the surface. The open home pie asks for it back (since `pies-without-kwin-effect`) with `QWindow::requestActivate()`. For a layer surface, layer-shell-qt asks KWin for an activation token only once the app has had a press or a key of its own (Qt's last input device). A pie summoned by its shortcut or over D-Bus, before any key or click on it, has had none: nothing was asked, and the keys went to the new window.
+- **The fix:** the pie also asks through `KWindowSystem::activateWindow()`, which activates the surface over xdg-activation with no token. KWin grants that to a full-screen overlay surface on the same output (`Workspace::mayActivate`, from Plasma 6.6 on). `requestActivate()` stays: with an older KWin, the token is still what counts. The conditions are unchanged (open, visible, not warming up, still the owner of `org.ticktock.ActivePie`). Once the pie closes, KWin activates the new window again, from its focus chain. The app now links KWindowSystem.
+- **The pointer:** a click in progress lost its release too. That is tick-tock-input's `PieInputArea` (its `fix/newwin-grab`), for every pie.
+- **Tests:** `e2e.new-window`: the pie summoned over D-Bus, then a test window opens and is activated; Esc still closes the pie, the window gets no key, and it is active again after. Skipped (exit 77, with the reason) with KWin older than 6.6. Without the fix the three checks after the window opens fail (the window gets the Esc).
+- **Runs** in the local development images, in tick-tock-shell's combined build with this branch and the two other round 34 branches (input `fix/newwin-grab`, context-pies `fix/newwin-keys`), every other project at its pin, the render node passed in as in CI: the tests of input, home-search and context-pies, end to end included, all 57 pass on Ubuntu (Plasma 6.6.7, Qt 6.10.2) and on Arch (Plasma 6.8.4, Qt 6.12.1); Debian 13 (Plasma 6.3, Qt 6.8.2) builds and passes without the end-to-end tests, as its CI leg runs it. On Arch, run beside a second full run, home-search's `outputs` and `new-window` and context-pies' `titlebar` failed once (a pie's first frame came after 20 s); alone they passed twice, and the three new end-to-end tests passed 27 of 27 with three runs at once. Not run on the Dell.
+
+Open points: none new.
+
+Interface needs: none.

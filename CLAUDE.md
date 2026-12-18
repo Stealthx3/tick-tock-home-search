@@ -34,7 +34,7 @@ Set at milestone M0 by the integration session (`tick-tock-shell`, plan sections
 - `src/renderer`: the QML module `org.ticktock.homesearch` (`SearchController` on KRunner's `ResultsModel`, `SearchOverlay.qml`) on Qt Quick and KRunner, a KDE Framework that pulls no Plasma package; it links the core.
 - `src/host/homeapp`: `tick-tock-home`, the app Meta opens (layer-shell surface, KWin script for Meta and the pointer, KService and KIO for apps, Plasma's session management for the power actions). Built unless `-DTICKTOCK_BUILD_HOST=OFF`.
 
-Requirements: CMake 3.24, ECM and KDE Frameworks 6.13, Qt 6.8 (Core, Gui, Qml, Quick), KF6 Runner; for the host also Qt Widgets and DBus, KF6 Config, Service and KIO, layer-shell-qt and LibKWorkspace. The pie engine's core comes from the integration build, an installed `TickTockPieEngine` package, or is fetched at the commit in `CMakeLists.txt` (`-DFETCHCONTENT_SOURCE_DIR_TICKTOCKPIEENGINE=<checkout>` uses a checkout instead).
+Requirements: CMake 3.24, ECM and KDE Frameworks 6.13, Qt 6.8 (Core, Gui, Qml, Quick), KF6 Runner; for the host also Qt Widgets and DBus, KF6 Config, Service, KIO and WindowSystem, layer-shell-qt and LibKWorkspace. The pie engine's core comes from the integration build, an installed `TickTockPieEngine` package, or is fetched at the commit in `CMakeLists.txt` (`-DFETCHCONTENT_SOURCE_DIR_TICKTOCKPIEENGINE=<checkout>` uses a checkout instead).
 
 ```sh
 cmake -S . -B build -G Ninja -DBUILD_TESTING=ON        # add -DTICKTOCK_BUILD_HOST=OFF for the Plasma-free build
