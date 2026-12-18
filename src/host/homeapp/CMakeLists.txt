@@ -36,7 +36,7 @@ qt_add_resources(tick-tock-home home_qml
     FILES Home.qml Media.qml)
 target_link_libraries(tick-tock-home PRIVATE
     Qt6::Widgets Qt6::Quick Qt6::Qml Qt6::DBus
-    KF6::ConfigCore KF6::Service KF6::KIOGui
+    KF6::ConfigCore KF6::Service KF6::KIOGui KF6::WindowSystem
     PW::KWorkspace LayerShellQt::Interface
     TickTock::HomeSearchCore TickTock::CrashGuard tick-tock-home-settings tick-tock-home-apps tick-tock-home-favorites)
 # LayerShellQt 6.6 and later take the layer surface's output directly

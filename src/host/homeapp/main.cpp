@@ -39,6 +39,7 @@
 #include <KService>
 #include <KSharedConfig>
 #include <KSycoca>
+#include <KWindowSystem>
 #include <LayerShellQt/Window>
 #include <sessionmanagement.h>
 
@@ -143,6 +144,19 @@ bool ownsActivePie()
     }
     const QDBusReply<QString> owner = bus.interface()->serviceOwner(u"org.ticktock.ActivePie"_s);
     return owner.isValid() && owner.value() == bus.baseService();
+}
+
+/// Activates the pie's surface again. QWindow::requestActivate() goes through
+/// layer-shell-qt, which asks KWin for an activation token only once the app
+/// has had a press or a key of its own: a pie summoned by a shortcut or over
+/// D-Bus has had none, and nothing was asked. KWindowSystem activates the
+/// surface with no token, which KWin grants a full-screen overlay surface
+/// from Plasma 6.6 on. Both are asked: the token still counts with an older
+/// KWin.
+void takeKeyboardBack(QWindow *window)
+{
+    window->requestActivate();
+    KWindowSystem::activateWindow(window);
 }
 
 /// What KWin knows the pie's surface by: the kind of window it is. KWin's
@@ -257,14 +271,16 @@ public:
         // "utility" window (HomeScope), which KWin leaves out of its focus
         // chain: when KWin picks a window to focus anew (the activity or the
         // virtual desktop changed under the open pie), it leaves none
-        // focused, and keys would reach nothing. The pie asks for the focus
-        // back, unless a newer pie took over. Keys typed before KWin gives
-        // it back are lost, so nothing of ours may cause such a change while
-        // a pie is open (startActivityManager()).
+        // focused, and keys would reach nothing. A window that opens while
+        // the pie is up is activated by KWin, keyboard and all. The pie asks
+        // for the focus back, unless a newer pie took over; once it closes,
+        // KWin activates that window again. Keys typed before KWin gives it
+        // back are lost, so nothing of ours may cause such a change while a
+        // pie is open (startActivityManager()).
         connect(m_window, &QWindow::activeChanged, this, [this] {
             if (!m_window->isActive() && m_window->isVisible() && isOpen() && !m_warming && ownsActivePie()) {
                 qInfo("tick-tock-home: the open pie lost the keyboard; asking for it back");
-                m_window->requestActivate();
+                takeKeyboardBack(m_window);
             }
         });
         connect(m_search, SIGNAL(sliceRequested(QStringList, QString, QVariantMap)), this, SLOT(run(QStringList, QString, QVariantMap)));
