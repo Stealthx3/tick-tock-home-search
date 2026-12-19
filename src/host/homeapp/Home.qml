@@ -300,6 +300,10 @@ Window {
         // controlActive, scrolling never turns the reel (rule 2.9).
         readonly property bool controlActive: controls.controlActive && !held
         readonly property bool pullAimed: controls.pullAimed && !held
+        // The reel's letters keep the pointer of the press on them until it is
+        // let go (the maintainer, 2026-12-18); the input layer holds back
+        // everything else meanwhile. Only where the controls say so.
+        readonly property bool ownsPointer: controls.ownsPointer === true && !held
         readonly property bool held: search.active
         // The activate key held down or let go (tick-tock-input#32), passed on
         // to the controls where they take it (tick-tock-controls#43). Under

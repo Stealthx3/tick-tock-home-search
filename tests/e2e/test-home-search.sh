@@ -527,6 +527,25 @@ echo "r_letter=$(prop SearchActive),$(prop Control)" >>"$r"
 "$TT_FAKE" key 28 sleep 900
 echo "r_letter_pick=$(prop LastAction)" >>"$r"
 for i in 1 2 3; do [ "$(prop IsOpen)" = "boolean false" ] && break; "$TT_FAKE" key 1 sleep 500; done
+# A slide round the reel's letters keeps the pointer until it is let go (the
+# maintainer, 2026-12-18): from A to E with a right-click, a typed letter,
+# Shift+F10 and a wheel notch on the way, nothing closes, searches or opens;
+# let go it has landed on Elm, which Enter picks.
+meta_at 500 400
+click_on "$(slice_point Apps)"
+click_on "$(slice_point Games)"
+la=$(call ReelLetter string:A); le=$(call ReelLetter string:E)
+if [ "$la" = none ]; then
+    echo "r_slide=none" >>"$r"
+else
+    asked=$(grep -c '^ShowAppActions' "$h/overview.log" 2>/dev/null)
+    [ -n "$la" ] && [ -n "$le" ] && "$TT_FAKE" move $la sleep 300 down left sleep 50 move $le sleep 300 click right sleep 200 type c sleep 200 \
+        keydown 42 sleep 100 key 68 sleep 100 keyup 42 sleep 200 wheel 15 sleep 300 up left sleep 900
+    echo "r_slide=$(prop Control),$(prop SearchActive),$(($(grep -c '^ShowAppActions' "$h/overview.log" 2>/dev/null) - asked))" >>"$r"
+    "$TT_FAKE" key 28 sleep 900
+    echo "r_slide_pick=$(prop LastAction)" >>"$r"
+fi
+for i in 1 2 3; do [ "$(prop IsOpen)" = "boolean false" ] && break; "$TT_FAKE" key 1 sleep 500; done
 # Scrolling turns the reel in the home pie opened by Meta: after scrolling
 # down, Enter picks another game than the first.
 meta_at 500 400
@@ -1267,6 +1286,12 @@ check 'q_after_pie=boolean true$' "Meta did not open the home pie once the other
 check 'r_games=reel,boolean true$' "Apps > Games (nine) did not open as the A to Z reel"
 check 'r_letter=boolean false,reel$' "a letter typed over the A to Z reel started a search (LW-53)"
 check 'r_letter_pick=app.launch app=org.ticktock.game.Elm$' "the letter E did not spin the reel to Elm (LW-53)"
+if grep -q '^r_slide=none$' "$home/result"; then
+    echo "note: these controls have no slide that keeps the pointer (ownsPointer); not checked"
+else
+    check 'r_slide=reel,boolean false,0$' "a right-click, a letter, Shift+F10 or the wheel got through during a slide round the reel's letters"
+    check 'r_slide_pick=app.launch app=org.ticktock.game.Elm$' "the slide from A to E did not land the reel on Elm"
+fi
 check 'r_pick=app.launch app=org.ticktock.game.Ash,,boolean false$' "Enter on the reel did not launch the first game A to Z"
 check 'r_wheel=app.launch app=org.ticktock.game.[B-Z]' "scrolling did not turn the reel in the home pie opened by Meta"
 check 'r_all=reel$' "All apps did not open as the A to Z reel"
