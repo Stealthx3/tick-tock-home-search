@@ -899,6 +899,27 @@ public Q_SLOTS:
         return -1;
     }
 
+    /// Test hook: where `letter` is on the open reel's ring of letters,
+    /// global compositor coordinates ("x y"); empty with no reel up or no
+    /// such letter, "none" when the controls have no slide that keeps the
+    /// pointer (ownsPointer).
+    QString ReelLetter(const QString &letter)
+    {
+        QObject *controls = m_root->property("controls").value<QObject *>();
+        if (!controls || controls->metaObject()->indexOfProperty("ownsPointer") < 0) {
+            return u"none"_s;
+        }
+        QObject *reel = controls->property("reel").value<QObject *>();
+        const QRect screen = m_window->screen() ? m_window->screen()->geometry() : QRect();
+        for (const QVariant &v : reel ? reel->property("letters").toList() : QVariantList()) {
+            const QVariantMap l = v.toMap();
+            if (l.value(u"letter"_s).toString() == letter) {
+                return u"%1 %2"_s.arg(screen.x() + qRound(l.value(u"x"_s).toDouble())).arg(screen.y() + qRound(l.value(u"y"_s).toDouble()));
+            }
+        }
+        return QString();
+    }
+
     /// Test hook: a point in the middle of the newest level's slice `label`,
     /// halfway between its inner edge and its rim, in global compositor
     /// coordinates ("x y"); empty when there is no such slice. For taps.
