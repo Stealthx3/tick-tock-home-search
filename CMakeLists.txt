@@ -53,12 +53,13 @@ if(NOT TARGET TickTock::PieEngineCore)
         set(TICKTOCK_FETCH_ARGS EXCLUDE_FROM_ALL)
     endif()
     # The engine with menu format version 2, its gap slots (#45), the music
-    # control, live items and staying actions (#127), and the
+    # control, live items and staying actions (#127), submenus that open
+    # where they were clicked (#131), and the
     # shared crash-loop guard, TickTock::CrashGuard (SH-C2). Point
     # FETCHCONTENT_SOURCE_DIR_TICKTOCKPIEENGINE at a checkout to use that.
     FetchContent_Declare(TickTockPieEngine
         GIT_REPOSITORY https://github.com/Stealthx3/tick-tock-pie-engine.git
-        GIT_TAG e40aa6beb578164b769ab5be85d8fcd4d04acbe0
+        GIT_TAG a2b506a35c6b8ccd890a1cf776bc371b5e8983fb
         ${TICKTOCK_FETCH_ARGS})
     set(_ticktock_testing ${BUILD_TESTING})
     set(BUILD_TESTING OFF) # the engine's own tests are its project's

@@ -787,7 +787,7 @@ done
 # node goes back.
 meta_at 500 400
 click_on "$(slice_point 'Power actions')"
-click_on "500 400"
+click_on "$(call NodePoint)" # it makes room for the submenu
 echo "bk_node=$(outcome)" >>"$r"
 click_on "$(slice_point 'Power actions')"
 "$TT_FAKE" move 500 400 sleep 300 click right sleep 800
@@ -796,7 +796,7 @@ echo "bk_right=$(outcome)" >>"$r"
 echo "bk_close=$(prop IsOpen)" >>"$r"
 meta_at 500 400
 tap "$(slice_point 'Power actions')"
-tap "500 400"
+tap "$(call NodePoint)"
 echo "bk_tap=$(outcome)" >>"$r"
 close_pie
 step 12a2
