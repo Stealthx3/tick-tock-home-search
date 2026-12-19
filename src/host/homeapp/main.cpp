@@ -945,6 +945,20 @@ public Q_SLOTS:
         return {};
     }
 
+    /// Test hook: the middle of the parent's node, where it is drawn and
+    /// pressed ("x y", global). It makes room for a submenu opened inside its
+    /// pie, so it is not always where the pie was; empty without a parent.
+    QString NodePoint()
+    {
+        const QVariantList levels = m_controller->property("levels").toList();
+        if (levels.size() < 2) {
+            return {};
+        }
+        const QVariantMap parent = levels.at(levels.size() - 2).toMap();
+        const QRect screen = m_window->screen() ? m_window->screen()->geometry() : QRect();
+        return u"%1 %2"_s.arg(screen.x() + qRound(parent.value(u"x"_s).toDouble())).arg(screen.y() + qRound(parent.value(u"y"_s).toDouble()));
+    }
+
     /// Test hook: the slice labels of the newest level, in order, one per line,
     /// with "(dimmed)" after a dimmed one.
     QString SliceLabels()
