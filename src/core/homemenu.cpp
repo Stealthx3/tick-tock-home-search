@@ -146,7 +146,30 @@ MenuItem appsSlice(const HomeEnvironment &env)
     apps.items.push_back(appsSubmenu("office", "Office", "tt-office", groups[AppGroup::Office], "No office apps are installed"));
     apps.items.push_back(appsSubmenu("media", "Media", "tt-play", groups[AppGroup::Media], "No media apps are installed"));
     apps.items.push_back(appsSubmenu("games", "Games", "tt-gamepad", groups[AppGroup::Games], "No games are installed"));
-    apps.items.push_back(appsSubmenu("tools", "Tools", "tt-tools", groups[AppGroup::Tools], "No tools are installed"));
+    MenuItem tools = appsSubmenu("tools", "Tools", "tt-tools", groups[AppGroup::Tools], "No tools are installed");
+    // Capture first in Tools (the Timepiece's missing tools, line 16; the
+    // maintainer approved 2026-12-22): Spectacle's own desktop actions, as
+    // GNOME's quick settings and macOS's Control Center offer a screenshot.
+    // Only where Spectacle is installed. PLACEHOLDER wording.
+    const auto spectacle = std::find_if(env.apps.cbegin(), env.apps.cend(), [](const App &a) {
+        return a.id == "org.kde.spectacle";
+    });
+    if (spectacle != env.apps.cend() && tools.enabled) {
+        MenuItem capture;
+        capture.id = "capture";
+        capture.label = "Capture";
+        capture.icon = "tt-screenshot";
+        const auto shot = [](std::string id, std::string label, std::string icon, std::string action) {
+            return leaf(std::move(id), std::move(label), std::move(icon), actions::LaunchApp, {{"app", "org.kde.spectacle"}, {"action", std::move(action)}});
+        };
+        capture.items.push_back(shot("capture-region", "Region", "tt-screenshot", "RectangularRegionScreenShot"));
+        capture.items.push_back(shot("capture-window", "Window", "tt-windows", "ActiveWindowScreenShot"));
+        capture.items.push_back(shot("capture-screen", "Screen", "tt-desktop", "FullScreenScreenShot"));
+        capture.items.push_back(shot("record-region", "Record region", "tt-record", "RecordRegion"));
+        capture.items.push_back(shot("record-screen", "Record screen", "tt-record", "RecordScreen"));
+        tools.items.insert(tools.items.begin(), std::move(capture));
+    }
+    apps.items.push_back(std::move(tools));
     return apps;
 }
 
