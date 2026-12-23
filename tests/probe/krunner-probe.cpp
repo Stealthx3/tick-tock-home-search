@@ -66,17 +66,18 @@ int main(int argc, char **argv)
         std::printf(" %s", qPrintable(r->id()));
     }
     std::printf("\n");
-    for (const QString &query : std::as_const(args)) {
+    // Asks the model for a query and waits until the answer has settled:
+    // the query finished and no row came or went for a second, as the
+    // overlay waits (the e2e step 12f reads it when unchanged for a second).
+    // The runners load in threads on the first query and a busy machine
+    // answers late, so wait at least 1.5 s, and give up only after 10 s (a
+    // query with no results at all takes the full 10 s). On Plasma 6.7 the
+    // global shortcuts runner answers after the query reports it has
+    // finished.
+    const auto ask = [&model](const QString &query) {
         QElapsedTimer t;
         t.start();
         model.setQueryString(query);
-        // Wait until the answer has settled: the query finished and no row
-        // came or went for a second, as the overlay waits (the e2e step 12f
-        // reads it when unchanged for a second). The runners load in threads
-        // on the first query and a busy machine answers late, so wait at
-        // least 1.5 s, and give up only after 10 s (a query with no results
-        // at all takes the full 10 s). On Plasma 6.7 the global shortcuts
-        // runner answers after the query reports it has finished.
         QEventLoop loop;
         QTimer quiet;
         quiet.setSingleShot(true);
@@ -99,7 +100,24 @@ int main(int argc, char **argv)
         poll.start(250);
         QTimer::singleShot(10000, &loop, &QEventLoop::quit);
         loop.exec();
-        std::printf("query\t%s\t%lld ms\t%d rows\n", qPrintable(query), t.elapsed(), model.rowCount());
+        return t.elapsed();
+    };
+    // A fresh model's first query is not a whole answer: the global
+    // shortcuts runner (krunner_keys) reads kglobalaccel's shortcuts in the
+    // background after it loads, and matches only what it has read, so a
+    // first query can come back without its rows, and nothing asks again
+    // (shell#146's Ubuntu 26.10 leg: "other" without its two rows in four
+    // fresh answers, while the overlay's long-lived model had them). The
+    // overlay's model is warm, so the probe warms up too: the first query
+    // once unprinted, then again from an empty model.
+    if (!args.isEmpty()) {
+        ask(args.first());
+        model.clear();
+        model.setQueryString(QString());
+    }
+    for (const QString &query : std::as_const(args)) {
+        const qint64 ms = ask(query);
+        std::printf("query\t%s\t%lld ms\t%d rows\n", qPrintable(query), ms, model.rowCount());
         dump(model, {}, 0);
         std::fflush(stdout);
     }
