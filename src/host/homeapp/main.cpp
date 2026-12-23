@@ -37,6 +37,7 @@
 #include <KIO/CommandLauncherJob>
 #include <KIO/OpenUrlJob>
 #include <KService>
+#include <KServiceAction>
 #include <KSharedConfig>
 #include <KSycoca>
 #include <KWindowSystem>
@@ -1179,6 +1180,21 @@ private Q_SLOTS:
             const KService::Ptr service = KService::serviceByStorageId(args.value(u"app"_s).toString());
             if (!service) {
                 qWarning("tick-tock-home: no app %s", qPrintable(args.value(u"app"_s).toString()));
+                return;
+            }
+            // One of its desktop actions (Capture's Region, Window…), when asked.
+            const QString actionName = args.value(u"action"_s).toString();
+            if (!actionName.isEmpty()) {
+                const QList<KServiceAction> serviceActions = service->actions();
+                const auto it = std::find_if(serviceActions.cbegin(), serviceActions.cend(), [&](const KServiceAction &a) {
+                    return a.name() == actionName;
+                });
+                if (it == serviceActions.cend()) {
+                    qWarning("tick-tock-home: %s has no action %s", qPrintable(service->storageId()), qPrintable(actionName));
+                    return;
+                }
+                auto *job = new KIO::ApplicationLauncherJob(*it);
+                job->start();
                 return;
             }
             auto *job = new KIO::ApplicationLauncherJob(service);

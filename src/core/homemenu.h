@@ -88,7 +88,9 @@ struct HomeEnvironment {
 /// Action types the home pie's leaves carry (the host runs them).
 namespace actions
 {
-inline constexpr const char *LaunchApp = "app.launch"; ///< args.app: desktop file id.
+/// args.app: desktop file id; args.action, optional: one of its desktop
+/// actions ([Desktop Action <name>]), run in its place.
+inline constexpr const char *LaunchApp = "app.launch";
 inline constexpr const char *OpenFolder = "folder.open"; ///< args.url (a folder slice of the person's layout).
 inline constexpr const char *ShowTable = "home.table"; ///< Back to the Table (rule 1.5).
 /// The window overview (rule 5.15): tick-tock-windows' ShowOverview("home").

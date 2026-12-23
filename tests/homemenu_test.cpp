@@ -416,6 +416,26 @@ private Q_SLOTS:
         QVERIFY(child(empty.root, "favorites")->items.empty());
     }
 
+    // The Timepiece's missing tools, line 16 (the maintainer approved,
+    // 2026-12-22): Capture first in Tools, Spectacle's own actions, only
+    // where Spectacle is installed.
+    void captureInTools()
+    {
+        HomeEnvironment env = sampleEnvironment();
+        QCOMPARE(ids(*child(*child(homeMenu(env).root, "apps"), "tools")), (std::vector<std::string>{"app:org.kde.kate", "app:org.kde.konsole"}));
+        env.apps.push_back({"org.kde.spectacle", "Spectacle", "spectacle", "Screenshot Capture Utility", {"Utility", "X-KDE-Utilities-Desktop"}});
+        const Menu menu = homeMenu(env);
+        const MenuItem *tools = child(*child(menu.root, "apps"), "tools");
+        QCOMPARE(ids(*tools), (std::vector<std::string>{"capture", "app:org.kde.kate", "app:org.kde.konsole", "app:org.kde.spectacle"}));
+        const MenuItem *capture = child(*tools, "capture");
+        QCOMPARE(ids(*capture), (std::vector<std::string>{"capture-region", "capture-window", "capture-screen", "record-region", "record-screen"}));
+        const MenuItem *region = child(*capture, "capture-region");
+        QCOMPARE(region->action.type, std::string(actions::LaunchApp));
+        QCOMPARE(region->action.args.at("app"), std::string("org.kde.spectacle"));
+        QCOMPARE(region->action.args.at("action"), std::string("RectangularRegionScreenShot"));
+        QCOMPARE(child(*capture, "record-screen")->action.args.at("action"), std::string("RecordScreen"));
+    }
+
     void appsRing()
     {
         HomeEnvironment env = sampleEnvironment();
