@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // Meta belongs to the home pie while tick-tock-home runs (artbook rule 1.2),
-// and Meta+T to the Table slice's quick-select (plate p. 58). In a Plasma
+// and Meta+T to the Table slice's quick-select (plate p. 58), and Meta+V to
+// the clipboard reel (Klipper's "Show Clipboard Items at Mouse Position" in Plasma). In a Plasma
 // account other actions hold them: plasmashell's "Activate Application
 // Launcher" (Meta and Alt+F1) and KWin's "Edit Tiles" (Meta+T). kglobalaccel
 // keeps every component's live shortcuts in the person's own

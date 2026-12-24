@@ -11,7 +11,7 @@ find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Test)
 include(ECMAddTests)
 
 # The core: the home pie from every input row, and the search overlay's model.
-foreach(_test homemenu search)
+foreach(_test homemenu search clipboardhistory)
     ecm_add_test(${_test}_test.cpp
         TEST_NAME tick-tock-home-search.core.${_test}
         LINK_LIBRARIES TickTock::HomeSearchCore TickTock::PieEngineCore Qt6::Test)
@@ -22,6 +22,14 @@ if(TARGET tick-tock-home-settings)
     ecm_add_test(settings_test.cpp
         TEST_NAME tick-tock-home-search.host.settings
         LINK_LIBRARIES tick-tock-home-settings Qt6::Test)
+endif()
+
+# The clipboard history's host, on the offscreen platform's own clipboard
+# (src/host/homeapp/clipboardservice.h). Made-up text only.
+if(TARGET tick-tock-home-clipboard)
+    ecm_add_test(clipboardservice_test.cpp
+        TEST_NAME tick-tock-home-search.host.clipboardservice
+        LINK_LIBRARIES tick-tock-home-clipboard KF6::ConfigCore Qt6::Test)
 endif()
 
 # Apps from KDE's application menu, in an isolated XDG tree.
@@ -113,6 +121,8 @@ if(TICKTOCK_HOME_HAS_HOST AND KWIN_WAYLAND_EXECUTABLE AND TICKTOCK_INPUT_MATRIX
 
     add_executable(ticktock-home-test-window e2e/testwindow.cpp)
     target_link_libraries(ticktock-home-test-window PRIVATE Qt6::Gui)
+    add_executable(ticktock-home-test-copier e2e/copywindow.cpp)
+    target_link_libraries(ticktock-home-test-copier PRIVATE Qt6::Gui)
     add_executable(ticktock-home-fake-windows e2e/fakewindows.cpp)
     target_link_libraries(ticktock-home-fake-windows PRIVATE Qt6::DBus)
     # Preloaded into the run the test crashes on purpose (CrashForTest, and
@@ -172,6 +182,13 @@ if(TICKTOCK_HOME_HAS_HOST AND KWIN_WAYLAND_EXECUTABLE AND TICKTOCK_INPUT_MATRIX
             $<TARGET_FILE:tick-tock-home> "${_qml_path}" "${TICKTOCK_INPUT_MATRIX}"
             $<TARGET_FILE:ticktock-home-fake-input> $<TARGET_FILE:ticktock-home-test-window> $<TARGET_FILE:ticktock-home-fake-windows>)
     set_tests_properties(tick-tock-home-search.e2e.music PROPERTIES LABELS e2e TIMEOUT 200 SKIP_RETURN_CODE 77)
+    # The clipboard history and the Meta+V reel: kept through data-control,
+    # no secret, newest first, pasted with Shift+Insert (tests/e2e/test-clipboard.sh).
+    add_test(NAME tick-tock-home-search.e2e.clipboard
+        COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/e2e/test-clipboard.sh"
+            $<TARGET_FILE:tick-tock-home> "${_qml_path}" "${TICKTOCK_INPUT_MATRIX}"
+            $<TARGET_FILE:ticktock-home-fake-input> $<TARGET_FILE:ticktock-home-test-copier> $<TARGET_FILE:ticktock-home-no-core>)
+    set_tests_properties(tick-tock-home-search.e2e.clipboard PROPERTIES LABELS e2e TIMEOUT 200)
     # The pie on two outputs of different scale (1.0 and 1.25): on the
     # output under the point, at its scale (tests/e2e/test-outputs.sh).
     add_test(NAME tick-tock-home-search.e2e.outputs

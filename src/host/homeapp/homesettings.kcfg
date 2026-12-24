@@ -27,4 +27,44 @@ config, since its subgroups are named by the actions it took.
       <default>true</default>
     </entry>
   </group>
+  <!-- Tick-Tock's own clipboard history and the Meta+V reel (the
+       maintainer, 2026-12-23 and 2026-12-24; clipboardservice.h). Kept in
+       memory only, never on disk. No settings page: edit ticktockrc. The
+       numbers are PLACEHOLDERS from the design note of 2026-12-23. -->
+  <group name="Clipboard">
+    <entry name="ClipboardEnabled" key="Enabled" type="Bool">
+      <label>Keep a clipboard history. Off: nothing copied is read, and Meta+V says nothing is kept.</label>
+      <default>true</default>
+    </entry>
+    <entry name="ClipboardMaxEntries" key="MaxEntries" type="UInt">
+      <label>How many copies are kept, newest first.</label>
+      <default>20</default>
+      <min>1</min>
+      <max>200</max>
+    </entry>
+    <entry name="ClipboardMaxTextBytes" key="MaxTextBytes" type="UInt">
+      <label>A text (with its HTML) longer than this many bytes is not kept.</label>
+      <default>262144</default>
+    </entry>
+    <entry name="ClipboardMaxImageBytes" key="MaxImageBytes" type="UInt">
+      <label>An image larger than this many bytes, as offered, is not kept.</label>
+      <default>4194304</default>
+    </entry>
+    <entry name="ClipboardMaxTotalBytes" key="MaxTotalBytes" type="UInt">
+      <label>All the copies together stay under this many bytes: the oldest images go first.</label>
+      <default>33554432</default>
+    </entry>
+    <entry name="ClipboardKeepImages" key="KeepImages" type="Bool">
+      <label>Keep copied images, not only text.</label>
+      <default>true</default>
+    </entry>
+    <entry name="ClipboardKeepAfterOwnerQuits" key="KeepAfterOwnerQuits" type="Bool">
+      <label>When the app that copied something quits, offer the newest copy again, so the clipboard is not emptied (as Klipper does). Never for a password.</label>
+      <default>true</default>
+    </entry>
+    <entry name="ClipboardPasteOnPick" key="PasteOnPick" type="Bool">
+      <label>Picking a copy in the reel pastes it into the window you were in (Shift+Insert through KWin). Off: it is only put on the clipboard.</label>
+      <default>true</default>
+    </entry>
+  </group>
 </kcfg>

@@ -26,11 +26,14 @@ const QString interface = u"org.kde.KGlobalAccel"_s;
 // Our own shortcut: the one the tick-tock-home KWin script registers
 // (kwinscript/contents/code/main.js), in KWin's component.
 const QStringList ours = {u"kwin"_s, u"tick-tock-home"_s, u"KWin"_s, u"Tick-Tock: open the home pie"_s};
+// The same script's Meta+V: the clipboard reel (clipboardservice.h).
+const QStringList ourClipboard = {u"kwin"_s, u"tick-tock-clipboard"_s, u"KWin"_s, u"Tick-Tock: clipboard history"_s};
 
 // The keys taken: Meta opens the home pie (rule 1.2); Meta+T is the Table
 // slice's quick-select (plate p. 58), handled inside the open pie, so it is
-// only freed, not registered.
-const QStringList taken = {u"Meta"_s, u"Meta+T"_s};
+// only freed, not registered; Meta+V opens the clipboard reel (Klipper's in
+// Plasma, which does not run in a Tick-Tock session).
+const QStringList taken = {u"Meta"_s, u"Meta+T"_s, u"Meta+V"_s};
 
 // Actions that hold one of those keys by default in Plasma. When one of them
 // registers after we started (plasmashell starting after tick-tock-home), it
@@ -39,6 +42,7 @@ const QStringList taken = {u"Meta"_s, u"Meta+T"_s};
 const QList<QStringList> knownHolders = {
     {u"plasmashell"_s, u"activate application launcher"_s, u"plasmashell"_s, u"Activate Application Launcher"_s},
     {u"kwin"_s, u"Edit Tiles"_s, u"KWin"_s, u"Toggle Tiles Editor"_s},
+    {u"org.kde.klipper"_s, u"show-on-mouse-pos"_s, u"Clipboard"_s, u"Show Clipboard Items at Mouse Position"_s},
 };
 
 QDBusMessage call(const QString &method, const QVariantList &args)
@@ -180,7 +184,7 @@ void ShortcutOwner::takeOver()
     for (const QString &name : taken) {
         const int key = keyCode(name);
         for (const QStringList &holder : holdersOf(key)) {
-            if (sameAction(holder, ours)) {
+            if (sameAction(holder, ours) || sameAction(holder, ourClipboard)) {
                 continue;
             }
             QList<int> keys = keysOf(u"shortcut"_s, holder);
@@ -208,6 +212,13 @@ void ShortcutOwner::takeOver()
     } else {
         qWarning("tick-tock-home: could not give Meta to the home pie: %s", qPrintable(describe()));
     }
+    const int metaV = keyCode(u"Meta+V"_s);
+    if (!keysOf(u"shortcut"_s, ourClipboard).contains(metaV)) {
+        setKeys(ourClipboard, {metaV});
+    }
+    if (keysOf(u"shortcut"_s, ourClipboard).contains(metaV)) {
+        qInfo("tick-tock-home: Meta+V opens the clipboard reel");
+    }
 }
 
 bool ShortcutOwner::giveBack()
@@ -219,6 +230,7 @@ bool ShortcutOwner::giveBack()
     KConfigGroup record = recordGroup();
     // Ours first, so the keys are free when they go back.
     setKeys(ours, {});
+    setKeys(ourClipboard, {});
     bool ok = true;
     for (const QString &name : record.groupList()) {
         KConfigGroup g = record.group(name);
@@ -283,7 +295,7 @@ void ShortcutOwner::pieChanged()
 QString ShortcutOwner::describe() const
 {
     QStringList lines;
-    QList<QStringList> actions = {ours};
+    QList<QStringList> actions = {ours, ourClipboard};
     for (const QString &name : taken) {
         for (const QStringList &holder : holdersOf(keyCode(name))) {
             bool seen = false;
