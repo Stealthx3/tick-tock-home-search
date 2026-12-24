@@ -56,7 +56,7 @@ The design note and pictures are in the planning folder, `Clipboard-2026-12-23/`
   - the More orbit opens the entry's pie
   - Clear empties the history, and the empty hub closes with Esc
   - the app's log never carries the words
-- All home-search and controls tests in the whole-shell podman build (Arch image): see the PR.
+- All 47 home-search and controls tests pass in the whole-shell podman build (Arch image), `e2e.home-search` included: its shortcut checks now list Meta+V (ours) and Klipper's action.
 
 ## Needs
 

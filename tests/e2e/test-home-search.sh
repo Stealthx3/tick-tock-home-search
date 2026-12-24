@@ -1435,16 +1435,17 @@ check 'z_keyed_empty=home 1\.\(4\|39\)[0-9]*$' "SummonAnchoredKeyed with an empt
 check 'z_keyed_bad=boolean false$' "SummonAnchoredKeyed opened with an unknown anchor"
 # Either order of the launcher's keys is its own (KWin 6.6 gives them back as
 # Alt+F1, Meta).
-given='plasmashell/activate application launcher=\(Meta,Alt+F1\|Alt+F1,Meta\)|kwin/Edit Tiles=Meta+T|'
+# Klipper's Meta+V (clipboard reel, 2026-12-24) is not registered in the test: empty.
+given='plasmashell/activate application launcher=\(Meta,Alt+F1\|Alt+F1,Meta\)|kwin/Edit Tiles=Meta+T|org.kde.klipper/show-on-mouse-pos=|'
 # Before: the launcher holds Meta and Edit Tiles Meta+T. KWin 6.6 then gives
 # the home's script nothing; KWin 6.8 lets it hold Meta as well (as the Dell's
 # kglobalshortcutsrc shows on 6.7), and Meta still does not reach it there.
-check "s_before=kwin/tick-tock-home=\(Meta\)\?|$given" "the test did not start like the Dell (Plasma's launcher holding Meta, Edit Tiles Meta+T)"
-check 's_after=kwin/tick-tock-home=Meta|plasmashell/activate application launcher=Alt+F1|kwin/Edit Tiles=|' "tick-tock-home did not take Meta and Meta+T"
-check "s_exit=kwin/tick-tock-home=|$given" "SIGTERM did not give Meta and Meta+T back"
-check 's_crash=kwin/tick-tock-home=Meta|plasmashell/activate application launcher=Alt+F1|' "the crashed run did not hold Meta"
-check 's_ticktock=kwin/tick-tock-home=Meta|plasmashell/activate application launcher=Alt+F1|' "--give-back-shortcuts acted in the Tick-Tock session"
-check "s_plain=kwin/tick-tock-home=|$given" "--give-back-shortcuts did not give Meta and Meta+T back in a plain session"
+check "s_before=kwin/tick-tock-home=\(Meta\)\?|kwin/tick-tock-clipboard=\(Meta+V\)\?|$given" "the test did not start like the Dell (Plasma's launcher holding Meta, Edit Tiles Meta+T)"
+check 's_after=kwin/tick-tock-home=Meta|kwin/tick-tock-clipboard=Meta+V|plasmashell/activate application launcher=Alt+F1|kwin/Edit Tiles=|org.kde.klipper/show-on-mouse-pos=|' "tick-tock-home did not take Meta and Meta+T"
+check "s_exit=kwin/tick-tock-home=|kwin/tick-tock-clipboard=|$given" "SIGTERM did not give Meta and Meta+T back"
+check 's_crash=kwin/tick-tock-home=Meta|kwin/tick-tock-clipboard=Meta+V|plasmashell/activate application launcher=Alt+F1|' "the crashed run did not hold Meta"
+check 's_ticktock=kwin/tick-tock-home=Meta|kwin/tick-tock-clipboard=Meta+V|plasmashell/activate application launcher=Alt+F1|' "--give-back-shortcuts acted in the Tick-Tock session"
+check "s_plain=kwin/tick-tock-home=|kwin/tick-tock-clipboard=|$given" "--give-back-shortcuts did not give Meta and Meta+T back in a plain session"
 check 'u_closed=.*false$' "global shortcuts were blocked with no pie open"
 check 'u_open=.*true,.*true$' "opening the pie did not block global shortcuts"
 check 'u_idle=.*true,.*false$' "the safety timeout did not unblock global shortcuts"
