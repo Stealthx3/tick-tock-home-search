@@ -36,6 +36,10 @@ Window {
     /// ShowAppActions).
     signal appContextRequested(string app, real x, real y)
     signal contextReopenRequested(real x, real y)
+    /// The clipboard reel's More orbit: the marked entry's pie (main.cpp).
+    signal clipboardMoreRequested(int menuIndex, real x, real y)
+    /// The open pie is the clipboard reel or an entry's pie (summonClipboard).
+    property bool clipboardOpen: false
     signal pieCloseFinished()
     // The hub's way back to a context pie (SummonFromContext).
     Connections {
@@ -136,17 +140,28 @@ Window {
         }
     }
     function summonHome(json, x, y, mode, held) {
+        clipboardOpen = false
         search.reset()
         homeMenu = json
         area.forceActiveFocus()
         pieInput.summonedAt(mode)
         return pie.summonJson(json, x, y, mode, true, held)
     }
+    // Meta+V: the clipboard reel, or an entry's pie from its More orbit
+    // (main.cpp, clipboardservice.h). Not the home pie: no search behind it.
+    function summonClipboard(json, x, y) {
+        search.reset()
+        clipboardOpen = true
+        area.forceActiveFocus()
+        pieInput.summonedAt(PieController.NodeChain)
+        return pie.summonJson(json, x, y, PieController.NodeChain, false, false)
+    }
     // Opened from another component's widget (The Timepiece's clock): the
     // engine's anchored, hubless fan, apex at (x, y) (rules 4.2, 4.13 to 4.15).
     // Opened by a click on that widget, so in the pointer row's node chain.
     // `zoomKey` is the fan's remembered-zoom key (empty: "home", below).
     function summonHomeFan(json, x, y, form, spanStart, deadRadius, zoomKey) {
+        clipboardOpen = false
         search.reset()
         homeMenu = json
         area.forceActiveFocus()
@@ -258,6 +273,10 @@ Window {
         ignoreUnknownSignals: true // controls without the More orbit
         // The app at the reel's marker, its app-icon pie at the orbit.
         function onMoreRequested(menuIndex, at) {
+            if (win.clipboardOpen) {
+                win.clipboardMoreRequested(menuIndex, at.x, at.y)
+                return
+            }
             const aimed = win.aimedApp()
             if (aimed) {
                 win.appContextRequested(aimed.app, at.x, at.y)
@@ -405,7 +424,7 @@ Window {
                 event.accepted = true
                 return
             }
-            if (win.typeToSearch && pie.open && search.isSearchKey(event.text, event.modifiers)) {
+            if (win.typeToSearch && !win.clipboardOpen && pie.open && search.isSearchKey(event.text, event.modifiers)) {
                 search.start(event.text)
                 overlay.forceActiveFocus()
                 event.accepted = true

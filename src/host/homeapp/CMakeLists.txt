@@ -30,6 +30,24 @@ if(TARGET Plasma::ActivitiesStats)
     target_compile_definitions(tick-tock-home-favorites PRIVATE TICKTOCK_HOME_HAS_ACTIVITIES_STATS)
 endif()
 
+# The clipboard history and the Meta+V reel's paste (clipboardservice.h),
+# apart so tests/clipboardservice_test.cpp can use it.
+set(_clipboard_sources clipboardservice.cpp fakekeys.cpp)
+if(PlasmaWaylandProtocols_FOUND AND Wayland_FOUND AND WaylandScanner_FOUND)
+    enable_language(C) # the protocol's generated code
+    ecm_add_wayland_client_protocol(_clipboard_sources
+        PROTOCOL ${PLASMA_WAYLAND_PROTOCOLS_DIR}/fake-input.xml
+        BASENAME fake-input)
+    set(_clipboard_fake_input ON)
+endif()
+add_library(tick-tock-home-clipboard STATIC ${_clipboard_sources})
+target_include_directories(tick-tock-home-clipboard PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
+target_link_libraries(tick-tock-home-clipboard PUBLIC Qt6::Gui Qt6::Quick TickTock::HomeSearchCore tick-tock-home-settings PRIVATE KF6::GuiAddons)
+if(_clipboard_fake_input)
+    target_link_libraries(tick-tock-home-clipboard PRIVATE Wayland::Client)
+    target_compile_definitions(tick-tock-home-clipboard PRIVATE TICKTOCK_HOME_HAS_FAKE_INPUT)
+endif()
+
 add_executable(tick-tock-home main.cpp shortcutowner.cpp)
 qt_add_resources(tick-tock-home home_qml
     PREFIX "/qt/qml/org/ticktock/homeapp"
@@ -38,7 +56,7 @@ target_link_libraries(tick-tock-home PRIVATE
     Qt6::Widgets Qt6::Quick Qt6::Qml Qt6::DBus
     KF6::ConfigCore KF6::Service KF6::KIOGui KF6::WindowSystem
     PW::KWorkspace LayerShellQt::Interface
-    TickTock::HomeSearchCore TickTock::CrashGuard tick-tock-home-settings tick-tock-home-apps tick-tock-home-favorites)
+    TickTock::HomeSearchCore TickTock::CrashGuard tick-tock-home-settings tick-tock-home-apps tick-tock-home-favorites tick-tock-home-clipboard)
 # LayerShellQt 6.6 and later take the layer surface's output directly
 # (moveTo in main.cpp); before, it follows the window's screen.
 if(LayerShellQt_VERSION VERSION_GREATER_EQUAL 6.6)

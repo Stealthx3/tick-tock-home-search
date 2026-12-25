@@ -23,6 +23,7 @@
 // (one process for every pie, or one per component) is open
 // (tick-tock-pie-engine, open point 10).
 
+#include "clipboardservice.h"
 #include "homesettings.h"
 #include "kdemenu.h"
 #include "plasmafavorites.h"
@@ -255,6 +256,9 @@ class HomeHost : public QObject, protected QDBusContext
     Q_PROPERTY(QString LastClose READ lastClose)
     Q_PROPERTY(QString Music READ music)
     Q_PROPERTY(QString Surface READ surface)
+    /// The clipboard history, for tests: "kept=N secrets=S files=F open=0|1"
+    /// (counts only: never what was copied).
+    Q_PROPERTY(QString Clipboard READ clipboardState)
 
 public:
     HomeHost(QQuickWindow *window, QObject *root)
@@ -291,6 +295,7 @@ public:
         connect(m_search, SIGNAL(appContextRequested(QString, qreal, qreal)), this, SLOT(showAppActionsFromSearch(QString, qreal, qreal)));
         connect(root, SIGNAL(appContextRequested(QString, double, double)), this, SLOT(showAppActions(QString, qreal, qreal)));
         connect(root, SIGNAL(contextReopenRequested(double, double)), this, SLOT(reopenContext(qreal, qreal)));
+        connect(root, SIGNAL(clipboardMoreRequested(int, double, double)), this, SLOT(showClipboardEntry(int, qreal, qreal)));
         // A player opens or goes: the Music slice of an open pie changes.
         m_media = root->property("media").value<QObject *>();
         if (m_media) {
@@ -508,6 +513,10 @@ public:
     {
         m_shortcutOwner = owner;
     }
+    void setClipboard(ClipboardService *clipboard)
+    {
+        m_clipboard = clipboard;
+    }
     /// Builds the home menu once at start, while nobody waits (HS-13): the
     /// first look at the apps (KService's cache), their icons (the icon
     /// theme's index), the activity history and the settings modules made the
@@ -619,6 +628,28 @@ Q_SIGNALS:
     void MenuItemChanged(const QString &path, const QString &item);
 
 public Q_SLOTS:
+    /// Meta+V, from the KWin script, with the pointer position (global
+    /// compositor coordinates): the clipboard reel there, newest first
+    /// (missing tools, line 15). Meta+V again while it is open closes it.
+    void ShowClipboardAt(int x, int y)
+    {
+        if (isOpen() && m_clipboardOpen) {
+            QMetaObject::invokeMethod(m_controller, "dismiss");
+            return;
+        }
+        if (!m_clipboard) {
+            return;
+        }
+        openClipboard(m_clipboard->reelJson(), QPoint(x, y));
+    }
+    /// Forgets every copy kept (Clear all's action, for other components too).
+    void ClearClipboardHistory()
+    {
+        if (m_clipboard) {
+            m_clipboard->clear();
+        }
+    }
+
     /// Meta, from the KWin script, with the pointer position KWin had when
     /// Meta was pressed (global compositor coordinates). Meta tapped while the
     /// home pie or the search is open closes it (the maintainer's decision of
@@ -648,6 +679,17 @@ public Q_SLOTS:
         QMetaObject::invokeMethod(m_root, "startSearch", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, back.query));
         qInfo("tick-tock-home: back to the search for \"%s\"", qPrintable(back.query));
         return ok.toBool();
+    }
+
+    /// Test only, and only when TICKTOCK_HOME_TEST_GRAB is set: saves what
+    /// the pie's window shows now as a PNG at `path` (the pictures of the
+    /// end-to-end tests, where no screenshot tool is installed).
+    bool GrabForTest(const QString &path)
+    {
+        if (!qEnvironmentVariableIsSet("TICKTOCK_HOME_TEST_GRAB") || !m_window->isVisible()) {
+            return false;
+        }
+        return m_window->grabWindow().save(path, "PNG");
     }
 
     /// Test only, and only when TICKTOCK_HOME_TEST_CRASH is set: a real fault
@@ -982,10 +1024,67 @@ public Q_SLOTS:
     }
 
 private:
+    /// Opens a clipboard menu (the reel, or an entry's pie) at `at`, global
+    /// compositor coordinates; one that is open goes first.
+    void openClipboard(const QString &json, QPoint at)
+    {
+        m_searchReturn.reset();
+        if (isOpen()) {
+            QMetaObject::invokeMethod(m_controller, "dismiss");
+        }
+        endWarmUp("the clipboard");
+        moveTo(QGuiApplication::screenAt(at));
+        showWindow();
+        m_window->requestActivate();
+        const QRect screen = m_window->screen() ? m_window->screen()->geometry() : QRect();
+        m_clipboardPoint = at;
+        m_lastSummon = u"%1,%2"_s.arg(at.x() - screen.x()).arg(at.y() - screen.y());
+        QVariant ok;
+        QMetaObject::invokeMethod(m_root, "summonClipboard", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, json), Q_ARG(QVariant, qreal(at.x() - screen.x())),
+                                  Q_ARG(QVariant, qreal(at.y() - screen.y())));
+        m_clipboardOpen = ok.toBool();
+        if (!m_clipboardOpen) {
+            qWarning("tick-tock-home: the clipboard reel did not open: %s", qPrintable(m_controller->property("lastError").toString()));
+        }
+    }
+
+    void runClipboard(const QString &type, quint64 id)
+    {
+        using namespace ticktock::homesearch;
+        if (!m_clipboard) {
+            return;
+        }
+        if (type == QLatin1String(clipboardactions::Paste) || type == QLatin1String(clipboardactions::PastePlain)) {
+            if (m_clipboard->offer(id, type == QLatin1String(clipboardactions::PastePlain))) {
+                m_pasteAfterClose = m_clipboard->pasteOnPick();
+            }
+        } else if (type == QLatin1String(clipboardactions::Remove)) {
+            m_clipboard->remove(id);
+            // Back to the reel, where it was (or the empty hub).
+            QTimer::singleShot(0, this, [this] {
+                openClipboard(m_clipboard->reelJson(), m_clipboardPoint);
+            });
+        } else if (type == QLatin1String(clipboardactions::ClearAll)) {
+            m_clipboard->clear();
+        }
+    }
+
+    QString clipboardState() const
+    {
+        if (!m_clipboard) {
+            return u"none"_s;
+        }
+        return u"kept=%1 secrets=%2 files=%3 open=%4"_s.arg(m_clipboard->history().size())
+            .arg(m_clipboard->skippedSecrets())
+            .arg(m_clipboard->skippedFiles())
+            .arg(isOpen() && m_clipboardOpen ? 1 : 0);
+    }
+
     /// Opens the home pie at (x, y), global compositor coordinates; one that
     /// is open goes first.
     void summonAt(int x, int y)
     {
+        m_clipboardOpen = false;
         m_searchReturn.reset();
         if (isOpen()) {
             QMetaObject::invokeMethod(m_controller, "dismiss");
@@ -1174,7 +1273,11 @@ private Q_SLOTS:
 
     void run(const QStringList &path, const QString &type, const QVariantMap &args)
     {
-        noteAction(path, type, args);
+        noteAction(path, type, args); // a clipboard action's args are the entry's number only
+        if (type.startsWith(u"clipboard."_s)) {
+            runClipboard(type, args.value(u"entry"_s).toULongLong());
+            return;
+        }
 
         if (type == QLatin1String(actions::LaunchApp)) {
             const KService::Ptr service = KService::serviceByStorageId(args.value(u"app"_s).toString());
@@ -1408,12 +1511,34 @@ private Q_SLOTS:
     {
         m_window->hide();
         m_prepare.start(); // what was chosen is in Recent by then
+        if (m_pasteAfterClose) {
+            m_pasteAfterClose = false;
+            // Once the window that had the keyboard has it back. PLACEHOLDER delay.
+            QTimer::singleShot(120, this, [this] {
+                if (m_clipboard && m_clipboard->sendKeys && !m_clipboard->sendKeys()) {
+                    qInfo("tick-tock-home: clipboard: no fake input from the compositor; the copy is on the clipboard to paste");
+                }
+            });
+        }
+    }
+
+    /// The clipboard reel's More orbit: the marked entry's own pie at the
+    /// orbit (`x`, `y` on the pie's window).
+    void showClipboardEntry(int menuIndex, qreal x, qreal y)
+    {
+        if (!m_clipboard || menuIndex < 0 || std::size_t(menuIndex) >= m_clipboard->history().size()) {
+            return;
+        }
+        const quint64 id = m_clipboard->history().entries()[std::size_t(menuIndex)].id;
+        const QRect screen = m_window->screen() ? m_window->screen()->geometry() : QRect();
+        openClipboard(m_clipboard->entryPieJson(id), QPoint(screen.x() + qRound(x), screen.y() + qRound(y)));
     }
 
 private:
     /// SummonAnchored and SummonAnchoredKeyed (D-Bus slots above).
     void summonAnchored(int x, int y, const QString &anchor, const QString &screen, const QString &zoomKey)
     {
+        m_clipboardOpen = false;
         const std::optional<ticktock::pieengine::Anchor> fan = fanToward(anchor.toStdString());
         if (!fan) {
             sendErrorReply(QDBusError::InvalidArgs, u"unknown anchor \"%1\" (top, bottom, left, right, top-left, top-right, bottom-left, bottom-right)"_s.arg(anchor));
@@ -1896,6 +2021,10 @@ private:
 
     QQuickWindow *m_window;
     ShortcutOwner *m_shortcutOwner = nullptr;
+    ClipboardService *m_clipboard = nullptr;
+    bool m_clipboardOpen = false; ///< The open pie is the clipboard reel or an entry's pie.
+    bool m_pasteAfterClose = false; ///< A pick: Shift+Insert once the window is gone.
+    QPoint m_clipboardPoint; ///< Where the clipboard reel opened, global.
     bool m_metaArmed = false;
     struct SearchReturn {
         QString query;
@@ -2055,6 +2184,11 @@ int main(int argc, char **argv)
 #endif
 
     QQmlApplicationEngine engine;
+    // The clipboard history (clipboardservice.h): kept from the start, so
+    // Meta+V has what was copied since login. Its thumbnails come from memory.
+    auto *thumbnails = new ClipboardThumbnails; // the engine owns it
+    engine.addImageProvider(QString::fromLatin1(ClipboardService::ImageProvider), thumbnails);
+    ClipboardService clipboard(thumbnails);
     engine.load(QUrl(u"qrc:/qt/qml/org/ticktock/homeapp/Home.qml"_s));
     if (engine.rootObjects().isEmpty()) {
         qCritical("tick-tock-home: could not load the pie window (are org.ticktock.pieengine, org.ticktock.input, org.ticktock.controls, org.ticktock.themes and org.ticktock.homesearch installed?)");
@@ -2072,6 +2206,7 @@ int main(int argc, char **argv)
     layer->setScope(HomeScope);
 
     HomeHost host(window, window);
+    host.setClipboard(&clipboard);
     auto bus = QDBusConnection::sessionBus();
     bool registered = bus.registerObject(u"/Home"_s, &host, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals | QDBusConnection::ExportAllProperties);
     // After a crash KCrash starts this run while the crashed one still owns

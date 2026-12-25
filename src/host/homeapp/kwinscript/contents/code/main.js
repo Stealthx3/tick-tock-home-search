@@ -39,3 +39,27 @@ registerShortcut("tick-tock-home", "Tick-Tock: open the home pie", "Meta", funct
         });
     });
 });
+
+// Meta+V: the clipboard reel at the pointer (tick-tock-home's own clipboard
+// history; the maintainer, 2026-12-23). tick-tock-home takes Meta+V from
+// Klipper's "Show Clipboard Items at Mouse Position" while it runs
+// (shortcutowner.cpp). With another Tick-Tock pie open, that pie keeps the key.
+registerShortcut("tick-tock-clipboard", "Tick-Tock: clipboard history", "Meta+V", function () {
+    const p = workspace.cursorPos;
+    callDBus("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner", "org.ticktock.ActivePie", function (open) {
+        const show = function () {
+            callDBus("org.ticktock.Home", "/Home", "org.ticktock.Home", "ShowClipboardAt", p.x, p.y);
+        };
+        if (!open) {
+            show();
+            return;
+        }
+        ownerOf("org.ticktock.ActivePie", function (pie) {
+            ownerOf("org.ticktock.Home", function (home) {
+                if (pie === home) {
+                    show(); // the home window's pie: Meta+V opens or closes the reel there
+                }
+            });
+        });
+    });
+});

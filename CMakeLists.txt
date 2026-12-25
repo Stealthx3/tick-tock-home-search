@@ -92,6 +92,14 @@ endif()
 if(TICKTOCK_BUILD_HOST AND TICKTOCK_BUILD_RENDERER)
     find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS DBus Widgets)
     find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS Config CoreAddons Service KIO WindowSystem)
+    # The clipboard history reads the clipboard through KSystemClipboard
+    # (Wayland's data-control, as Klipper does).
+    find_package(KF6GuiAddons ${KF_MIN_VERSION} REQUIRED)
+    # The clipboard reel pastes with Shift+Insert through KWin's fake input.
+    # Optional: without it, picking only puts the copy on the clipboard.
+    find_package(PlasmaWaylandProtocols QUIET)
+    find_package(Wayland QUIET COMPONENTS Client)
+    find_package(WaylandScanner QUIET)
     find_package(LayerShellQt REQUIRED)
     find_package(LibKWorkspace REQUIRED)
     # Recent in the Apps ring reads Plasma's activity history. Optional:
