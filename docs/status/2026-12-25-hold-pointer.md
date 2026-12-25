@@ -1,0 +1,10 @@
+# Every e2e session keeps one fake input device (2026-12-25, branch `test/hold-pointer`)
+
+tick-tock-table#141 and tick-tock-home-search#130 fixed two flakes with one cause: the nested KWin has no input device of its own. Each fake-input call adds a fake device (pointer, keyboard and touch) and removes it about 100 ms after its last event, so the seat gains and loses its pointer with every call. Qt then destroys and makes again its `wl_pointer` each time. It may drop an event it has not handed on yet (#141), and KWin sends the new pointer an old enter serial (#130). #130 fixed the clipboard test with one connection for its key presses.
+
+- **Change (test only):** each of the eight sessions starts one `ticktock-home-fake-input sleep 900000` before its programs (900 s: past `e2e.home-search`'s 780 s cap), as a computer keeps its mouse, and kills it when it ends (with its pids where it has them). `test-clipboard.sh` keeps #130's single connection and pause as a second guard.
+- **One step changed:** `e2e.home-search` step 12d4 called `SummonFromContext(640, 300, …)` while the held pointer rested at (500, 400), where `meta_at` left it, on one of home's slices. The hub then named that slice (`w_hub=Meta+S`, in both images), not `← trip-photos.zip`. The pointer now goes to (640, 300) first, where the context pie's hub (the click that asks for home) is.
+- **Runs:** the whole-shell build (tick-tock-shell main, each component at its main with this branch), in the shell CI's Ubuntu 26.04 and 26.10 images, all eight home-search e2e tests per run. Per image: 3 unlimited runs and 1 held to two CPUs (the first run in each image, before the step-12d4 change, failed there only and is not counted). All 8 runs pass (per image 3 of 3 unlimited and 1 of 1 on two CPUs), with up to ten other e2e containers running beside them. `e2e.home-search`'s own check that nothing outlives the run (`z_left=0`) passes.
+- **Users:** not affected; a real seat keeps its mouse.
+
+Open points: none. Interface needs: none.
