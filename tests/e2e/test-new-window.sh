@@ -51,6 +51,13 @@ cat >"$home/session.sh" <<'SESSION'
 export QT_QPA_PLATFORM=wayland
 dbus-update-activation-environment WAYLAND_DISPLAY QT_QPA_PLATFORM XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_CURRENT_DESKTOP 2>/dev/null
 h="$TT_HOME"; r="$h/result"; w="$h/windows.log"
+# One fake input device for the whole session, as a computer keeps its
+# mouse: the nested KWin has none of its own, and each $TT_FAKE call adds one
+# and takes it away again, so the seat would gain and lose its pointer with
+# every call (tick-tock-table#141, tick-tock-home-search#130).
+"$TT_FAKE" sleep 900000 &
+input_holder=$!
+trap 'kill $input_holder 2>/dev/null' EXIT
 call() { dbus-send --session --print-reply --dest=org.ticktock.Home /Home "org.ticktock.Home.$@" >/dev/null 2>&1; }
 open() { dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.freedesktop.DBus.Properties.Get \
     string:org.ticktock.Home string:IsOpen 2>/dev/null | grep -q true && echo yes || echo no; }

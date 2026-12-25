@@ -134,6 +134,12 @@ cat >"$home/session.sh" <<'SESSION'
 # process group.
 pids=""
 trap 'kill $pids 2>/dev/null' EXIT
+# One fake input device for the whole session, as a computer keeps its
+# mouse: the nested KWin has none of its own, and each $TT_FAKE call adds one
+# and takes it away again, so the seat would gain and lose its pointer with
+# every call (tick-tock-table#141, tick-tock-home-search#130).
+"$TT_FAKE" sleep 900000 &
+pids="$pids $!"
 export QT_QPA_PLATFORM=wayland
 # A KDE desktop, as the Tick-Tock session is: kde-mimeapps.list then names the
 # defaults (HS-16: without it Files resolved to Kate).
@@ -982,7 +988,10 @@ echo "l_default=$(call Menu | tr -d ' \n' | grep -c '"id":"music"')" >>"$r"
 step 12d4
 # 12d4. SummonFromContext: the home hub leads back through ReopenLast(x, y)
 # (needs tick-tock-pie-engine #52). Refused (x = 300), home stays open and the
-# hub leads back no more.
+# hub leads back no more. The pointer is on the context pie's hub, where the
+# click that asks for home is (the session's held pointer would otherwise rest
+# where meta_at left it, on one of home's slices).
+"$TT_FAKE" move 640 300 sleep 200
 echo "w_open=$(call SummonFromContext int32:640 int32:300 string:trip-photos.zip),$(prop IsOpen)" >>"$r"
 sleep 1
 echo "w_hub=$(prop HubDescription)" >>"$r"

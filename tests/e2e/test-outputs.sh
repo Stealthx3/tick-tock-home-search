@@ -44,6 +44,12 @@ cat >"$home/session.sh" <<'SESSION'
 #!/bin/sh
 pids=""
 trap 'kill $pids 2>/dev/null' EXIT
+# One fake input device for the whole session, as a computer keeps its
+# mouse: the nested KWin has none of its own, and each $TT_FAKE call adds one
+# and takes it away again, so the seat would gain and lose its pointer with
+# every call (tick-tock-table#141, tick-tock-home-search#130).
+"$TT_FAKE" sleep 900000 &
+pids="$pids $!"
 export QT_QPA_PLATFORM=wayland
 dbus-update-activation-environment WAYLAND_DISPLAY QT_QPA_PLATFORM XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME 2>/dev/null
 h="$TT_HOME"; r="$h/result"
