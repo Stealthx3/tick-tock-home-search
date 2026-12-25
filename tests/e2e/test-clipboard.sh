@@ -38,6 +38,13 @@ cat >"$home/session.sh" <<'SESSION'
 export QT_QPA_PLATFORM=wayland
 dbus-update-activation-environment WAYLAND_DISPLAY QT_QPA_PLATFORM XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_CURRENT_DESKTOP 2>/dev/null
 h="$TT_HOME"; r="$h/result"; w="$h/copier.log"
+# One fake input device for the whole session, as a computer keeps its
+# mouse: the nested KWin has none of its own, and each $TT_FAKE call adds one
+# and takes it away again, so the seat would gain and lose its pointer with
+# every call (tick-tock-table#141, tick-tock-home-search#130).
+"$TT_FAKE" sleep 900000 &
+input_holder=$!
+trap 'kill $input_holder 2>/dev/null' EXIT
 call() { dbus-send --session --print-reply --dest=org.ticktock.Home /Home "org.ticktock.Home.$@" >/dev/null 2>&1; }
 prop() {
     dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.freedesktop.DBus.Properties.Get \
@@ -80,6 +87,8 @@ waitlog active && echo "copier_active=yes" >>"$r"
 # it, Qt copied with it, KWin cancelled the copy as stale, and the copy
 # before it was gone too: the history saw an empty clipboard, not the copy
 # (the round 44 flake). The pause lets the enter come before the first press.
+# The session's held device (above) now keeps the pointer for good; the one
+# connection and the pause stay as a second guard.
 "$TT_FAKE" sleep 600 key 46 sleep 400 key 46 sleep 400 key 46 sleep 400 # C, C, C
 waitlog "copied 3"
 waitlog "owned 3" || waitlog "refused 3"
