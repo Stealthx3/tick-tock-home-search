@@ -6,8 +6,10 @@
 // (with "secret:" in front, marked as a password manager's secret,
 // x-kde-passwordManagerHint), with the key's own input serial, as an app
 // copies. Shift+Insert, the reel's paste, compares the clipboard with
-// <expected>. The log says "active", "copied <n>" and "paste match" or
-// "paste other": never the text itself (nothing copied is ever printed).
+// <expected>. The log says "active", "copied <n>", then "owned <n>" or
+// "refused <n>" (whether the copy became the clipboard, a quarter second
+// later, unless the next copy came first), and "paste match" or "paste
+// other": never the text itself (nothing copied is ever printed).
 
 #include <QClipboard>
 #include <QFile>
@@ -16,6 +18,7 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QRasterWindow>
+#include <QTimer>
 
 static void note(const QString &log, const QString &line)
 {
@@ -53,6 +56,15 @@ protected:
             data->setText(text);
             QGuiApplication::clipboard()->setMimeData(data);
             note(m_log, QStringLiteral("copied %1").arg(m_next));
+            // Whether KWin took the copy: it cancels a copy whose input
+            // serial is older than the current selection's, and Qt then
+            // owns no clipboard (test-clipboard.sh).
+            const qsizetype n = m_next;
+            QTimer::singleShot(250, this, [this, n] {
+                if (n == m_next) {
+                    note(m_log, (QGuiApplication::clipboard()->ownsClipboard() ? QStringLiteral("owned %1") : QStringLiteral("refused %1")).arg(n));
+                }
+            });
         } else if (event->key() == Qt::Key_Insert && (event->modifiers() & Qt::ShiftModifier)) {
             note(m_log, QGuiApplication::clipboard()->text() == m_expected ? QStringLiteral("paste match") : QStringLiteral("paste other"));
         }

@@ -286,6 +286,10 @@ QMimeData *ClipboardService::mimeOf(const ClipboardEntry &e, bool plain) const
 void ClipboardService::reofferNewest()
 {
     if (const ClipboardEntry *top = m_history.newest()) {
+        // Said, so a log shows why a copy never came: the clipboard went
+        // empty instead (its app quit, or the compositor refused the app's
+        // copy and dropped the one before it).
+        qInfo("tick-tock-home: clipboard: emptied by its owner; %s offered again", kindName(*top));
         m_clipboard->setMimeData(mimeOf(*top, false), QClipboard::Clipboard);
     }
 }

@@ -72,10 +72,18 @@ sleep 1
 "$TT_COPIER" "$w" "tt older words" "tt older words" "tt newer words" "secret:tt hidden words" >>"$h/copier-app.log" 2>&1 &
 copier=$!
 waitlog active && echo "copier_active=yes" >>"$r"
-for n in 1 2 3; do
-    "$TT_FAKE" key 46 sleep 300 # C
-    waitlog "copied $n"
-done
+# Three presses of C on one fake-input connection, after a pause. Each
+# connection adds a pointer to the seat and its end takes it away; the
+# copier's new wl_pointer then gets an enter with the serial of the
+# pointer's first enter (KWin's pointer_bind_resource), older than the
+# current copy's. When that enter came between a press and Qt's handling of
+# it, Qt copied with it, KWin cancelled the copy as stale, and the copy
+# before it was gone too: the history saw an empty clipboard, not the copy
+# (the round 44 flake). The pause lets the enter come before the first press.
+"$TT_FAKE" sleep 600 key 46 sleep 400 key 46 sleep 400 key 46 sleep 400 # C, C, C
+waitlog "copied 3"
+waitlog "owned 3" || waitlog "refused 3"
+echo "copies=$(grep -o '^owned [0-9]*\|^refused [0-9]*' "$w" | tr '\n' ',')" >>"$r"
 sleep 1
 echo "kept=$(prop Clipboard | grep -o 'kept=[0-9]* secrets=[0-9]* files=[0-9]*')" >>"$r"
 # Meta+V's call: the reel, newest at the marker.
@@ -142,6 +150,7 @@ failed=0
 check() { grep -qx "$1" "$r" 2>/dev/null || { echo "FAIL: $2"; failed=1; }; }
 check 'ended=1' "the session did not come to its end"
 check 'copier_active=yes' "the copier window never became active"
+check 'copies=owned 1,owned 2,owned 3,' "KWin did not take each of the copier's three copies (the test's input, not the history)"
 check 'kept=kept=2 secrets=1 files=0' "the history did not keep the two copies and skip the secret"
 check 'open=yes' "Meta+V's call did not open the reel"
 check 'control=reel' "the clipboard did not open as a reel"
