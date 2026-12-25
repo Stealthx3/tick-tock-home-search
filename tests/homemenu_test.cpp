@@ -320,8 +320,9 @@ private Q_SLOTS:
         QCOMPARE(child(menu.root, "table")->shortcut, std::string("Meta+T")); // plate p. 58
         QCOMPARE(child(menu.root, "table")->action.type, std::string(actions::ShowTable));
         const MenuItem *settings = child(menu.root, "settings");
-        QVERIFY(!child(*settings, "shell")->enabled);
-        QCOMPARE(ids(*settings), (std::vector<std::string>{"network", "display", "sound", "appearance", "input", "shell", "all"}));
+        // No Shell slice: Tick-Tock's pages are in Plasma's categories (2026-12-25).
+        QVERIFY(!child(*settings, "shell"));
+        QCOMPARE(ids(*settings), (std::vector<std::string>{"network", "display", "sound", "appearance", "input", "all"}));
         // An app without an icon gets the generic one.
         HomeEnvironment bare = sampleEnvironment();
         bare.apps.front().icon.clear();
@@ -481,7 +482,7 @@ private Q_SLOTS:
         std::vector<std::vector<std::size_t>> enabled, dimmedPaths;
         leaves(menu.root, prefix, enabled, dimmedPaths);
         QVERIFY(enabled.size() > 20);
-        QVERIFY(dimmedPaths.size() >= 6);
+        QVERIFY(dimmedPaths.size() >= 5); // the sample's dimmed slices (Settings → Shell went on 2026-12-25)
 
         int checked = 0;
         for (const auto &path : enabled) {
