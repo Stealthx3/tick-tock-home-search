@@ -1,13 +1,15 @@
 // SPDX-FileCopyrightText: Tick-Tock contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// ticktock-krunner-probe [--single <runner id>] <query>...
+// ticktock-krunner-probe [--no-warm-up] [--single <runner id>] <query>...
 // The check-first tool (docs/status.md, "Check first: KRunner"): runs each
 // query through KRunner's own ResultsModel, the model KRunner's window and
 // Milou use, and prints what it returns, in its order: one line per row with
 // the row's depth, category, category relevance, relevance, runner id, match
 // id, text, subtext, icon, data, URLs and number of actions. The end-to-end test compares the overlay's
 // results with this output ("search returns the same results as KRunner").
+// --no-warm-up answers from a cold model (below); only probe-stall.sh uses
+// it, to show the race the warm-up closes.
 
 #include <KRunner/AbstractRunner>
 #include <KRunner/QueryMatch>
@@ -57,6 +59,10 @@ int main(int argc, char **argv)
 #endif
     QStringList args = app.arguments().mid(1);
     KRunner::ResultsModel model;
+    const bool warmUp = args.isEmpty() || args.first() != "--no-warm-up"_L1;
+    if (!warmUp) {
+        args = args.mid(1);
+    }
     if (args.size() >= 2 && args.first() == "--single"_L1) {
         model.setSingleRunner(args.at(1));
         args = args.mid(2);
@@ -110,7 +116,13 @@ int main(int argc, char **argv)
     // fresh answers, while the overlay's long-lived model had them). The
     // overlay's model is warm, so the probe warms up too: the first query
     // once unprinted, then again from an empty model.
-    if (!args.isEmpty()) {
+    // The window is short: the runners load when the list above is printed,
+    // and krunner_keys's first match comes about 10 ms later. Its list comes
+    // from kglobalaccel, which runs inside KWin, so a KWin busy for longer
+    // than that (drawing the overlay on a CPU renderer) answers too late.
+    // probe-stall.sh stops KWin for 300 ms there: with --no-warm-up the two
+    // rows go missing, as on shell's main run 51705611807 (Ubuntu 26.10).
+    if (warmUp && !args.isEmpty()) {
         ask(args.first());
         model.clear();
         model.setQueryString(QString());
