@@ -783,7 +783,9 @@ FocusScope {
                                     elide: Text.ElideRight
                                     color: row.selected ? Qt.tint(themePalette.windowText, Qt.alpha(themePalette.highlightedText, overlay.aim)) : themePalette.windowText
                                     font.pixelSize: row.modelData.answer ? overlay.answerSize : overlay.titleSize
-                                    font.family: row.modelData.answer ? "monospace" : Qt.application.font.family
+                                    // An answer in Plasma's fixed-width font (Ember: IBM Plex Mono;
+                                    // the maintainer, 2026-12-26), at this weight.
+                                    font.family: row.modelData.answer ? SystemFonts.fixed.family : Qt.application.font.family
                                     font.weight: 600
                                 }
                                 Text {
