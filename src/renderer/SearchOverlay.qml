@@ -196,6 +196,11 @@ FocusScope {
     }
 
     focus: controller.active
+    // Input only while the search is up. Esc gives the pie back at once (rule
+    // 2.49), but the overlay stays visible while it fades out over it, and
+    // its rows' and field's mouse areas took a click meant for the pie; the
+    // fade then hid them mid-press and the click was lost.
+    enabled: controller.active
     Keys.onPressed: (event) => handleKey(event)
     // Every key the field takes, from the overlay or from the text input
     // that holds the keyboard focus for input methods (below).
