@@ -1087,6 +1087,82 @@ private Q_SLOTS:
         QTRY_COMPARE(overlay->property("morph").toReal(), 1.0);
     }
 
+    // Esc brings the pie back (rule 2.49), and the pie takes the next click
+    // at once, while the overlay is still fading out over it. The overlay's
+    // own mouse areas (the field, the rows) took that press, then the fade
+    // ended and hid them mid-press: the click was lost (tick-tock-context-
+    // pies' e2e.files, modal-pie-takes-a-click, on CI runners where the fade
+    // took longer than the test's click). While the search is up the overlay
+    // still holds the pointer (rule 1.11).
+    void clicksReachThePieWhileTheOverlayFades()
+    {
+        QQmlComponent c(&m_engine);
+        c.setData(R"(
+            import QtQuick
+            import org.ticktock.homesearch
+            Item {
+                width: 1280; height: 800
+                property alias search: search
+                property alias overlay: overlay
+                property int piePresses: 0
+                SearchController { id: search }
+                // The pie's input, under the overlay as in the hosts.
+                MouseArea { anchors.fill: parent; onPressed: parent.piePresses++ }
+                SearchOverlay { id: overlay; anchors.fill: parent; controller: search; hubX: 500; hubY: 400; motionScale: 1 }
+            })",
+                  QUrl());
+        std::unique_ptr<QObject> root(c.create());
+        QVERIFY2(root, qPrintable(c.errorString()));
+        auto *rootItem = qobject_cast<QQuickItem *>(root.get());
+        auto *search = root->property("search").value<QObject *>();
+        auto *overlay = root->property("overlay").value<QQuickItem *>();
+        QVERIFY(rootItem && search && overlay);
+        QQuickWindow window;
+        window.resize(1280, 800);
+        rootItem->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        search->setProperty("shellMenu", m_search->property("shellMenu"));
+        QMetaObject::invokeMethod(search, "start", Q_ARG(QString, QStringLiteral("t")), Q_ARG(QString, QString()), Q_ARG(QString, QString()),
+                                  Q_ARG(QStringList, QStringList()));
+        QTRY_COMPARE(overlay->property("morph").toReal(), 1.0);
+        QTest::qWait(200); // the rows are laid out
+        // The field beside the hub, and the first result row: each has a mouse area.
+        const QPointF field = overlay->property("fieldCenter").toPointF();
+        QQuickItem *row = nullptr;
+        QList<QQuickItem *> todo{overlay->findChild<QQuickItem *>(u"results"_s)};
+        while (!todo.isEmpty() && !row) {
+            QQuickItem *item = todo.takeFirst();
+            if (item && item->objectName() == u"resultRow"_s && item->isVisible() && item->height() > 0) {
+                row = item;
+            } else if (item) {
+                todo << item->childItems();
+            }
+        }
+        QVERIFY(row);
+        const QPoint points[] = {overlay->mapToScene(field).toPoint(), row->mapToScene(QPointF(row->width() / 2, row->height() / 2)).toPoint()};
+        // Up: the overlay holds the pointer, nothing reaches the pie.
+        QTest::mouseClick(&window, Qt::LeftButton, {}, points[0]);
+        QCOMPARE(root->property("piePresses").toInt(), 0);
+        // Esc: the search ends, and the overlay fades out (slowed down here,
+        // so the clicks below land in the fade).
+        overlay->setProperty("motionScale", 20);
+        bool handled = false;
+        QMetaObject::invokeMethod(search, "keyPressed", Q_RETURN_ARG(bool, handled), Q_ARG(int, int(Qt::Key_Escape)), Q_ARG(QString, QString()), Q_ARG(int, 0));
+        QVERIFY(handled);
+        QVERIFY(!search->property("active").toBool());
+        QTest::qWait(100);
+        int clicks = 0;
+        for (const QPoint &p : points) {
+            QVERIFY2(overlay->isVisible() && overlay->property("morph").toReal() > 0, "the clicks must land while the overlay fades");
+            QTest::mouseClick(&window, Qt::LeftButton, {}, p);
+            ++clicks;
+            QCOMPARE(root->property("piePresses").toInt(), clicks);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!overlay->isVisible(), 10000);
+        rootItem->setParentItem(nullptr);
+    }
+
     // The panel takes the replaced pie's height and the plate's shape (rule
     // 2.44); the plates' sizes, drawn at a width of 680, scale with it, to
     // 0.6 at least (PLACEHOLDER); the results stay on the screen, above the
