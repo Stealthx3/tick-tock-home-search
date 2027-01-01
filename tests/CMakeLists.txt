@@ -175,6 +175,15 @@ if(TICKTOCK_HOME_HAS_HOST AND KWIN_WAYLAND_EXECUTABLE AND TICKTOCK_INPUT_MATRIX
             $<TARGET_FILE:tick-tock-home> "${_qml_path}" "${TICKTOCK_INPUT_MATRIX}"
             $<TARGET_FILE:ticktock-home-fake-input> $<TARGET_FILE:ticktock-home-test-window> $<TARGET_FILE:ticktock-home-no-core>)
     set_tests_properties(tick-tock-home-search.e2e.new-window PROPERTIES LABELS e2e TIMEOUT 180 SKIP_RETURN_CODE 77)
+    # A finger's submenus are child rings with a PC handheld's rows of the input
+    # matrix, and with the desktop's no input's are (tests/e2e/test-handheld.sh).
+    foreach(_rows handheld desktop)
+        add_test(NAME tick-tock-home-search.e2e.rows-${_rows}
+            COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/e2e/test-handheld.sh" ${_rows}
+                $<TARGET_FILE:tick-tock-home> "${_qml_path}" "${TICKTOCK_INPUT_MATRIX}"
+                $<TARGET_FILE:ticktock-home-fake-input> $<TARGET_FILE:ticktock-home-no-core>)
+        set_tests_properties(tick-tock-home-search.e2e.rows-${_rows} PROPERTIES LABELS e2e TIMEOUT 240 SKIP_RETURN_CODE 77)
+    endforeach()
     # The Music slice in its three states, changing under an open pie, and the
     # music control from every key (tests/e2e/test-music.sh).
     add_test(NAME tick-tock-home-search.e2e.music
