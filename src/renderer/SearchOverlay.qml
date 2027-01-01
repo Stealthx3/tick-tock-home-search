@@ -33,6 +33,11 @@ FocusScope {
     property var pieLevel: null
     /// Effects speed, as PieView's: 0 turns animation off.
     property real motionScale: 1
+    /// A press and hold on a result, its context trigger (rule 2.17): the
+    /// gesture vocabulary's shared values, which the host gives from
+    /// tick-tock-input's GestureValues. This module does not need that one.
+    property int pressHoldMs: 500
+    property real pressHoldDistance: 12
 
     /// A key the overlay does not handle: a Ctrl, Alt or Meta combination,
     /// which still selects the pie's slices (rule 2.44).
@@ -862,27 +867,30 @@ FocusScope {
                               }
                                 }
                             }
-                            MouseArea {
+                            HoldArea {
                                 id: rowMouse
                                 anchors.fill: parent
+                                holdMs: overlay.pressHoldMs
+                                holdDistance: overlay.pressHoldDistance
+                                severalFingers: fingers.several
                                 enabled: row.modelData.enabled
                                 hoverEnabled: true
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                                 // A right-click or a press and hold (the context
                                 // trigger, rule 2.17): an app's row opens its
                                 // app-icon pie where it was.
-                                function appContext(mouse) {
-                                    const p = mapToItem(overlay, mouse.x, mouse.y)
+                                function appContext(x, y) {
+                                    const p = mapToItem(overlay, x, y)
                                     overlay.controller.requestAppContext(group.index, row.index, p.x, p.y)
                                 }
-                                onClicked: (mouse) => {
+                                onTapped: (mouse) => {
                                     if (mouse.button === Qt.RightButton) {
-                                        appContext(mouse)
+                                        appContext(mouse.x, mouse.y)
                                     } else {
                                         overlay.controller.activate(group.index, row.index)
                                     }
                                 }
-                                onPressAndHold: (mouse) => appContext(mouse)
+                                onHeld: (x, y) => appContext(x, y)
                             }
                           }
                         }
@@ -1004,4 +1012,7 @@ FocusScope {
             }
         }
     }
+
+    // A second finger ends a press on a result (HoldArea.qml).
+    Fingers { id: fingers }
 }

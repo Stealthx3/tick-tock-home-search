@@ -453,6 +453,9 @@ Window {
         hubY: win.hub ? win.hub.y : height / 2
         pieLevel: win.hub
         motionScale: AnimationSpeed.motionScale
+        // An input module from before matrix format 16 has no GestureValues.
+        pressHoldMs: typeof GestureValues === "undefined" ? 500 : GestureValues.pressHoldMs
+        pressHoldDistance: typeof GestureValues === "undefined" ? 12 : GestureValues.pressHoldDistance
         // A quick-select still selects the pie's slices (rule 2.44). A leaf
         // runs and the pie closes; a submenu opens, so the pie comes back
         // with it.

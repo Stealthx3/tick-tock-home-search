@@ -36,6 +36,7 @@ target_sources(TickTockHomeSearchQml PRIVATE
     searchcontroller.cpp searchcontroller.h
 )
 ecm_target_qml_sources(TickTockHomeSearchQml SOURCES SearchOverlay.qml)
+ecm_target_qml_sources(TickTockHomeSearchQml PRIVATE SOURCES HoldArea.qml Fingers.qml)
 target_link_libraries(TickTockHomeSearchQml PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick KF6::Runner TickTock::HomeSearchCore)
 # KService (a KDE Framework) finds the apps for a context pie's "Open with"
 # group (rule 2.48); without it the group is never shown.
