@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 
 #include <homemenu.h>
 #include <menuformat.h>
@@ -25,6 +26,7 @@
 #include <QAccessible>
 #include <QClipboard>
 #include <QColor>
+#include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QInputMethodEvent>
 #include <QJSValue>
@@ -33,6 +35,7 @@
 #include <QSet>
 #include <QHash>
 #include <QPointer>
+#include <QPointingDevice>
 #include <QScopeGuard>
 #include <QTimer>
 
@@ -44,6 +47,8 @@
 #include <QFont>
 #include <QFontMetricsF>
 #include <QTest>
+#include <QThread>
+#include <QTouchEvent>
 
 using namespace ticktock::homesearch;
 using namespace Qt::StringLiterals;
@@ -174,6 +179,42 @@ class RendererTest : public QObject
         }
         return qobject_cast<QAbstractItemModel *>(model);
     }
+
+public Q_SLOTS: // not private: no test of its own
+    void liftNext()
+    {
+        QMetaObject::invokeMethod(this, [this] { m_lift(); }, Qt::QueuedConnection);
+    }
+
+private:
+    std::function<void()> m_lift;
+
+#ifdef TICKTOCK_HOMESEARCH_HAS_KSERVICE
+    // An app for plain text, in the test's own data folder.
+    static void installQuillwort()
+    {
+        const QString apps = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/applications"_s;
+        QVERIFY(QDir().mkpath(apps));
+        QFile desktop(apps + u"/org.ticktock.Quillwort.desktop"_s);
+        QVERIFY(desktop.open(QIODevice::WriteOnly));
+        desktop.write("[Desktop Entry]\nType=Application\nName=Quillwort\nGenericName=Tidemark Editor\nExec=true %F\nMimeType=text/plain;\n");
+        desktop.close();
+        // KService builds its cache from the XDG menu; a container may have
+        // none (a Plasma system always does), so the test brings its own.
+        const QString menus = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + u"/menus"_s;
+        QVERIFY(QDir().mkpath(menus));
+        const QByteArray xdgMenu =
+            "<!DOCTYPE Menu PUBLIC \"-//freedesktop//DTD Menu 1.0//EN\" \"http://www.freedesktop.org/standards/menu-spec/menu-1.0.dtd\">\n"
+            "<Menu><Name>Applications</Name><DefaultAppDirs/><DefaultDirectoryDirs/><Include><All/></Include></Menu>\n";
+        const QStringList names = {QString(qEnvironmentVariable("XDG_MENU_PREFIX") + u"applications.menu"_s), u"applications.menu"_s};
+        for (const QString &name : names) {
+            QFile m(menus + u'/' + name);
+            QVERIFY(m.open(QIODevice::WriteOnly));
+            m.write(xdgMenu);
+        }
+        KSycoca::self()->ensureCacheValid();
+    }
+#endif
 
 private Q_SLOTS:
     void initTestCase()
@@ -625,26 +666,10 @@ private Q_SLOTS:
 #ifndef TICKTOCK_HOMESEARCH_HAS_KSERVICE
         QSKIP("built without KService: no Open with group");
 #else
-        const QString apps = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + u"/applications"_s;
-        QVERIFY(QDir().mkpath(apps));
-        QFile desktop(apps + u"/org.ticktock.Quillwort.desktop"_s);
-        QVERIFY(desktop.open(QIODevice::WriteOnly));
-        desktop.write("[Desktop Entry]\nType=Application\nName=Quillwort\nGenericName=Tidemark Editor\nExec=true %F\nMimeType=text/plain;\n");
-        desktop.close();
-        // KService builds its cache from the XDG menu; a container may have
-        // none (a Plasma system always does), so the test brings its own.
-        const QString menus = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + u"/menus"_s;
-        QVERIFY(QDir().mkpath(menus));
-        const QByteArray xdgMenu =
-            "<!DOCTYPE Menu PUBLIC \"-//freedesktop//DTD Menu 1.0//EN\" \"http://www.freedesktop.org/standards/menu-spec/menu-1.0.dtd\">\n"
-            "<Menu><Name>Applications</Name><DefaultAppDirs/><DefaultDirectoryDirs/><Include><All/></Include></Menu>\n";
-        const QStringList names = {QString(qEnvironmentVariable("XDG_MENU_PREFIX") + u"applications.menu"_s), u"applications.menu"_s};
-        for (const QString &name : names) {
-            QFile m(menus + u'/' + name);
-            QVERIFY(m.open(QIODevice::WriteOnly));
-            m.write(xdgMenu);
+        installQuillwort();
+        if (QTest::currentTestFailed()) {
+            return;
         }
-        KSycoca::self()->ensureCacheValid();
 
         const QString file = QDir::temp().filePath(u"tide-notes.txt"_s);
         QFile f(file);
@@ -692,6 +717,177 @@ private Q_SLOTS:
         QVERIFY(m_search->property("bestText").toString() != u"Quillwort"_s);
         QMetaObject::invokeMethod(m_search, "reset");
         QFile::remove(file);
+#endif
+    }
+
+    // The shared press and hold on a result (the gesture vocabulary: 500 ms
+    // within 12 px), by a finger and by the mouse: the app's pie, where the
+    // press went down, and the result is not run as well. A press that is
+    // shorter runs it; one that moved, lost its touch or got a second finger
+    // opens no pie, and the last two run nothing either. The events' own times
+    // decide, whatever a busy computer does to the timer.
+    void pressAndHold_data()
+    {
+        QTest::addColumn<bool>("finger");
+        QTest::newRow("finger") << true;
+        QTest::newRow("mouse") << false;
+    }
+    void pressAndHold()
+    {
+#ifndef TICKTOCK_HOMESEARCH_HAS_KSERVICE
+        QSKIP("built without KService: no app to hold");
+#else
+        QFETCH(bool, finger);
+        installQuillwort();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        Isolated o;
+        QVERIFY(isolated(o));
+        auto *rootItem = qobject_cast<QQuickItem *>(o.root.get());
+        QQuickWindow window;
+        window.resize(1280, 800);
+        rootItem->setParentItem(window.contentItem());
+        const auto detach = qScopeGuard([&] { rootItem->setParentItem(nullptr); });
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+        const QString file = QDir::temp().filePath(u"tide-notes-hold.txt"_s);
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("high water 06:12\n");
+        f.close();
+        const auto remove = qScopeGuard([&] { QFile::remove(file); });
+        QSignalSpy ran(o.search, SIGNAL(openWithRequested(QString, QStringList)));
+        QSignalSpy pies(o.search, SIGNAL(appContextRequested(QString, qreal, qreal)));
+        QQuickItem *area = nullptr;
+        // The search for the app, and its row's mouse area.
+        const auto start = [&] {
+            QMetaObject::invokeMethod(o.search, "reset");
+            const char *menu = R"({"format":"org.ticktock.menu","version":1,"menu":{"id":"file","label":"tide-notes.txt","items":[
+                {"id":"share","label":"Share","action":{"type":"file.share","args":{}}}]}})";
+            QMetaObject::invokeMethod(o.search, "start", Q_ARG(QString, u"q"_s), Q_ARG(QString, u"tide-notes.txt"_s), Q_ARG(QString, QString::fromLatin1(menu)),
+                                      Q_ARG(QStringList, QStringList{QUrl::fromLocalFile(file).toString()}));
+            const auto find = [&] {
+                area = nullptr;
+                QList<QQuickItem *> todo{o.overlay->findChild<QQuickItem *>(u"results"_s)};
+                while (!todo.isEmpty() && !area) {
+                    QQuickItem *item = todo.takeFirst();
+                    if (!item || !item->isVisible()) {
+                        continue;
+                    }
+                    if (item->objectName() == u"resultRow"_s) {
+                        for (QQuickItem *child : item->childItems()) {
+                            if (child->property("pressAndHoldInterval").isValid()) {
+                                area = child;
+                            }
+                        }
+                    }
+                    todo << item->childItems();
+                }
+                return area != nullptr;
+            };
+            const bool found = QTest::qWaitFor([&] { return o.search->property("bestText").toString() == u"Quillwort"_s && find(); });
+            QTest::qWait(50); // the rows are laid out
+            ran.clear();
+            pies.clear();
+            return found && find();
+        };
+        static QPointingDevice *touch = QTest::createTouchDevice();
+        const auto at = [&] { return area->mapToScene(QPointF(area->width() / 2, area->height() / 2)).toPoint(); };
+        const auto press = [&](QPoint p) {
+            finger ? void(QTest::touchEvent(&window, touch).press(0, p)) : QTest::mousePress(&window, Qt::LeftButton, {}, p);
+        };
+        const auto move = [&](QPoint p) {
+            finger ? void(QTest::touchEvent(&window, touch).move(0, p)) : QTest::mouseMove(&window, p);
+        };
+        const auto lift = [&](QPoint p) {
+            finger ? void(QTest::touchEvent(&window, touch).release(0, p)) : QTest::mouseRelease(&window, Qt::LeftButton, {}, p);
+        };
+
+        // Held, not quite still: 500 ms.
+        QVERIFY(start());
+        QCOMPARE(area->property("pressAndHoldInterval").toInt(), 500);
+        QPoint p = at();
+        QElapsedTimer since;
+        since.start();
+        press(p);
+        move(p + QPoint(5, 2));
+        QVERIFY(pies.isEmpty());
+        QTRY_COMPARE(pies.size(), 1);
+        QVERIFY2(since.elapsed() >= 450, qPrintable(QString::number(since.elapsed())));
+        QCOMPARE(pies[0][0].toString(), u"org.ticktock.Quillwort"_s);
+        QCOMPARE(QPointF(pies[0][1].toReal(), pies[0][2].toReal()).toPoint(), p);
+        lift(p + QPoint(5, 2));
+        QTest::qWait(50);
+        QCOMPARE(pies.size(), 1);
+        QCOMPARE(ran.size(), 0); // not a tap too
+
+        // Shorter: the result runs.
+        QVERIFY(start());
+        p = at();
+        press(p);
+        QTest::qWait(100);
+        lift(p);
+        QCOMPARE(ran.size(), 1);
+        QCOMPARE(pies.size(), 0);
+
+        // Moved along the row: no hold.
+        QVERIFY(start());
+        p = at();
+        press(p);
+        move(p + QPoint(14, 0));
+        QTest::qWait(900);
+        QCOMPARE(pies.size(), 0);
+        lift(p + QPoint(14, 0));
+        QCOMPARE(pies.size(), 0);
+
+        if (finger) {
+            // A second finger, anywhere on the search, soon or late.
+            for (const QPoint &other : {p + QPoint(0, 30), QPoint(40, 40)}) {
+                for (const int ms : {20, 900}) {
+                    QVERIFY(start());
+                    p = at();
+                    press(p);
+                    QTest::qWait(20);
+                    QTest::touchEvent(&window, touch).stationary(0).press(1, other);
+                    QTest::qWait(ms);
+                    QTest::touchEvent(&window, touch).stationary(0).release(1, other);
+                    lift(p);
+                    QTest::qWait(20);
+                    QCOMPARE(pies.size(), 0);
+                    QCOMPARE(ran.size(), 0);
+                }
+            }
+            // The compositor took the finger.
+            QVERIFY(start());
+            press(at());
+            QTest::qWait(20);
+            QTouchEvent cancel(QEvent::TouchCancel, touch);
+            QCoreApplication::sendEvent(&window, &cancel);
+            QTest::qWait(900);
+            QCOMPARE(pies.size(), 0);
+            QCOMPARE(ran.size(), 0);
+            // Held, but the lift comes before the timer does.
+            QVERIFY(start());
+            p = at();
+            press(p);
+            QThread::msleep(700);
+            lift(p);
+            QCOMPARE(pies.size(), 1);
+            QCOMPARE(ran.size(), 0);
+        } else {
+            // A busy computer: a quick click's release is waiting behind the
+            // timer (QTest's mouse events are 1 ms apart by their own times).
+            QVERIFY(start());
+            m_lift = [&] { lift(at()); };
+            connect(area, SIGNAL(pressAndHold(QQuickMouseEvent *)), this, SLOT(liftNext()));
+            press(at());
+            QThread::msleep(700);
+            QTRY_COMPARE(ran.size(), 1);
+            QCOMPARE(pies.size(), 0);
+        }
+        QMetaObject::invokeMethod(o.search, "reset");
 #endif
     }
 
